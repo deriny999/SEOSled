@@ -20,7 +20,7 @@ from crawl_status import read_progress, read_tasks
 from url_resolution import normalize_retrieval_url
 
 
-VERSION = "0.3.0-dev.2"
+VERSION = "0.3.0-dev.3"
 PRODUCT_TOKEN = "SeoAuditCrawler"
 DEFAULT_ASSET_BYTES = 8 * 1024 * 1024
 
@@ -355,7 +355,7 @@ def main() -> int:
     crawl.add_argument("--mode", choices=("spider", "list"), default="spider")
     crawl.add_argument("--rendering",choices=("static","javascript"),default="static")
     crawl.add_argument("--concurrency",type=int,choices=range(1,9),default=1,
-                       help="Experimental static HTTP lanes. One shared pacing gate; default 1.")
+                       help="Experimental concurrent lanes: up to 8 static or 2 JavaScript. Shared pacing; default 1.")
     crawl.add_argument("--render-timeout",type=float,default=60.0,help="Per-page isolated browser deadline (seconds).")
     crawl.add_argument("--render-wait",type=float,default=1.0,help="DOM stabilization wait (seconds).")
     crawl.add_argument("--render-max-requests",type=int,default=40,help="Maximum dependency requests per rendered page.")

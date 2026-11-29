@@ -76,3 +76,10 @@ candidate automatically. Use code-first review at key screen milestones.
   tests; do not overwrite sealed observations. New version run records engine identity.
 - Build and browser-test the new UI, measure synthetic and comparable acceptance
   runs, then review publication; no release or public branch change at this stage.
+
+## Implementation checkpoints
+
+- dev.2: [bounded static coordinator](adr-002-concurrent-static.md).
+- dev.3: [transactional writer and bounded Chromium pool](adr-003-writer-browser-pool.md).
+  Defaults remain unchanged; larger workload and external comparable acceptance
+  are still pending.

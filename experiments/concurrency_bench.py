@@ -47,11 +47,22 @@ def sample(pages,delay,interval,concurrency,path):
     profile=Profile(SEED,lease_seconds=30,request_interval=interval,
                     concurrency=concurrency,max_discovered=pages+10)
     with Crawl(path,profile) as crawl:
+        commits=write_commits=0
+        changes=crawl.db.total_changes
+        def trace(sql):
+            nonlocal commits,write_commits,changes
+            if sql.strip().upper()=="COMMIT":
+                commits+=1
+                current=crawl.db.total_changes
+                write_commits+=int(current!=changes)
+                changes=current
+        crawl.db.set_trace_callback(trace)
         if concurrency==1:
             result=run_crawl(crawl,response,max_requests=pages+10,deadline=monotonic()+120)
         else:
             result=run_concurrent(crawl,factory,max_requests=pages+10,deadline=monotonic()+120)
         elapsed=monotonic()-start
+        crawl.db.set_trace_callback(None)
         report=crawl.report()
     assert report["complete"] and report["html_pages"]==pages+1
     assert result.network_attempts==pages+2
@@ -61,7 +72,8 @@ def sample(pages,delay,interval,concurrency,path):
         signature.append([item["kind"],item["url"],item["state"],item["http_status"],item["reason"],observation])
     digest=hashlib.sha256(json.dumps([signature,report["links"]],sort_keys=True,separators=(",",":")).encode()).hexdigest()
     return {"seconds":elapsed,"peak_active":peak,"tasks":len(report["tasks"]),
-            "network_attempts":result.network_attempts,"digest":digest}
+            "network_attempts":result.network_attempts,"digest":digest,
+            "commits":commits,"write_commits":write_commits}
 
 
 def main():
@@ -71,6 +83,7 @@ def main():
     parser.add_argument("--interval",type=float,default=.01)
     parser.add_argument("--repeats",type=int,default=3)
     parser.add_argument("--disk",action="store_true")
+    parser.add_argument("--lanes",type=int,nargs="+",choices=(1,2,4,8),default=[1,2,4,8])
     parser.add_argument("--scratch",type=Path)
     args=parser.parse_args()
     if not 1<=args.pages<=1000 or not 0<=args.delay<=1 or not 0<=args.interval<=1 or not 1<=args.repeats<=5:
@@ -79,7 +92,7 @@ def main():
             "storage":"durable_disk" if args.disk else "memory","repetitions":args.repeats,"modes":[]}
     reference=None
     with TemporaryDirectory(dir=args.scratch) as folder:
-        for lanes in (1,2,4,8):
+        for lanes in dict.fromkeys(args.lanes):
             rows=[]
             for rep in range(args.repeats):
                 path=Path(folder)/f"queue-{lanes}-{rep}.sqlite" if args.disk else Path(":memory:")
@@ -89,7 +102,9 @@ def main():
                 rows.append(row)
             result["modes"].append({"lanes":lanes,"median_seconds":median(r["seconds"] for r in rows),
                 "samples_seconds":[r["seconds"] for r in rows],"peak_active":max(r["peak_active"] for r in rows),
-                "parity":"exact_observations_and_edges","tasks":rows[0]["tasks"]})
+                "parity":"exact_observations_and_edges","tasks":rows[0]["tasks"],"digest":reference,
+                "median_commits":median(r["commits"] for r in rows),
+                "median_write_commits":median(r["write_commits"] for r in rows)})
     print(json.dumps(result,indent=2))
     return 0
 

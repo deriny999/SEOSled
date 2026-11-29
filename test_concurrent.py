@@ -276,7 +276,7 @@ class ConcurrentTests(unittest.TestCase):
 
     def test_workspace_static_only_and_persisted_profile(self):
         with self.assertRaises(ValueError):
-            make_config(SEED,{"rendering":"javascript","concurrency":2})
+            make_config(SEED,{"rendering":"javascript","concurrency":3})
         ws=Workspace(self.root/"workspace")
         project=ws.create_project("Fixture")
         site=ws.create_site(project["id"],"Fixture",SEED,{"concurrency":3,"request_interval":.1,

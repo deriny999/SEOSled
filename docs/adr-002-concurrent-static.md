@@ -1,5 +1,9 @@
 # ADR-002: bounded concurrent static engine
 
+Historical dev.2 decision. Superseded for completion batching and JavaScript
+concurrency by [ADR-003](adr-003-writer-browser-pool.md). Other safety constraints
+remain applicable.
+
 Status: implemented as an opt-in 0.3 development mode. Default concurrency is 1.
 SQLite remains the authoritative store. This does not enable concurrent JavaScript
 rendering and does not replace the validated HTTP transport with an async socket stack.

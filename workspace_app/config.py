@@ -107,8 +107,8 @@ def make_config(seed: str, options: dict | None = None) -> dict:
     if config["rendering"] not in {"static","javascript"}:
         raise ValueError("invalid rendering mode")
     _number(config["concurrency"],"concurrency",1,8,integer=True)
-    if config["rendering"]=="javascript" and config["concurrency"]!=1:
-        raise ValueError("concurrent engine supports static HTML only")
+    if config["rendering"]=="javascript" and config["concurrency"]>2:
+        raise ValueError("JavaScript mode supports at most two browser lanes")
     _number(config["render_timeout"],"render_timeout",1,180)
     _number(config["render_wait"],"render_wait",0,10)
     _number(config["render_max_requests"],"render_max_requests",0,100,integer=True)

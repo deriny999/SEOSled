@@ -716,8 +716,8 @@ class Crawl:
             raise ValueError("lease must include the bounded rendering deadline")
         if type(profile.concurrency) is not int or not 1<=profile.concurrency<=8:
             raise ValueError("concurrency must be 1..8")
-        if profile.concurrency>1 and profile.rendering!="static":
-            raise ValueError("concurrent engine supports static HTML only")
+        if profile.rendering=="javascript" and profile.concurrency>2:
+            raise ValueError("JavaScript mode supports at most two browser lanes")
         if profile.mode not in {"spider", "list"}:
             raise ValueError("invalid crawl mode")
         if profile.mode == "list" and (not self.entries or self.sitemaps or profile.probe_sitemap):
@@ -822,6 +822,10 @@ class Crawl:
                   attempt INTEGER NOT NULL, url TEXT NOT NULL, kind TEXT NOT NULL,
                   started REAL NOT NULL, finished REAL,http_status INTEGER,error TEXT,
                   reused_from TEXT,body_bytes INTEGER)""")
+            render_columns={row["name"] for row in self.db.execute("PRAGMA table_info(render_request)")}
+            if "lease_token" not in render_columns:
+                self.db.execute("ALTER TABLE render_request ADD COLUMN lease_token TEXT")
+            self.db.execute("CREATE INDEX IF NOT EXISTS render_lease_token ON render_request(lease_token)")
             self.db.execute(
                 """CREATE TABLE IF NOT EXISTS edge (
                     source_id INTEGER REFERENCES task(id),
@@ -1178,6 +1182,10 @@ class Crawl:
 
     def claim(self, now: float, *, live_tokens=()) -> tuple[Claim | None, float | None]:
         """Reserve a request; never recycle a lease still owned by a live lane."""
+        with self._write():
+            return self._claim_in_tx(now,live_tokens=live_tokens)
+
+    def _claim_in_tx(self,now:float,*,live_tokens=()):
         live_tokens=tuple(live_tokens)
         if len(live_tokens)>self.profile.concurrency or any(not isinstance(token,str) for token in live_tokens):
             raise ValueError("invalid live lease tokens")
@@ -1185,124 +1193,126 @@ class Crawl:
         # not cause its own coordinator to send the same task a second time.
         # Only abandoned (not currently executing) expired leases are recycled.
         exclude=(" AND token NOT IN ("+",".join("?" for _ in live_tokens)+")") if live_tokens else ""
-        with self._write():
-            self._assert_revision()
-            if self.profile.concurrency>1:
-                # A crashed reservation does not imply a completed HTTP
-                # request. Keep the reservation separately from attempts.
-                self.db.execute("""UPDATE dispatch SET state='abandoned',ended_at=?
-                    WHERE state='reserved' AND token IN
-                    (SELECT token FROM task WHERE state='leased' AND lease_until<=?"""+exclude+")",
-                    (now,now,*live_tokens))
-            self.db.execute(
-                """UPDATE task SET state = 'pending', token = NULL, lease_until = NULL
-                   WHERE state = 'leased' AND lease_until <= ?"""+exclude,
-                (now,*live_tokens),
-            )
-            active = self.db.execute("""SELECT COUNT(*) AS n,MIN(lease_until) AS earliest,
-                SUM(CASE WHEN kind='robots' THEN 1 ELSE 0 END) AS robots FROM task WHERE state='leased'""").fetchone()
-            if active["earliest"] is not None and active["earliest"]<=now:
-                # An expired but still live lease is a failed invocation,
-                # not permission to duplicate an in-flight request.
-                return None,now+.1
-            if active["n"]>=self.profile.concurrency or active["robots"]:
-                return None,active["earliest"]
-            run = self.db.execute(
-                """SELECT ready_at, recovery_state, recovery_pause_until, recovery_task_id,
-                          robots_generation, robots_task_id, robots_checked_at,sitemap_streak FROM run WHERE id = 1"""
+        self._assert_revision()
+        if self.profile.concurrency>1:
+            # A crashed reservation does not imply a completed HTTP
+            # request. Keep the reservation separately from attempts.
+            self.db.execute("""UPDATE dispatch SET state='abandoned',ended_at=?
+                WHERE state='reserved' AND token IN
+                (SELECT token FROM task WHERE state='leased' AND lease_until<=?"""+exclude+")",
+                (now,now,*live_tokens))
+        self.db.execute(
+            """UPDATE task SET state = 'pending', token = NULL, lease_until = NULL
+               WHERE state = 'leased' AND lease_until <= ?"""+exclude,
+            (now,*live_tokens),
+        )
+        active = self.db.execute("""SELECT COUNT(*) AS n,MIN(lease_until) AS earliest,
+            SUM(CASE WHEN kind='robots' THEN 1 ELSE 0 END) AS robots FROM task WHERE state='leased'""").fetchone()
+        if active["earliest"] is not None and active["earliest"]<=now:
+            # An expired but still live lease is a failed invocation,
+            # not permission to duplicate an in-flight request.
+            return None,now+.1
+        if active["n"]>=self.profile.concurrency or active["robots"]:
+            return None,active["earliest"]
+        run = self.db.execute(
+            """SELECT ready_at, recovery_state, recovery_pause_until, recovery_task_id,
+                      robots_generation, robots_task_id, robots_checked_at,sitemap_streak FROM run WHERE id = 1"""
+        ).fetchone()
+        if run["recovery_state"] == "exhausted":
+            return None,active["earliest"] if active["n"] else None
+        # An outage probe and robots refresh are exclusive control tasks.
+        # Drain already-issued work first.
+        if active["n"] and run["recovery_state"]!="normal":
+            return None,active["earliest"]
+        robots = self.db.execute("SELECT id, state, reason FROM task WHERE id = ?", (run["robots_task_id"],)).fetchone()
+        if robots is None or robots["state"] == "failed":
+            return None, None
+        if robots["state"] == "done" and robots["reason"] != "redirect":
+            checked_at = run["robots_checked_at"]
+            expired = (not isinstance(checked_at, (int, float)) or
+                       now >= checked_at + ROBOTS_MAX_AGE_SECONDS)
+            pending = expired and self.db.execute(
+                "SELECT 1 FROM task WHERE kind != 'robots' AND state = 'pending' LIMIT 1"
             ).fetchone()
-            if run["recovery_state"] == "exhausted":
-                return None,active["earliest"] if active["n"] else None
-            # An outage probe and robots refresh are exclusive control tasks.
-            # Drain already-issued work first.
-            if active["n"] and run["recovery_state"]!="normal":
-                return None,active["earliest"]
-            robots = self.db.execute("SELECT id, state, reason FROM task WHERE id = ?", (run["robots_task_id"],)).fetchone()
-            if robots is None or robots["state"] == "failed":
-                return None, None
-            if robots["state"] == "done" and robots["reason"] != "redirect":
-                checked_at = run["robots_checked_at"]
-                expired = (not isinstance(checked_at, (int, float)) or
-                           now >= checked_at + ROBOTS_MAX_AGE_SECONDS)
-                pending = expired and self.db.execute(
-                    "SELECT 1 FROM task WHERE kind != 'robots' AND state = 'pending' LIMIT 1"
-                ).fetchone()
-                if expired and pending:
-                    if active["n"]:
-                        return None,active["earliest"]
-                    due = max(run["ready_at"], run["recovery_pause_until"])
-                    if due > now:
-                        return None, due
-                    previous = self.db.execute("SELECT * FROM task WHERE id = ?", (robots["id"],)).fetchone()
-                    self._refresh_robots(previous, run)
-                    run = self.db.execute("SELECT * FROM run WHERE id = 1").fetchone()
-                    robots = self.db.execute("SELECT * FROM task WHERE id = ?", (run["robots_task_id"],)).fetchone()
-                elif self._robots_policy is None or self._robots_generation != run["robots_generation"]:
-                    saved = json.loads(self.db.execute("SELECT observation FROM task WHERE id = ?", (robots["id"],)).fetchone()[0])
-                    self._robots_policy = RobotsPolicy.parse(saved["robots"], self.profile.product_token)
-                    self._robots_generation = run["robots_generation"]
-            if robots["state"] != "done" or robots["reason"] == "redirect":
-                self._robots_policy = None
-                self._robots_generation = None
-            policy = self._robots_policy
-            host_ready = run["ready_at"]
-            kinds = (("sitemap", "page", "asset") if self.profile.page_first else ("sitemap", "asset", "page")) if self.profile.resources else ("sitemap", "page")
-            if policy is None:
+            if expired and pending:
                 if active["n"]:
                     return None,active["earliest"]
-                kinds = ("robots",)
-            # Give other eligible work a turn after a bounded sitemap burst.
-            # Keep durable ordering across resumes and keep robots/backoff gates.
-            elif run["sitemap_streak"]>=self._SITEMAP_BURST:
-                kinds=tuple(kind for kind in kinds if kind!="sitemap")+("sitemap",)
-            while True:
-                if run["recovery_state"] == "paused":
+                due = max(run["ready_at"], run["recovery_pause_until"])
+                if due > now:
+                    return None, due
+                previous = self.db.execute("SELECT * FROM task WHERE id = ?", (robots["id"],)).fetchone()
+                self._refresh_robots(previous, run)
+                run = self.db.execute("SELECT * FROM run WHERE id = 1").fetchone()
+                robots = self.db.execute("SELECT * FROM task WHERE id = ?", (run["robots_task_id"],)).fetchone()
+            elif self._robots_policy is None or self._robots_generation != run["robots_generation"]:
+                saved = json.loads(self.db.execute("SELECT observation FROM task WHERE id = ?", (robots["id"],)).fetchone()[0])
+                self._robots_policy = RobotsPolicy.parse(saved["robots"], self.profile.product_token)
+                self._robots_generation = run["robots_generation"]
+        if robots["state"] != "done" or robots["reason"] == "redirect":
+            self._robots_policy = None
+            self._robots_generation = None
+        policy = self._robots_policy
+        host_ready = run["ready_at"]
+        kinds = (("sitemap", "page", "asset") if self.profile.page_first else ("sitemap", "asset", "page")) if self.profile.resources else ("sitemap", "page")
+        if policy is None:
+            if active["n"]:
+                return None,active["earliest"]
+            kinds = ("robots",)
+        # Give other eligible work a turn after a bounded sitemap burst.
+        # Keep durable ordering across resumes and keep robots/backoff gates.
+        elif run["sitemap_streak"]>=self._SITEMAP_BURST:
+            kinds=tuple(kind for kind in kinds if kind!="sitemap")+("sitemap",)
+        while True:
+            if run["recovery_state"] == "paused":
+                row = self.db.execute(
+                    "SELECT * FROM task WHERE id = ? AND state = 'pending'",
+                    (run["recovery_task_id"],),
+                ).fetchone()
+                if row is None or row["kind"] not in kinds:
+                    raise RuntimeError("outage probe is not available")
+                due = max(host_ready, run["recovery_pause_until"], row["ready_at"])
+                if due > now:
+                    return None, due
+            else:
+                for kind in kinds:
                     row = self.db.execute(
-                        "SELECT * FROM task WHERE id = ? AND state = 'pending'",
-                        (run["recovery_task_id"],),
+                        """SELECT * FROM task WHERE state = 'pending' AND kind = ? AND ready_at <= ?
+                           AND (kind != 'robots' OR id = ?) ORDER BY ready_at, id LIMIT 1""",
+                        (kind, now, run["robots_task_id"]),
                     ).fetchone()
-                    if row is None or row["kind"] not in kinds:
-                        raise RuntimeError("outage probe is not available")
-                    due = max(host_ready, run["recovery_pause_until"], row["ready_at"])
-                    if due > now:
-                        return None, due
-                else:
-                    for kind in kinds:
-                        row = self.db.execute(
-                            """SELECT * FROM task WHERE state = 'pending' AND kind = ? AND ready_at <= ?
-                               AND (kind != 'robots' OR id = ?) ORDER BY ready_at, id LIMIT 1""",
-                            (kind, now, run["robots_task_id"]),
-                        ).fetchone()
-                        if row is not None:
-                            break
-                if row is None:
-                    due = self.db.execute(
-                        """SELECT MIN(ready_at) FROM task
-                           WHERE state = 'pending' AND ((kind = 'robots' AND id = ?) OR (kind != 'robots' AND ?))""",
-                        (run["robots_task_id"], policy is not None),
-                    ).fetchone()[0]
-                    return None, max(host_ready, due) if due is not None else active["earliest"]
-                if policy is not None and row["kind"] != "robots" and not policy.can_fetch(row["url"]):
-                    self.db.execute("UPDATE task SET state = 'skipped', reason = 'robots' WHERE id = ?", (row["id"],))
-                    continue
-                if host_ready > now:
-                    return None, host_ready
-                token = uuid4().hex
-                self.db.execute(
-                    "UPDATE task SET state = 'leased', token = ?, lease_until = ? WHERE id = ?",
-                    (token, now + self.profile.lease_seconds, row["id"]),
-                )
-                self.db.execute("""UPDATE run SET ready_at=?,
-                    sitemap_streak=CASE WHEN ?='sitemap' THEN MIN(sitemap_streak+1,?) ELSE 0 END WHERE id=1""",
-                    (now+self.profile.request_interval,row["kind"],self._SITEMAP_BURST))
-                if self.profile.concurrency>1:
-                    self.db.execute("INSERT INTO dispatch(token,task_id,attempt,reserved_at) VALUES(?,?,?,?)",
-                                    (token,row["id"],row["attempts"]+1,now))
-                return Claim(row["id"], row["kind"], row["url"], row["attempts"] + 1, token), None
+                    if row is not None:
+                        break
+            if row is None:
+                due = self.db.execute(
+                    """SELECT MIN(ready_at) FROM task
+                       WHERE state = 'pending' AND ((kind = 'robots' AND id = ?) OR (kind != 'robots' AND ?))""",
+                    (run["robots_task_id"], policy is not None),
+                ).fetchone()[0]
+                return None, max(host_ready, due) if due is not None else active["earliest"]
+            if policy is not None and row["kind"] != "robots" and not policy.can_fetch(row["url"]):
+                self.db.execute("UPDATE task SET state = 'skipped', reason = 'robots' WHERE id = ?", (row["id"],))
+                continue
+            if host_ready > now:
+                return None, host_ready
+            token = uuid4().hex
+            self.db.execute(
+                "UPDATE task SET state = 'leased', token = ?, lease_until = ? WHERE id = ?",
+                (token, now + self.profile.lease_seconds, row["id"]),
+            )
+            self.db.execute("""UPDATE run SET ready_at=?,
+                sitemap_streak=CASE WHEN ?='sitemap' THEN MIN(sitemap_streak+1,?) ELSE 0 END WHERE id=1""",
+                (now+self.profile.request_interval,row["kind"],self._SITEMAP_BURST))
+            if self.profile.concurrency>1:
+                self.db.execute("INSERT INTO dispatch(token,task_id,attempt,reserved_at) VALUES(?,?,?,?)",
+                                (token,row["id"],row["attempts"]+1,now))
+            return Claim(row["id"], row["kind"], row["url"], row["attempts"] + 1, token), None
 
     def render_policy(self,claim:Claim,now:float):
-        row=self.db.execute("""SELECT lease_until FROM task WHERE id=? AND token=? AND state='leased'""",
-                            (claim.task_id,claim.token)).fetchone()
+        if self.profile.rendering!="javascript" or claim.kind!="page":
+            return None
+        row=self.db.execute("""SELECT lease_until FROM task WHERE id=? AND token=? AND kind='page'
+                               AND attempts=? AND state='leased'""",
+                            (claim.task_id,claim.token,claim.attempt-1)).fetchone()
         checked=self.db.execute("SELECT robots_checked_at FROM run WHERE id=1").fetchone()[0]
         if not row or row[0]<=now or checked is None or now>=checked+ROBOTS_MAX_AGE_SECONDS:
             return None
@@ -1316,14 +1326,23 @@ class Crawl:
                 return None,None,"robots_policy_or_lease_unavailable"
             if origin(url)!=self.origin or not policy.can_fetch(url):
                 return None,None,"robots_or_scope"
+            if kind not in {"render_asset","render_data"}:
+                return None,None,"invalid_dependency_kind"
+            count=self.db.execute("SELECT COUNT(*) FROM render_request WHERE lease_token=?",(claim.token,)).fetchone()[0]
+            if count>=self.profile.render_max_requests:
+                return None,None,"render_request_budget"
+            if kind=="render_data":
+                from render_check import _wire_url
+                if _wire_url(url) not in {_wire_url(value) for value in self.profile.render_data_urls}:
+                    return None,None,"data_url_not_approved"
             run=self.db.execute("SELECT ready_at,recovery_state,recovery_pause_until FROM run WHERE id=1").fetchone()
             if run["recovery_state"]!="normal":
                 return None,None,"outage_recovery_active"
             due=max(run["ready_at"],run["recovery_pause_until"])
             if due>now:
                 return None,due,None
-            row=self.db.execute("INSERT INTO render_request(task_id,attempt,url,kind,started) VALUES(?,?,?,?,?)",
-                               (claim.task_id,claim.attempt,url,kind,now))
+            row=self.db.execute("INSERT INTO render_request(task_id,attempt,url,kind,started,lease_token) VALUES(?,?,?,?,?,?)",
+                               (claim.task_id,claim.attempt,url,kind,now,claim.token))
             self.db.execute("UPDATE run SET ready_at=? WHERE id=1",(now+self.profile.request_interval,))
             return row.lastrowid,None,None
 
@@ -1336,17 +1355,17 @@ class Crawl:
                 raise LostLease(claim.url)
             status=response.status if response is not None else None
             changed=self.db.execute("""UPDATE render_request SET finished=?,http_status=?,error=?,reused_from=?,body_bytes=?
-                                       WHERE id=? AND task_id=? AND attempt=? AND finished IS NULL""",
+                                       WHERE id=? AND task_id=? AND attempt=? AND lease_token=? AND finished IS NULL""",
                                     (now,status,error or (response.error if response is not None else ""),
                                      response.reused_from if response is not None else None,
-                                     len(response.body) if response is not None else None,identifier,claim.task_id,claim.attempt))
+                                     len(response.body) if response is not None else None,identifier,claim.task_id,claim.attempt,claim.token))
             if changed.rowcount!=1:
                 raise LostLease(claim.url)
             if status in {429,503}:
                 due=now+retry_delay(response.header("retry-after"),now,1)
                 self.db.execute("UPDATE run SET ready_at=MAX(ready_at,?) WHERE id=1",(due,))
 
-    def finish(self, claim: Claim, response: Response, now: float) -> None:
+    def _prepare_finish(self,claim,response):
         retryable = response.retryable and (response.status in RETRYABLE or bool(response.error))
         host_pause = response.status in {429, 503}
         # Waiting for one endpoint's HTTP headers is not proof of a
@@ -1357,238 +1376,286 @@ class Crawl:
         transient = (response.status is None and response.retryable
                      and response.error in self._TRANSIENT_ERRORS and not local_failure)
         parsed = None
-        containers = {}
         if not retryable and not response.error and response.status is not None:
             parsed = inspect_response(claim, response, self.profile.resources)
-        with self._write():
-            self._assert_revision()
-            task = self.db.execute(
-                """SELECT * FROM task WHERE id = ? AND kind = ? AND url = ?
-                   AND state = 'leased' AND token = ? AND lease_until > ?""",
-                (claim.task_id, claim.kind, claim.url, claim.token, now),
-            ).fetchone()
-            if task is None or claim.attempt != task["attempts"] + 1:
-                raise LostLease(claim.url)
-            run = self.db.execute(
-                """SELECT ready_at, recovery_state, recovery_streak, recovery_probes,
-                          robots_generation, task_count,recovery_task_id,recovery_pause_until FROM run WHERE id = 1"""
-            ).fetchone()
-            transient_attempts = task["transient_attempts"] + int(transient)
-            normal_attempts = task["normal_attempts"] + int(retryable and not transient)
-            streak = run["recovery_streak"] + 1 if transient else 0
-            recovery_state = run["recovery_state"]
-            probes = run["recovery_probes"]
-            pause_until = 0.0
-            probe_id = None
-            # A completion from a request dispatched before a circuit
-            # opened must not clear it, spend probe budget or replace the
-            # exclusive probe. Only the selected probe can do that.
-            late_completion=(self.profile.concurrency>1 and recovery_state!="normal"
-                             and run["recovery_task_id"]!=claim.task_id)
-            if late_completion:
-                streak=run["recovery_streak"]
-                pause_until=run["recovery_pause_until"]
-                probe_id=run["recovery_task_id"]
-            elif transient and recovery_state == "paused":
-                probes += 1
-                pause_until = now + min(self._FIRST_PROBE_DELAY * 2 ** min(probes, 10), self._MAX_PROBE_DELAY)
-                recovery_state = "exhausted" if probes >= self._MAX_PROBES else "paused"
-                probe_id = claim.task_id
-            elif transient and streak >= self._OUTAGE_THRESHOLD:
-                recovery_state = "paused"
-                probes = 0
-                pause_until = now + self._FIRST_PROBE_DELAY
-                probe_id = claim.task_id
-            else:
-                recovery_state = "normal"
-                probes = 0
+        return retryable,host_pause,transient,parsed
 
-            if retryable:
-                if transient:
-                    # Three diagnostic attempts are required even when the
-                    # configured ordinary retry budget is only one or two.
-                    limit = max(self.profile.max_attempts, self._OUTAGE_THRESHOLD)
-                    state = "pending" if transient_attempts < limit or (recovery_state != "normal" and not late_completion) else "failed"
-                    if state == "failed" and not late_completion:
-                        # Without any other eligible request, keep the last URL
-                        # long enough to confirm or rule out a wider outage.
-                        other = self.db.execute(
-                            """SELECT 1 FROM task WHERE state = 'pending'
-                               AND (kind = 'robots' OR ? = 0) LIMIT 1""",
-                            (int(claim.kind == "robots"),),
-                        ).fetchone()
-                        if other is None:
-                            state = "pending"
-                    retry_number = transient_attempts
-                else:
-                    state = "pending" if normal_attempts < self.profile.max_attempts else "failed"
-                    retry_number = normal_attempts
-                reason = response.error or ("network_error" if response.status is None else "retryable_http_response")
-                observation = Observation(state, reason)
-            elif response.error or response.status is None:
-                retry_number = normal_attempts + 1
-                observation = Observation("failed", "transport_error")
-            else:
-                retry_number = normal_attempts + 1
-                observation = parsed
-                assert observation is not None
-            ready = now + retry_delay(response.header("retry-after"), now, retry_number) if retryable or host_pause else 0.0
-            if recovery_state != "normal" and not late_completion:
-                pause_until = max(pause_until, ready, run["ready_at"])
-            if response.error == "redirect_invalid_location":
-                observation = Observation("failed", response.error, {"location": response.header("location")})
-            elif response.error and response.status in REDIRECTS:
-                redirect = inspect_response(claim, response)
-                terminal_external = (
-                    claim.kind in {"page", "asset"} and response.error == "redirect_out_of_scope" and not response.retryable
-                )
-                observation = Observation(
-                    "done" if terminal_external else observation.state,
-                    response.error,
-                    redirect.data,
-                    tuple(Reference(ref.relation, ref.raw, ref.target, None) for ref in redirect.references),
-                )
-            if claim.kind == "asset" and observation.reason != "asset":
-                from resource_audit import inspect_asset
+    def _apply_finish(self,claim,response,now,prepared,containers):
+        retryable,host_pause,transient,parsed=prepared
+        self._assert_revision()
+        task = self.db.execute(
+            """SELECT * FROM task WHERE id = ? AND kind = ? AND url = ?
+               AND state = 'leased' AND token = ? AND lease_until > ?""",
+            (claim.task_id, claim.kind, claim.url, claim.token, now),
+        ).fetchone()
+        if task is None or claim.attempt != task["attempts"] + 1:
+            raise LostLease(claim.url)
+        run = self.db.execute(
+            """SELECT ready_at, recovery_state, recovery_streak, recovery_probes,
+                      robots_generation, task_count,recovery_task_id,recovery_pause_until FROM run WHERE id = 1"""
+        ).fetchone()
+        transient_attempts = task["transient_attempts"] + int(transient)
+        normal_attempts = task["normal_attempts"] + int(retryable and not transient)
+        streak = run["recovery_streak"] + 1 if transient else 0
+        recovery_state = run["recovery_state"]
+        probes = run["recovery_probes"]
+        pause_until = 0.0
+        probe_id = None
+        # A completion from a request dispatched before a circuit
+        # opened must not clear it, spend probe budget or replace the
+        # exclusive probe. Only the selected probe can do that.
+        late_completion=(self.profile.concurrency>1 and recovery_state!="normal"
+                         and run["recovery_task_id"]!=claim.task_id)
+        if late_completion:
+            streak=run["recovery_streak"]
+            pause_until=run["recovery_pause_until"]
+            probe_id=run["recovery_task_id"]
+        elif transient and recovery_state == "paused":
+            probes += 1
+            pause_until = now + min(self._FIRST_PROBE_DELAY * 2 ** min(probes, 10), self._MAX_PROBE_DELAY)
+            recovery_state = "exhausted" if probes >= self._MAX_PROBES else "paused"
+            probe_id = claim.task_id
+        elif transient and streak >= self._OUTAGE_THRESHOLD:
+            recovery_state = "paused"
+            probes = 0
+            pause_until = now + self._FIRST_PROBE_DELAY
+            probe_id = claim.task_id
+        else:
+            recovery_state = "normal"
+            probes = 0
 
-                resource, _ = inspect_asset(claim.url, response, body_complete=False)
-                observation = Observation(observation.state, observation.reason,
-                                          {**observation.data, "resource": resource}, observation.references)
-            if claim.kind == "robots" and observation.reason == "redirect":
-                target = observation.references[0].target
-                robots_count = self.db.execute(
-                    "SELECT COUNT(*) FROM task WHERE kind = 'robots' AND robots_generation = ?", (run["robots_generation"],)
-                ).fetchone()[0]
-                prior = self.db.execute("SELECT robots_generation FROM task WHERE kind = 'robots' AND url = ?", (target,)).fetchone()
-                if robots_count > MAX_ROBOTS_REDIRECTS or (prior is not None and prior["robots_generation"] == run["robots_generation"]):
-                    observation = Observation("failed", "robots_redirect_limit_or_loop", references=(
-                        Reference("redirect", observation.references[0].raw, target, None),
-                    ))
-                elif prior is None and run["task_count"] >= self.profile.max_discovered:
-                    self.db.execute("UPDATE run SET discovery_limited = 1, discovery_lost = 1 WHERE id = 1")
-                    observation = Observation("failed", "robots_redirect_discovery_limit", references=(
-                        Reference("redirect", observation.references[0].raw, target, None),
-                    ))
-            if (claim.kind == "sitemap" and self.profile.probe_sitemap and response.status in {404, 410}
-                    and claim.url == resolve_reference(self.seed, "/sitemap.xml") and claim.url not in self.sitemaps
-                    and not self.db.execute("SELECT 1 FROM edge WHERE target = ? AND relation IN ('declared_sitemap', 'sitemap_entry') LIMIT 1", (claim.url,)).fetchone()):
-                observation = Observation(reason="sitemap_probe_absent")
-            if claim.kind == "page" and "robots_evidence" not in observation.data:
-                observation = _page_http_evidence(claim, response, observation)
-            fetch_evidence = {
-                "version": 1, "response_received": response.status is not None,
-                "body_status": ("not_requested" if response.status in REDIRECTS or response.status in RETRYABLE - {None}
-                                else "unavailable" if response.error or response.status is None else "received"),
-                "html_status": "parsed" if observation.state == "done" and observation.reason == "html" else "not_parsed",
-                "transport_error": response.error or None,
-                "failure_stage":response.failure_stage,
-                "observed_at": response.observed_at if response.observed_at is not None else now,
-                "network_request": response.reused_from is None,
-                "reused_from": response.reused_from, "reused_kind": response.reused_kind,
-            }
+        if retryable:
+            if transient:
+                # Three diagnostic attempts are required even when the
+                # configured ordinary retry budget is only one or two.
+                limit = max(self.profile.max_attempts, self._OUTAGE_THRESHOLD)
+                state = "pending" if transient_attempts < limit or (recovery_state != "normal" and not late_completion) else "failed"
+                if state == "failed" and not late_completion:
+                    # Without any other eligible request, keep the last URL
+                    # long enough to confirm or rule out a wider outage.
+                    other = self.db.execute(
+                        """SELECT 1 FROM task WHERE state = 'pending'
+                           AND (kind = 'robots' OR ? = 0) LIMIT 1""",
+                        (int(claim.kind == "robots"),),
+                    ).fetchone()
+                    if other is None:
+                        state = "pending"
+                retry_number = transient_attempts
+            else:
+                state = "pending" if normal_attempts < self.profile.max_attempts else "failed"
+                retry_number = normal_attempts
+            reason = response.error or ("network_error" if response.status is None else "retryable_http_response")
+            observation = Observation(state, reason)
+        elif response.error or response.status is None:
+            retry_number = normal_attempts + 1
+            observation = Observation("failed", "transport_error")
+        else:
+            retry_number = normal_attempts + 1
+            observation = parsed
+            assert observation is not None
+        ready = now + retry_delay(response.header("retry-after"), now, retry_number) if retryable or host_pause else 0.0
+        if recovery_state != "normal" and not late_completion:
+            pause_until = max(pause_until, ready, run["ready_at"])
+        if response.error == "redirect_invalid_location":
+            observation = Observation("failed", response.error, {"location": response.header("location")})
+        elif response.error and response.status in REDIRECTS:
+            redirect = inspect_response(claim, response)
+            terminal_external = (
+                claim.kind in {"page", "asset"} and response.error == "redirect_out_of_scope" and not response.retryable
+            )
+            observation = Observation(
+                "done" if terminal_external else observation.state,
+                response.error,
+                redirect.data,
+                tuple(Reference(ref.relation, ref.raw, ref.target, None) for ref in redirect.references),
+            )
+        if claim.kind == "asset" and observation.reason != "asset":
+            from resource_audit import inspect_asset
+
+            resource, _ = inspect_asset(claim.url, response, body_complete=False)
             observation = Observation(observation.state, observation.reason,
-                                      {**observation.data, "fetch_evidence": fetch_evidence}, observation.references)
-            updated = self.db.execute(
-                """UPDATE task
-                   SET state = ?, ready_at = ?, token = NULL, lease_until = NULL,
-                       http_status = ?, attempts = ?, reason = ?, observation = ?,
-                       transient_attempts = ?, normal_attempts = ?, recovery_eligible = ?
-                   WHERE id = ? AND kind = ? AND url = ?
-                     AND state = 'leased' AND token = ? AND lease_until > ?""",
-                (
-                    observation.state, ready, response.status, claim.attempt, observation.reason,
-                    json.dumps(observation.data, ensure_ascii=False), transient_attempts, normal_attempts,
-                    int(transient and observation.state == "failed"), claim.task_id, claim.kind,
-                    claim.url, claim.token, now,
-                ),
-            )
-            if updated.rowcount != 1:
+                                      {**observation.data, "resource": resource}, observation.references)
+        if claim.kind == "robots" and observation.reason == "redirect":
+            target = observation.references[0].target
+            robots_count = self.db.execute(
+                "SELECT COUNT(*) FROM task WHERE kind = 'robots' AND robots_generation = ?", (run["robots_generation"],)
+            ).fetchone()[0]
+            prior = self.db.execute("SELECT robots_generation FROM task WHERE kind = 'robots' AND url = ?", (target,)).fetchone()
+            if robots_count > MAX_ROBOTS_REDIRECTS or (prior is not None and prior["robots_generation"] == run["robots_generation"]):
+                observation = Observation("failed", "robots_redirect_limit_or_loop", references=(
+                    Reference("redirect", observation.references[0].raw, target, None),
+                ))
+            elif prior is None and run["task_count"] >= self.profile.max_discovered:
+                self.db.execute("UPDATE run SET discovery_limited = 1, discovery_lost = 1 WHERE id = 1")
+                observation = Observation("failed", "robots_redirect_discovery_limit", references=(
+                    Reference("redirect", observation.references[0].raw, target, None),
+                ))
+        if (claim.kind == "sitemap" and self.profile.probe_sitemap and response.status in {404, 410}
+                and claim.url == resolve_reference(self.seed, "/sitemap.xml") and claim.url not in self.sitemaps
+                and not self.db.execute("SELECT 1 FROM edge WHERE target = ? AND relation IN ('declared_sitemap', 'sitemap_entry') LIMIT 1", (claim.url,)).fetchone()):
+            observation = Observation(reason="sitemap_probe_absent")
+        if claim.kind == "page" and "robots_evidence" not in observation.data:
+            observation = _page_http_evidence(claim, response, observation)
+        fetch_evidence = {
+            "version": 1, "response_received": response.status is not None,
+            "body_status": ("not_requested" if response.status in REDIRECTS or response.status in RETRYABLE - {None}
+                            else "unavailable" if response.error or response.status is None else "received"),
+            "html_status": "parsed" if observation.state == "done" and observation.reason == "html" else "not_parsed",
+            "transport_error": response.error or None,
+            "failure_stage":response.failure_stage,
+            "observed_at": response.observed_at if response.observed_at is not None else now,
+            "network_request": response.reused_from is None,
+            "reused_from": response.reused_from, "reused_kind": response.reused_kind,
+        }
+        observation = Observation(observation.state, observation.reason,
+                                  {**observation.data, "fetch_evidence": fetch_evidence}, observation.references)
+        updated = self.db.execute(
+            """UPDATE task
+               SET state = ?, ready_at = ?, token = NULL, lease_until = NULL,
+                   http_status = ?, attempts = ?, reason = ?, observation = ?,
+                   transient_attempts = ?, normal_attempts = ?, recovery_eligible = ?
+               WHERE id = ? AND kind = ? AND url = ?
+                 AND state = 'leased' AND token = ? AND lease_until > ?""",
+            (
+                observation.state, ready, response.status, claim.attempt, observation.reason,
+                json.dumps(observation.data, ensure_ascii=False), transient_attempts, normal_attempts,
+                int(transient and observation.state == "failed"), claim.task_id, claim.kind,
+                claim.url, claim.token, now,
+            ),
+        )
+        if updated.rowcount != 1:
+            raise LostLease(claim.url)
+        if claim.kind == "robots" and observation.state == "done" and observation.reason in {"robots_loaded", "robots_absent"}:
+            self.db.execute("UPDATE run SET robots_checked_at = ? WHERE id = 1", (now,))
+        self.db.execute(
+            """INSERT INTO attempt(task_id, number, http_status, reason, error, timings_ms, reused_from, reused_kind,failure_stage)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?,?)""",
+            (
+                claim.task_id, claim.attempt, response.status, observation.reason, response.error,
+                json.dumps(dict(response.timings), allow_nan=False) if response.timings else None,
+                response.reused_from, response.reused_kind,response.failure_stage,
+            ),
+        )
+        self.db.execute(
+            """UPDATE run SET recovery_state = ?, recovery_streak = ?, recovery_pause_until = ?,
+                   recovery_probes = ?, recovery_task_id = ? WHERE id = 1""",
+            (recovery_state, streak, pause_until, probes, probe_id),
+        )
+        if self.profile.concurrency>1:
+            updated_dispatch=self.db.execute("""UPDATE dispatch SET state='finished',ended_at=?
+                WHERE token=? AND task_id=? AND attempt=? AND state='reserved'""",
+                (now,claim.token,claim.task_id,claim.attempt))
+            if updated_dispatch.rowcount!=1:
                 raise LostLease(claim.url)
-            if claim.kind == "robots" and observation.state == "done" and observation.reason in {"robots_loaded", "robots_absent"}:
-                self.db.execute("UPDATE run SET robots_checked_at = ? WHERE id = 1", (now,))
+        if response.status is not None and response.reused_from is None and not late_completion:
+            # An HTTP response proves the origin is reachable, even for a
+            # 4xx/5xx response.  Requeue only eligible transport failures;
+            # per-task recovery is bounded and the HTTP budget is retained.
             self.db.execute(
-                """INSERT INTO attempt(task_id, number, http_status, reason, error, timings_ms, reused_from, reused_kind,failure_stage)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?,?)""",
-                (
-                    claim.task_id, claim.attempt, response.status, observation.reason, response.error,
-                    json.dumps(dict(response.timings), allow_nan=False) if response.timings else None,
-                    response.reused_from, response.reused_kind,response.failure_stage,
-                ),
+                """UPDATE task SET state = 'pending', recovery_eligible = 0,
+                       recovery_requeues = recovery_requeues + 1, transient_attempts = 0
+                   WHERE state = 'failed' AND recovery_eligible = 1 AND recovery_requeues < ?""",
+                (self._MAX_RECOVERY_REQUEUES,),
             )
-            self.db.execute(
-                """UPDATE run SET recovery_state = ?, recovery_streak = ?, recovery_pause_until = ?,
-                       recovery_probes = ?, recovery_task_id = ? WHERE id = 1""",
-                (recovery_state, streak, pause_until, probes, probe_id),
-            )
-            if self.profile.concurrency>1:
-                updated_dispatch=self.db.execute("""UPDATE dispatch SET state='finished',ended_at=?
-                    WHERE token=? AND task_id=? AND attempt=? AND state='reserved'""",
-                    (now,claim.token,claim.task_id,claim.attempt))
-                if updated_dispatch.rowcount!=1:
-                    raise LostLease(claim.url)
-            if response.status is not None and response.reused_from is None and not late_completion:
-                # An HTTP response proves the origin is reachable, even for a
-                # 4xx/5xx response.  Requeue only eligible transport failures;
-                # per-task recovery is bounded and the HTTP budget is retained.
-                self.db.execute(
-                    """UPDATE task SET state = 'pending', recovery_eligible = 0,
-                           recovery_requeues = recovery_requeues + 1, transient_attempts = 0
-                       WHERE state = 'failed' AND recovery_eligible = 1 AND recovery_requeues < ?""",
-                    (self._MAX_RECOVERY_REQUEUES,),
-                )
-            if host_pause:
-                self.db.execute("UPDATE run SET ready_at = MAX(ready_at, ?) WHERE id = 1", (ready,))
-            if claim.attempt > 1:
-                self.db.execute("DELETE FROM edge WHERE source_id = ?", (claim.task_id,))
-            candidates = []
-            edges = []
-            # Scope is a property of the target, not of its repeated occurrences.
-            origins = {}
-            for position, item in enumerate(observation.references):
-                if item.target not in origins:
-                    if item.target in self._scope_cache:
-                        origins[item.target] = self._scope_cache[item.target]
-                    else:
-                        origins[item.target] = origin(item.target) == self.origin
-                        if len(item.target) <= 512:
-                            if len(self._scope_cache) >= 8192:
-                                self._scope_cache.clear()
-                            self._scope_cache[item.target] = origins[item.target]
-                in_scope = origins[item.target]
-                context = item.context
-                container_id = None
-                if isinstance(context, dict) and isinstance(context.get("container"), str):
-                    value = context["container"]
-                    if value in self._container_ids:
-                        container_id = self._container_ids[value]
-                    else:
-                        if value not in containers:
-                            self.db.execute("INSERT OR IGNORE INTO link_container(value) VALUES (?)", (value,))
-                            containers[value] = self.db.execute("SELECT id FROM link_container WHERE value = ?", (value,)).fetchone()[0]
-                        container_id = containers[value]
-                    context = {key: val for key, val in context.items() if key != "container"}
-                edges.append((claim.task_id, position, item.relation, item.raw, item.target, in_scope,
-                              json.dumps(context, ensure_ascii=False) if context is not None else None,
-                              container_id))
-                if not in_scope:
-                    continue
-                if item.task_kind == "robots":
-                    self._activate_robots_task(item.target, run["robots_generation"])
-                elif item.task_kind and (self.profile.mode == "spider" or
-                                         item.relation == "redirect" or item.task_kind == "asset"):
-                    candidates.append((item.task_kind, item.target))
-                elif item.relation == "canonical" and self.profile.canonical_targets:
-                    candidates.append(("page", item.target))
-            self.db.executemany(
-                """INSERT INTO edge(source_id, position, relation, raw, target, in_scope, context, container_id)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""", edges
-            )
-            self._enqueue_many(candidates)
-            if (claim.kind == "robots" and observation.state == "done"
-                    and observation.reason in {"robots_loaded", "robots_absent"}
-                    and self.profile.mode == "spider" and self.profile.probe_sitemap and not self.sitemaps
-                    and not any(ref.relation == "declared_sitemap" for ref in observation.references)):
-                self._enqueue("sitemap", resolve_reference(self.seed, "/sitemap.xml"))
+        if host_pause:
+            self.db.execute("UPDATE run SET ready_at = MAX(ready_at, ?) WHERE id = 1", (ready,))
+        if claim.attempt > 1:
+            self.db.execute("DELETE FROM edge WHERE source_id = ?", (claim.task_id,))
+        candidates = []
+        edges = []
+        # Scope is a property of the target, not of its repeated occurrences.
+        origins = {}
+        for position, item in enumerate(observation.references):
+            if item.target not in origins:
+                if item.target in self._scope_cache:
+                    origins[item.target] = self._scope_cache[item.target]
+                else:
+                    origins[item.target] = origin(item.target) == self.origin
+                    if len(item.target) <= 512:
+                        if len(self._scope_cache) >= 8192:
+                            self._scope_cache.clear()
+                        self._scope_cache[item.target] = origins[item.target]
+            in_scope = origins[item.target]
+            context = item.context
+            container_id = None
+            if isinstance(context, dict) and isinstance(context.get("container"), str):
+                value = context["container"]
+                if value in self._container_ids:
+                    container_id = self._container_ids[value]
+                else:
+                    if value not in containers:
+                        self.db.execute("INSERT OR IGNORE INTO link_container(value) VALUES (?)", (value,))
+                        containers[value] = self.db.execute("SELECT id FROM link_container WHERE value = ?", (value,)).fetchone()[0]
+                    container_id = containers[value]
+                context = {key: val for key, val in context.items() if key != "container"}
+            edges.append((claim.task_id, position, item.relation, item.raw, item.target, in_scope,
+                          json.dumps(context, ensure_ascii=False) if context is not None else None,
+                          container_id))
+            if not in_scope:
+                continue
+            if item.task_kind == "robots":
+                self._activate_robots_task(item.target, run["robots_generation"])
+            elif item.task_kind and (self.profile.mode == "spider" or
+                                     item.relation == "redirect" or item.task_kind == "asset"):
+                candidates.append((item.task_kind, item.target))
+            elif item.relation == "canonical" and self.profile.canonical_targets:
+                candidates.append(("page", item.target))
+        self.db.executemany(
+            """INSERT INTO edge(source_id, position, relation, raw, target, in_scope, context, container_id)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""", edges
+        )
+        self._enqueue_many(candidates)
+        if (claim.kind == "robots" and observation.state == "done"
+                and observation.reason in {"robots_loaded", "robots_absent"}
+                and self.profile.mode == "spider" and self.profile.probe_sitemap and not self.sitemaps
+                and not any(ref.relation == "declared_sitemap" for ref in observation.references)):
+            self._enqueue("sitemap", resolve_reference(self.seed, "/sitemap.xml"))
+
+    def finish(self,claim:Claim,response:Response,now:float)->None:
+        self.finish_many([(claim,response,now)])
+
+    def finish_many(self,completions)->None:
+        """Publish ready responses in one bounded durable transaction."""
+        self._commit_completions(completions)
+
+    def finish_and_claim(self,completions,*,clock,live_tokens=()):
+        """Publish a batch and reserve at most one next request atomically.
+
+        The next request is returned only after durable commit. The caller
+        checks stop and budget before choosing this operation. Host backoff,
+        robots expiry and queue state are evaluated *after* the completions.
+        """
+        return self._commit_completions(completions,clock=clock,live_tokens=live_tokens)
+
+    def _commit_completions(self,completions,*,clock=None,live_tokens=()):
+        items=list(completions)
+        if not items:
+            now=clock() if clock is not None else None
+            return self.claim(now,live_tokens=live_tokens) if now is not None else (None,None)
+        if len(items)>self.profile.concurrency:
+            raise ValueError("completion batch exceeds lease cap")
+        if len({claim.token for claim,_,_ in items})!=len(items):
+            raise ValueError("duplicate completion token")
+        # Parse outside the write lock. A stale token or any failed write
+        # rolls back attempts, edges, queue and the possible next reservation.
+        prepared=[self._prepare_finish(claim,response) for claim,response,_ in items]
+        containers={}
+        next_claim=(None,None)
+        try:
+            with self._write():
+                self._assert_revision()
+                for (claim,response,now),values in zip(items,prepared):
+                    self._apply_finish(claim,response,now,values,containers)
+                if clock is not None:
+                    now=clock()
+                    if now is not None:
+                        next_claim=self._claim_in_tx(now,live_tokens=live_tokens)
+        except BaseException:
+            # A failed claim may have invalidated/loaded a robots policy
+            # inside the transaction. Force it to reload on the next claim.
+            self._robots_policy=None
+            self._robots_generation=None
+            raise
         # Only cache dictionary IDs after a successful commit. A rollback
         # must not leave stale foreign keys in the in-memory lookup.
         if len(self._container_ids) + len(containers) > 4096:
@@ -1596,6 +1663,8 @@ class Crawl:
         for value, identifier in containers.items():
             if len(value) <= 1024 and len(self._container_ids) < 4096:
                 self._container_ids[value] = identifier
+
+        return next_claim
 
     def report(self) -> dict:
         self.db.execute("BEGIN")
@@ -1642,7 +1711,9 @@ class Crawl:
             deferred_by_kind={row["kind"]:row["n"] for row in self.db.execute(
                 "SELECT kind,COUNT(*) AS n FROM deferred_task GROUP BY kind")}
             render_requests = [dict(row) for row in self.db.execute(
-                "SELECT render_request.*,task.url AS page_url FROM render_request JOIN task ON task.id=task_id ORDER BY render_request.id")] if self.profile.rendering=="javascript" else []
+                """SELECT render_request.id,task_id,attempt,render_request.url,render_request.kind,started,finished,
+                   render_request.http_status,error,reused_from,body_bytes,task.url AS page_url
+                   FROM render_request JOIN task ON task.id=task_id ORDER BY render_request.id""")] if self.profile.rendering=="javascript" else []
             dispatch_summary={row["state"]:row["n"] for row in self.db.execute(
                 "SELECT state,COUNT(*) AS n FROM dispatch GROUP BY state")} if self.profile.concurrency>1 else {}
             profile_changes = [

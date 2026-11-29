@@ -42,10 +42,11 @@ def progress_from_db(db: sqlite3.Connection) -> dict:
         network_attempts, reused = attempts["total"] - attempts["reused"], attempts["reused"]
     else:
         network_attempts, reused = db.execute("SELECT COUNT(*) FROM attempt").fetchone()[0], 0
-    render_count=render_reused=0
+    render_count=render_reused=render_unfinished=0
     if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='render_request'").fetchone():
-        extra=db.execute("SELECT COUNT(*),COUNT(reused_from) FROM render_request").fetchone()
-        render_count,render_reused=extra[0]-extra[1],extra[1]
+        extra=db.execute("""SELECT COUNT(finished),COUNT(reused_from),
+                         COUNT(*)-COUNT(finished) FROM render_request""").fetchone()
+        render_count,render_reused,render_unfinished=extra[0]-extra[1],extra[1],extra[2]
         network_attempts+=render_count
         reused+=render_reused
     deferred_by_kind = ({r["kind"]:r["n"] for r in db.execute("SELECT kind,COUNT(*) AS n FROM deferred_task GROUP BY kind")}
@@ -72,6 +73,7 @@ def progress_from_db(db: sqlite3.Connection) -> dict:
         "queue_drained": not (counts["pending"] or counts["leased"]),
         "network_attempts": network_attempts, "reused_observations": reused,
         "render_network_attempts":render_count,"render_reused_observations":render_reused,
+        "render_unfinished_reservations":render_unfinished,
         "discovery_limited": bool(run["discovery_limited"]) if "discovery_limited" in keys else None,
         "deferred_tasks": deferred, "deferred_by_kind":deferred_by_kind, "discovery_lost": bool(run["discovery_lost"]) if "discovery_lost" in keys else None,
         "ready_at": run["ready_at"],
