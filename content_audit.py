@@ -352,9 +352,8 @@ def inspect_content(html: str, page_url: str) -> dict:
 
 
 def _is_observed_html(task: dict) -> bool:
-    status = task.get("http_status")
-    return (task.get("state") == "done" and task.get("reason") == "html"
-            and isinstance(status, int) and not isinstance(status, bool) and 100 <= status <= 599)
+    from seo_evidence import has_complete_html
+    return has_complete_html(task)
 
 
 def _valid_text(value: object) -> bool:

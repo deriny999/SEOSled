@@ -2,7 +2,7 @@
 
 SEOSled is a command-line crawler for technical SEO audits. It saves HTTP observations in SQLite, tracks where links were found, and builds reports you can compare between runs.
 
-The first standalone release is 0.1.0. The current development CLI identifies itself as 0.2.0-dev.4.
+The first standalone release is 0.1.0. The current release candidate is 0.2.0-rc.1.
 
 SEOSled contains program code and synthetic fixtures only. There are no preconfigured customer sites, prior crawl results, credentials, or dependencies on the maintainer's hosting. Operators choose their own target and local data directory; no account or service on the maintainer's infrastructure is required.
 
@@ -12,7 +12,7 @@ SEOSled contains program code and synthetic fixtures only. There are no preconfi
 - Checks redirects, broken links, XML sitemaps, canonical URLs, robots directives, hreflang, JSON-LD syntax and page metadata.
 - Groups broken links and links to redirects by HTML location, with affected pages and source coordinates.
 - Measures the status and size of same-origin CSS, scripts, images and fonts. Image dimensions are available for supported formats.
-- Compares initial HTML with the DOM produced by an isolated Chromium session. Links introduced by JavaScript can be imported into a later crawl.
+- Supports a whole-queue isolated JavaScript crawl, with source/DOM evidence and DOM-discovered links. The smaller diagnostic render command is also available.
 - Exports JSON, CSV and a standalone HTML dashboard. It also summarizes existing Lighthouse JSON and runs a limited set of DOM accessibility checks.
 
 ## Quick start
@@ -78,7 +78,7 @@ Audit findings describe observed responses and markup. Search engine indexing an
 - The analysis and comparison JSON schemas are version 2. New snapshots include fetch evidence and agent-specific observations; old JSON snapshots remain readable but may lack these fields. The new status values alternate and conditional distinguish canonical preference and agent-specific restrictions from universal exclusion. Existing databases migrate on open; keep a copy before upgrading. Do not reopen an upgraded active database with an older program.
 - Retrieval URLs longer than 8,192 characters are not followed. Original references are retained with a coverage limit, not truncated into another address.
 
-See CHANGELOG.md for the change history. Multi-origin crawling and full-site JavaScript rendering are not yet implemented.
+See CHANGELOG.md for the change history. Multi-origin crawling and unrestricted live browser rendering are not implemented.
 
 ## Contributing
 
@@ -120,7 +120,7 @@ python -B crawler_cli.py tasks --db ../seosled-data/list.sqlite --kind page --li
 python -B crawler_cli.py bundle ../seosled-data/list.json --directory ../seosled-data/list-exports --analysis-profile standard
 ~~~
 
-The SQLite schema migrates on open (back up first); repeated link container strings use a dictionary while legacy edge context remains readable. JSON report generation still materializes the full snapshot. No global response cache or cross-project data is used. No mandatory cloud, server, browser service or telemetry is required. Full-site browser crawling, full-report streaming and installer remain future work.
+The SQLite schema migrates on open (back up first); repeated link container strings use a dictionary while legacy edge context remains readable. JSON report generation still materializes the full snapshot. No global response cache or cross-project data is used. No mandatory cloud, server, browser service or telemetry is required. Full snapshot streaming and unrestricted live browser rendering remain future work.
 
 
 ## Local workspace application (development preview)
@@ -163,7 +163,7 @@ workspace.sqlite is the catalog. Each run is under projects/<project-id>/sites/<
 
 Loopback binding, exact Host/Origin validation and an ephemeral bearer token protect local API access; the token is supplied in a URL fragment and then removed from the address bar. Do not share the local session URL. No cross-origin API, CDN assets or public server mode is provided. Reports are downloads, and observations are displayed as text, never executed. Keep full reports and backups private; backups are not encrypted or signed. Only import/restore archives you trust. The workspace is not a sandbox against other processes running as the same OS user.
 
-The first workspace build runs the static crawl engine. Browser diagnostics remain available through the CLI, but full JavaScript crawling, clean-platform installers and final workload testing are subsequent stages. No guarantee of real search index presence or crawl completeness outside the declared scope.
+The workspace supports static HTML and whole-queue isolated JavaScript. The installable release archive includes the built UI; see the release instructions below. No guarantee of real search index presence or crawl completeness outside the declared scope.
 
 ### Tests
 
@@ -187,4 +187,45 @@ Available analysis exports:
 - client.pdf, share.xlsx and share.json: aggregate-only exports with fixed rule descriptions and numeric counts. They exclude all target URLs, page text, IDs, paths and operator notes. They still disclose site-level aggregate metrics, which may be sensitive; review before sharing. They are not a cryptographic anonymization guarantee.
 - PDF uses an installed Arial/DejaVu-compatible Cyrillic font; no font is redistributed. Optional export errors do not invalidate the analysis. requirements-ui.txt includes requirements-reports.txt; CLI core can operate without these dependencies.
 
-Comparison details are indexed separately; the JSON remains the original offline result. Backups include rule indexes, comparison indexes and report artifacts. Full source snapshots and existing analysis still consume memory; the rule index itself is streamed into SQLite, and full XLSX uses write-only output. Full-site live browser crawling and large disk/RSS workload validation remain release work.
+Comparison details are indexed separately; the JSON remains the original offline result. Backups include rule indexes, comparison indexes and report artifacts. Full source snapshots and existing analysis still consume memory; the rule index itself is streamed into SQLite, and full XLSX uses write-only output. Historical comparison selects failure identities and their counterpart evidence from SQLite indexes, rather than loading both complete registries. Full source snapshots and legacy audit modules are still materialized; large snapshots require sufficient RAM and disk.
+
+
+## Install the release candidate
+
+Download the ZIP and its SHA-256 checksum from the project's Releases page. Verify the archive checksum and extract to a new directory. This archive includes source, a compiled local UI, a manifest of file hashes, and required bundled frontend license notices. It contains no databases, history, targets, browser profiles or operator settings.
+
+Install Python 3.11+ (Windows 3.11 is the tested distribution environment). In the extracted directory run:
+
+~~~sh
+python install_release.py
+~~~
+
+The installer verifies the release manifest, copies only its listed files into a new versioned app directory, creates a private venv and installs the pinned application dependencies from the public package index. Internet access is needed during installation. Node.js is **not** required to run the compiled UI. Use --destination to choose a new local installation directory. If the machine has no supported Chrome/Edge, use --download-browser to install Playwright Chromium; on Linux system browser libraries may need to be installed by the OS administrator. No elevated permissions are requested by the installer. The installer refuses to overwrite an existing directory.
+
+Open Start-SEOSled.cmd on Windows (or start-seosled.sh on macOS/Linux). The application creates a separate empty workspace by default; existing default workspace data is preserved when installing a newer app version. To use a different existing workspace, start with --workspace /path/to/data. Back up before upgrading. This is an installable ZIP/venv distribution, not a signed native installer or self-contained executable. Windows is tested locally; the other platforms require their own installation validation. Browser sandbox protections are never disabled to make a launch succeed.
+
+Maintainers: from a clean Git checkout with Python dependencies and Node 24, run:
+
+~~~sh
+python release_build.py --output ../SEOSled-0.2.0-rc.1.zip
+~~~
+
+The release builder recompiles the UI using npm ci, includes only whitelisted source and required assets/licenses, and emits commit and SHA-256. Do not distribute an entire development directory. CI checks on public standard GitHub runners use synthetic fixtures, never customer sites.
+
+## Whole-queue JavaScript mode
+
+Choose JavaScript in the crawl form, or use --rendering javascript with the crawl command. Each successfully fetched HTML page is replayed in a fresh offline Chromium context. The parent transport discovers and retrieves bounded typed same-origin dependencies; the browser has no direct network route. The initial title, headings, directives and selected content/markup observations are preserved separately, and rendered HTML is parsed with the same extractors. DOM-only links are queued; initial-only links remain separate discovery evidence. DOM coordinates refer to serialized DOM, not original source line numbers. Raw HTML bodies are not persisted.
+
+The crawler uses one browser worker per invocation, recreates contexts on each replay and periodically recycles the process. Timeouts terminate its process tree; repeated failures open a circuit and fall back to static HTML. The source HTTP code is preserved. Rendered observations are complete, partial or fallback **within this isolated mode**. Blocked resources, JavaScript errors and exhausted replay/dependency/body budgets are recorded. Partial DOM/fallback does not prove that an element is absent or that a previous finding is resolved. The registry includes a rendering completeness rule, and reports distinguish rendering coverage.
+
+Same-origin static assets are type/extension checked. External origins, service workers, WebSockets, POST, forms and other uncontrolled network requests are blocked. Optionally approve exact same-origin JSON GET addresses via --render-data-url or the UI; only JSON media types are replayed. Do not approve endpoints that perform changes, authentication or other actions. Arbitrary XHR/fetch and third-party CDN access are not supported. No browser clicks, scrolling, login or unrestricted live JS crawling are performed.
+
+Per-page render deadline (--render-timeout), DOM wait (--render-wait), dependency cap (--render-max-requests), existing total request/time budget, same-origin DNS pinning, robots and host pacing all apply. Dependency reservations are recorded separately and counted in the shared invocation request budget; a lost worker can leave an unfinished reservation. Public explicitly fresh assets may be reused for a bounded interval with DNS revalidation; JSON data responses are not reused. Recovery after a partial result requires a new recheck/run; a sealed snapshot is never overwritten.
+
+For example:
+
+~~~sh
+python -B crawler_cli.py crawl https://example.com/ --rendering javascript --render-wait 1 --max-requests 1000 --db ../seosled-data/js.sqlite --output ../seosled-data/js.json
+~~~
+
+This release candidate is validated on synthetic controlled fixtures. It is not a claim of parity with Screaming Frog's unrestricted browser configuration, Googlebot, a real external site, or an independently validated large live crawl. Compare like-for-like rendering settings and report the blocked/partial coverage. The licensing terms in LICENSE remain unchanged.

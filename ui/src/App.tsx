@@ -49,6 +49,7 @@ function ProgressView({run}:{run:Run}) {
     </div>
     <div className="progress-label"><span>Обработано из известных задач</span><b>{total?Math.round(done/total*100)+"%":"—"}</b></div>
     <progress value={total?done:0} max={total||1}/>
+    {running&&p.active_task&&<p className="muted small break">Текущее задание: {p.active_task.url}</p>}
     <p className="muted small">Объём очереди может увеличиваться. Прогноз не включает ещё не обнаруженные URL. {p.deferred_tasks?("Отложено по лимиту: "+n(p.deferred_tasks)+". "):""}{p.recovery_state&&p.recovery_state!=="normal"?("Восстановление сети: "+p.recovery_state+"."):""}</p>
   </div>;
 }
@@ -66,10 +67,12 @@ function CrawlForm({site,busy,onSave,onStart}:{site:Site;busy:boolean;onSave:(c:
   const [config,setConfig]=useState<Config>(()=>({...site.defaults}));
   const [entry,setEntry]=useState(site.defaults.entry_urls.join("\n"));
   const [maps,setMaps]=useState(site.defaults.sitemap_urls.join("\n"));
+  const [dataUrls,setDataUrls]=useState((site.defaults.render_data_urls||[]).join("\n"));
   const [expanded,setExpanded]=useState(false);
   const [fileError,setFileError]=useState("");
   const set=<K extends keyof Config>(key:K,value:Config[K])=>setConfig(c=>({...c,[key]:value}));
-  const final=():Config=>({...config,entry_urls:entry.split(/\r?\n/).map(x=>x.trim()).filter(Boolean),sitemap_urls:config.mode==="list"?[]:maps.split(/\r?\n/).map(x=>x.trim()).filter(Boolean),probe_sitemap:config.mode==="list"?false:config.probe_sitemap});
+  const final=():Config=>({...config,entry_urls:entry.split(/\r?\n/).map(x=>x.trim()).filter(Boolean),sitemap_urls:config.mode==="list"?[]:maps.split(/\r?\n/).map(x=>x.trim()).filter(Boolean),probe_sitemap:config.mode==="list"?false:config.probe_sitemap,
+    render_data_urls:dataUrls.split(/\r?\n/).map(x=>x.trim()).filter(Boolean)});
   async function loadList(file?:File) {
     if(!file)return;
     setFileError("");
@@ -92,12 +95,19 @@ function CrawlForm({site,busy,onSave,onStart}:{site:Site;busy:boolean;onSave:(c:
   return <form onSubmit={e=>{e.preventDefault();onStart(final());}}>
     <div className="form-grid">
       <label>Режим обхода<select value={config.mode} onChange={e=>set("mode",e.target.value as Config["mode"])}><option value="spider">Spider — сайт</option><option value="list">List — список URL</option></select></label>
+      <label>Рендеринг<select aria-label="Рендеринг" value={config.rendering||"static"} onChange={e=>set("rendering",e.target.value as Config["rendering"])}><option value="static">Статический HTML</option><option value="javascript">JavaScript — изолированный DOM</option></select></label>
       <label>Профиль анализа<select value={config.analysis_profile} onChange={e=>set("analysis_profile",e.target.value as Config["analysis_profile"])}>{Object.entries(profiles).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
       <label>Общий лимит задач<input type="number" min="7" max="5000000" required value={config.max_discovered} onChange={e=>set("max_discovered",Number(e.target.value))}/></label>
       <label>Интервал, секунд<input type="number" min="0.1" max="120" step="0.05" required value={config.request_interval} onChange={e=>set("request_interval",Number(e.target.value))}/></label>
     </div>
     <div className="checks"><label><input type="checkbox" checked={config.resources} onChange={e=>set("resources",e.target.checked)}/> Изображения, CSS, JS</label><label><input type="checkbox" checked={config.canonical_targets} onChange={e=>set("canonical_targets",e.target.checked)}/> Проверять canonical-цели</label>{config.mode==="spider"&&<label><input type="checkbox" checked={config.probe_sitemap} onChange={e=>set("probe_sitemap",e.target.checked)}/> Искать sitemap.xml</label>}</div>
-    <p className="notice small">Статический HTML · один разрешённый origin · robots.txt соблюдается. Полный JavaScript-обход пока не реализован.</p>
+    <p className="notice small">{config.rendering==="javascript"?"JavaScript: каждая HTML-страница обрабатывается в изолированном Chromium; внешние и неподдерживаемые зависимости блокируются. Неполный DOM не считается полной проверкой.":"Статический HTML."} Один разрешённый origin · robots.txt соблюдается.</p>
+    {config.rendering==="javascript"&&<div className="advanced"><div className="form-grid">
+      <label>Дедлайн рендеринга, секунд<input type="number" min="1" max="180" value={config.render_timeout??60} onChange={e=>set("render_timeout",+e.target.value)}/></label>
+      <label>Ожидание DOM, секунд<input type="number" min="0" max="10" step=".25" value={config.render_wait??1} onChange={e=>set("render_wait",+e.target.value)}/></label>
+      <label>Зависимостей на страницу<input type="number" min="0" max="100" value={config.render_max_requests??40} onChange={e=>set("render_max_requests",+e.target.value)}/></label></div>
+      <label>Разрешённые точные JSON GET URL (необязательно, по одному в строке)<textarea rows={2} value={dataUrls} onChange={e=>setDataUrls(e.target.value)} placeholder="/api/public-data"/></label>
+      <p className="muted small">Только явно разрешённые адреса того же origin, без авторизации и изменений состояния. Не добавляй endpoints выполнения действий. Все остальные fetch/XHR блокируются.</p></div>}
     {config.mode==="list"&&<><label>Адреса для проверки<textarea rows={5} required value={entry} onChange={e=>setEntry(e.target.value)} placeholder="/page-1&#10;/page-2"/></label><label>Импорт TXT или CSV<input type="file" accept=".txt,.csv" onChange={e=>void loadList(e.target.files?.[0])}/></label>{fileError&&<p className="error">{fileError}</p>}</>}
     <button type="button" className="link-button" onClick={()=>setExpanded(x=>!x)}>{expanded?"Скрыть":"Расширенные настройки"}</button>
     {expanded&&<div className="advanced">
@@ -275,6 +285,7 @@ export default function App() {
           <div className="actions"><RunActions run={run} control={control} busy={busy}/>{isSealed(run)&&<><Button secondary disabled={busy} onClick={()=>dl("/runs/"+run.id+"/snapshot","crawl.json")}>Скачать снимок JSON</Button>{!project?.archived&&<Button secondary disabled={busy} onClick={()=>createRun(undefined,run)}>Повторить обход</Button>}</>}</div>
           {run.reason&&<p className="muted small">Причина состояния: {run.reason}</p>}
           {run.recheck_plan&&<p className="notice">Перепроверка: {run.recheck_plan.finding_ids.length} находок · {run.recheck_plan.entry_urls.length} исходных URL. Это новый List-снимок, а не повтор полного сайта. После завершения сравни с исходным снимком.</p>}
+          {run.config.rendering==="javascript"&&<p className="notice">JavaScript · дополнительных сетевых попыток: {n(run.progress?.render_network_attempts)}. {run.coverage?.rendering_counts&&Object.entries(run.coverage.rendering_counts).map(([k,v])=>({complete:"Полный DOM",partial:"Частичный DOM",fallback:"Статический fallback"}[k]||k)+": "+n(v)).join(" · ")}</p>}
           {run.coverage&&<p className="notice">{run.coverage.complete?"Обход завершён в заданной области.":"Частичные данные: полнота не подтверждена."} {run.coverage.scope_mode==="list"?"Проверялся список URL, а не весь сайт.":""} {run.coverage.reasons?.join(" · ")}</p>}
           {["paused","interrupted"].includes(run.state)&&<details><summary>Изменить эксплуатационные лимиты при продолжении</summary><div className="form-grid"><label>Общий лимит задач<input type="number" min={run.config.max_discovered} value={newLimit} onChange={e=>setNewLimit(+e.target.value)}/></label><label>Интервал, секунд<input type="number" min=".1" max="120" step=".05" value={newInterval} onChange={e=>setNewInterval(+e.target.value)}/></label><label>Лимит страниц (0 — снять отдельный лимит)<input type="number" min="0" value={newPages} onChange={e=>setNewPages(+e.target.value)}/></label><label>Лимит ресурсов (0 — снять отдельный лимит)<input type="number" min="0" value={newAssets} onChange={e=>setNewAssets(+e.target.value)}/></label></div><Button disabled={busy} onClick={()=>control(run,"resume",{max_discovered:newLimit,request_interval:newInterval,max_pages:newPages||null,max_assets:newAssets||null})}>Применить и продолжить</Button></details>}
         </Section>
@@ -299,7 +310,7 @@ export default function App() {
         </>}
       </Section>}
       {screen==="settings"&&<>
-        <Section title="Хранилище"><div className="stat-row"><span>Версия приложения</span><b>{info?.version||"—"}</b></div><div className="stat-row"><span>Каталог данных</span><b className="break">{info?.workspace||"—"}</b></div><div className="stat-row"><span>Свободно на диске</span><b>{info?size(info.disk_free):"—"}</b></div><div className="stat-row"><span>Активных workers</span><b>не более 1</b></div><p className="muted">Локальные данные не отправляются на сервер автора. Для обходов используется интернет; приложение не требует облачной учётной записи.</p></Section>
+        <Section title="Хранилище"><div className="stat-row"><span>Версия приложения</span><b>{info?.version||"—"}</b></div><div className="stat-row"><span>Каталог данных</span><b className="break">{info?.workspace||"—"}</b></div><div className="stat-row"><span>Свободно на диске</span><b>{info?size(info.disk_free):"—"}</b></div><div className="stat-row"><span>Активных workers</span><b>не более 1</b></div><div className="stat-row"><span>Браузерный компонент</span><b>{info?.browser_rendering_available?"Обнаружен (проверяется при запуске)":"Не обнаружен"}</b></div><p className="muted">Локальные данные не отправляются на сервер автора. Для обходов используется интернет; приложение не требует облачной учётной записи.</p></Section>
         <Section title="Резервные копии" aside={<Button disabled={busy} onClick={()=>void act(async()=>{await api("/backups","POST");await refreshBackups();},"Резервная копия создана.")}>Создать копию</Button>}><p className="notice">Сначала поставь активные обходы на паузу и дождись завершения анализа. Архив содержит приватную историю. Перенос — восстановление в новый каталог, без перезаписи текущего.</p>{backups.map(b=><div className="stat-row" key={b.id}><span>{dt(b.created)} · {size(b.bytes)}</span><div className="actions"><Button secondary disabled={busy} onClick={()=>dl("/backups/"+b.id+"/download",b.name)}>Скачать ZIP</Button><Button secondary disabled={busy} onClick={()=>{if(confirm("Восстановить эту копию в новый отдельный каталог? Текущее пространство не изменится."))void act(async()=>{const result=await api<{workspace:string}>("/backups/"+b.id+"/restore","POST");setNotice("Восстановлено в: "+result.workspace+". Запусти SEOSled с этим --workspace.");});}}>Восстановить отдельно</Button></div></div>)}{!backups.length&&<Empty>Резервных копий пока нет.</Empty>}<h3>Восстановление</h3><p className="muted small">Останови приложение. В терминале запусти восстановление, указав архив и новый каталог:</p><pre>python -m workspace_app --restore "backup.zip" --workspace "restored-data"</pre><p className="muted small">Затем запусти приложение с тем же новым --workspace. Восстановление текущего каталога поверх существующих данных запрещено.</p></Section>
       </>}
       </div>

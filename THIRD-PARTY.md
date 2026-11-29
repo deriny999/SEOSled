@@ -27,3 +27,5 @@ Optional local workspace dependencies (installed separately):
 See requirements-ui.txt, ui/package-lock.json and installed package license texts for transitive dependencies and notices. A distributable installer must include the applicable dependency notices. Browser builds are not bundled in the source checkout.
 
 Optional professional report dependencies: openpyxl 3.1.5 (MIT), ReportLab 4.4.4 (BSD-3-Clause). See requirements-reports.txt and installed package licenses for transitive notices. PDF uses a system-installed font; do not distribute font files without appropriate rights.
+
+The installable archive contains compiled React/React DOM and Scheduler (MIT) with their license notices under licenses/. Python packages are installed separately under tested constraints-release.txt; see their installed license metadata. The Chromium binary is not bundled. System fonts are not redistributed.

@@ -18,17 +18,23 @@ def build_bundle(source: Path, destination: Path, *, profile: str = "deep", engi
     source, destination = Path(source).resolve(), Path(destination).resolve()
     if destination.exists():
         raise ValueError("bundle output directory must not exist")
-    # Read once; hash exactly the bytes analyzed.
-    payload = source.read_bytes()
-    digest = hashlib.sha256(payload).hexdigest()
-    report = json.loads(payload.decode("utf-8-sig"))
-    del payload
+    # Avoid retaining both a complete byte buffer and decoded JSON. The
+    # source is immutable in the workspace; CLI input is checked before/after.
+    with source.open("rb") as stream:
+        digest=hashlib.file_digest(stream,"sha256").hexdigest()
+        stream.seek(0)
+        report=json.load(stream)
+        stream.seek(0)
+        if hashlib.file_digest(stream,"sha256").hexdigest()!=digest:
+            raise ValueError("source changed while reading")
     analysis = audit_report(report, profile=profile)
     parts = _report_parts(report, "report")
     destination.parent.mkdir(parents=True, exist_ok=True)
     temporary = Path(tempfile.mkdtemp(prefix=".seosled-bundle-", dir=destination.parent))
     try:
-        (temporary / "audit.json").write_text(json.dumps(analysis, ensure_ascii=False, allow_nan=False, indent=2) + "\n", encoding="utf-8")
+        with (temporary / "audit.json").open("w",encoding="utf-8",newline="\n") as stream:
+            json.dump(analysis,stream,ensure_ascii=False,allow_nan=False,separators=(",",":"))
+            stream.write("\n")
         (temporary / "dashboard.html").write_text(build_dashboard(report, analysis), encoding="utf-8")
         tables = {}
         for table in COLUMNS:

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0-rc.1 — release candidate
+
+- Add isolated whole-queue JavaScript mode with DOM link discovery, initial/rendered observations, explicit partial/fallback coverage, bounded shared request accounting and persistent browser process recovery.
+- Allow only explicitly approved same-origin JSON GET dependencies; preserve robots, DNS/TLS, pacing, isolation and request limits. Reuse explicitly public fresh asset responses without reusing JSON API data.
+- Add rendering rule and coverage in reports and UI; avoid negative SEO conclusions from incomplete rendering. Historical profiles retain rendering settings.
+- Reduce peak temporary JSON serialization allocations and query only relevant rule identities in comparisons using SQLite indexes.
+- Add installable clean-release ZIP builder, checked manifest, versioned venv installer, pinned tested constraints, bundled frontend notices and public CI workflow.
+- Verify synthetic large snapshots and report export; external JS parity, other-platform installer validation and complete 10,000-task durable-disk ingestion remain separate acceptance work. No stable-release or license change.
+
 ## Unreleased — professional findings and reports (0.2.0-dev.4)
 
 - Add versioned SEO rule registry with explicit five-state evaluations, stable finding/group IDs, evidence, remediation and acceptance criteria.

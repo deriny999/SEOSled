@@ -324,7 +324,7 @@ class HttpTransport:
         return (checked.url.raw_scheme, checked.url.raw_host, checked.url.netloc, checked.url.raw_path)
 
     def _cache_get(self, checked, claim, timings):
-        if not self._active or not self.reuse_responses or claim.kind not in {"page", "asset"}:
+        if not self._active or not self.reuse_responses or claim.kind not in {"page", "asset", "render_asset"}:
             return None
         key = self._wire_key(checked)
         item = self._cache.get(key)
@@ -335,18 +335,29 @@ class HttpTransport:
             self._cache_bytes -= size
             del self._cache[key]
             return None
-        if source.kind == claim.kind and source.url == claim.url:
+        if source.kind == claim.kind and source.url == claim.url and (claim.kind!="render_asset" or source.task_id==claim.task_id):
+            return None
+        if claim.kind=="render_asset" and not self._explicit_public_cache(saved.header("cache-control")):
             return None
         # The original role's response must fit both roles' body/wire limits.
-        limit = self.max_asset_bytes if claim.kind == "asset" else self.max_response_bytes
+        limit = self.max_asset_bytes if claim.kind in {"asset","render_asset","render_data"} else self.max_response_bytes
         if len(saved.body) > limit or saved.wire_body_bytes is None or saved.wire_body_bytes > limit:
             return None
         self._cache.move_to_end(key)
         return replace(saved, timings=dict(timings.values), reused_from=source.url,
                        reused_kind=source.kind, observed_at=saved.observed_at)
 
+    @staticmethod
+    def _explicit_public_cache(value):
+        directives={item.strip().lower().partition("=")[0]:item.strip().partition("=")[2].strip('"')
+                    for item in value.split(",") if item.strip()}
+        try:
+            return "public" in directives and int(directives.get("max-age","0"))>0
+        except ValueError:
+            return False
+
     def _cache_put(self, checked, claim, address, response, headers):
-        if (not self._active or not self.reuse_responses or claim.kind not in {"page", "asset"}
+        if (not self._active or not self.reuse_responses or claim.kind not in {"page", "asset", "render_asset"}
                 or response.status != 200 or response.error or response.wire_body_bytes is None):
             return
         directives = {item.strip().lower().partition("=")[0]: item.strip().partition("=")[2].strip('"')
@@ -354,6 +365,8 @@ class HttpTransport:
         vary = {item.strip().lower() for item in headers.get("vary", "").split(",")}
         if ("set-cookie" in headers or vary & {"*", "cookie", "authorization"}
                 or directives.keys() & {"no-store", "no-cache", "private", "must-revalidate"}):
+            return
+        if claim.kind=="render_asset" and not self._explicit_public_cache(headers.get("cache-control","")):
             return
         ttl = 30.0
         if "max-age" in directives:
@@ -524,7 +537,7 @@ class HttpTransport:
                                 return Response(status, headers=headers, timings=timings.values, header_lines=header_lines)
                             if status in RETRYABLE:
                                 return Response(status, headers=headers, timings=timings.values, header_lines=header_lines)
-                            body_limit = (self.max_asset_bytes if claim.kind == "asset" else
+                            body_limit = (self.max_asset_bytes if claim.kind in {"asset","render_asset","render_data"} else
                                           self.max_sitemap_bytes if claim.kind == "sitemap" else self.max_response_bytes)
                             with timings.phase("body"):
                                 body, raw_count = self._body(result, body_limit)

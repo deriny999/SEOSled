@@ -63,6 +63,10 @@ def run_crawl(crawl: Crawl, fetch, *, max_requests: int, deadline: float,
         data["invocation_reused_observations"] = reused
         on_progress(data)
 
+    browser=None
+    if crawl.profile.rendering=="javascript":
+        from crawl_render import ReplayBrowser
+        browser=ReplayBrowser()
     try:
         emit(force=True)
         while requests < max_requests:
@@ -82,9 +86,18 @@ def run_crawl(crawl: Crawl, fetch, *, max_requests: int, deadline: float,
             if claim is not None:
                 remaining = max(0.001, deadline - monotonic_clock())
                 response = fetch(claim, deadline_seconds=remaining)
+                main_request=int(response.reused_from is None)
+                if crawl.profile.rendering=="javascript" and claim.kind=="page":
+                    from crawl_render import render_page
+                    response,extra_requests,extra_reuse=render_page(crawl,claim,response,fetch,
+                        deadline_seconds=max(0,deadline-monotonic_clock()),
+                        max_requests=max_requests-requests-main_request,stop_requested=stop_requested,
+                        browser_call=browser)
+                    requests+=extra_requests
+                    reused+=extra_reuse
                 crawl.finish(claim, response, wall_clock())
                 reused += int(response.reused_from is not None)
-                requests += int(response.reused_from is None)
+                requests += main_request
                 processed += 1
                 if on_progress is not None:
                     emit()
@@ -101,5 +114,8 @@ def run_crawl(crawl: Crawl, fetch, *, max_requests: int, deadline: float,
             reason = "request_budget"
     except KeyboardInterrupt:
         reason = "interrupted"
+    finally:
+        if browser is not None:
+            browser.close()
     emit(force=True)
     return RunResult(requests, reused, processed, reason)

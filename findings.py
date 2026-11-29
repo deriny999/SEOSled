@@ -11,7 +11,7 @@ from crawler import REDIRECTS, origin
 from seo_evidence import has_complete_html, has_final_http
 from content_audit import MIN_EXACT_DUPLICATE_WORDS
 
-RULESET_VERSION = 1
+RULESET_VERSION = 2
 PASS, FAIL, UNKNOWN, NA, NOT_RUN = "PASS", "FAIL", "UNKNOWN", "NOT_APPLICABLE", "NOT_RUN"
 STATES = (PASS, FAIL, UNKNOWN, NA, NOT_RUN)
 SEVERITIES = ("high", "medium", "low", "info")
@@ -34,6 +34,7 @@ def rule(id, title, category, severity, action, acceptance, confidence="observed
 
 
 RULES = {r.id:r for r in (
+    rule("render.incomplete","Неполный JavaScript-рендеринг","rendering","medium","Проверить браузерный компонент, разрешённые зависимости и бюджет рендеринга. Это ограничение наблюдений, не доказанная ошибка сайта.","В повторном обходе с тем же режимом DOM обработан без зарегистрированных ограничений.","review"),
     rule("http.page","HTTP-статус страницы","http","high","Проверить доступность URL и назначение ответа; для удалённых страниц исправить входящие ссылки.","Повторно получен ожидаемый ответ 2xx либо согласовано исключение."),
     rule("http.network","Нет HTTP-ответа","http","medium","Проверить DNS, TLS, сеть и доступность сервера.","Получен HTTP-ответ; его статус оценивается отдельно."),
     rule("robots.blocked","Обход запрещён robots.txt","indexing","low","Проверить, намеренно ли закрыт URL для выбранного краулера.","Разрешение подтверждено повторной проверкой либо запрет согласован."),
@@ -113,7 +114,7 @@ def _network(task):
 def _html_state(task):
     if has_complete_html(task):
         return PASS
-    if has_final_http(task) and (_http(task)!=200 or task.get("state")=="done"):
+    if has_final_http(task) and (_http(task)!=200 or (task.get("state")=="done" and task.get("reason")!="html")):
         return NA
     return UNKNOWN
 
@@ -193,6 +194,17 @@ def iter_results(report, audit):
     for url,task in pages.items():
         status=_http(task); html=_html_state(task);data=_obj(task.get("observation"))
         base={"http_status":status,"state":task.get("state"),"reason":task.get("reason")}
+        rendering=_obj(data.get("rendering"))
+        if _obj(report.get("profile")).get("rendering")!="javascript":
+            rendering_status=NOT_RUN
+        elif task.get("reason")!="html":
+            rendering_status=NA if has_final_http(task) else UNKNOWN
+        else:
+            rendering_status=PASS if rendering.get("status")=="complete" else FAIL if rendering.get("status") in {"partial","fallback"} else UNKNOWN
+        yield _row("render.incomplete",url,rendering_status,evidence={"status":rendering.get("status"),
+                   "basis":rendering.get("basis"),"reason":rendering.get("reason"),
+                   "blocked_count":len(rendering["blocked_resources"]) if isinstance(rendering.get("blocked_resources"),list) else 0,
+                   "error_count":len(rendering["errors"]) if isinstance(rendering.get("errors"),list) else 0})
         yield _row("http.page",url,UNKNOWN if status is None else FAIL if status>=400 else PASS if 200<=status<300 else NA,
                    evidence=base,severity="medium" if status in {401,403,407,429} else None)
         yield _row("http.network",url,FAIL if _network(task) else PASS if status is not None else UNKNOWN,evidence=base)
@@ -205,6 +217,8 @@ def iter_results(report, audit):
                 value=data["noindex"]
             # Generic noindex is one actionable finding, not five copies.
             result=_truth(value) if has_final_http(task) else UNKNOWN
+            if result==PASS and task.get("reason")=="html" and not has_complete_html(task):
+                result=UNKNOWN
             if agent!="*" and robots.get("*") is True:
                 result=NA
             yield _row("index.noindex",url,result,
@@ -313,7 +327,8 @@ def iter_results(report, audit):
         entry["count"]+=1
         if len(entry["examples"])<20:
             entry["examples"].append({"href":edge.get("raw"),"anchor":context.get("anchor"),"region":context.get("region"),
-                                      "container":context.get("container"),"line":context.get("html_line"),"column":context.get("html_column")})
+                                      "container":context.get("container"),"line":context.get("html_line"),"column":context.get("html_column"),
+                                      "observation_basis":context.get("observation_basis","static_html")})
     for (source,target),entry in link_pairs.items():
         task=pages.get(target);code=_http(task);network=_network(task)
         result=UNKNOWN if code is None else PASS if 200<=code<300 else FAIL if code>=400 or code in REDIRECTS else UNKNOWN
@@ -393,7 +408,10 @@ def compare_findings(before, after, old_rows, new_rows, *, comparable_global=Fal
     local_comparable=(bool(left_profile.get("product_token"))
                       and left_profile.get("product_token")==right_profile.get("product_token")
                       and left_profile.get("seed")==right_profile.get("seed")
-                      and before.get("rendering","static_html")==after.get("rendering","static_html"))
+                      and before.get("rendering","static_html")==after.get("rendering","static_html")
+                      and all(left_profile.get(key,default)==right_profile.get(key,default)
+                              for key,default in (("rendering","static"),("render_timeout",60.0),("render_wait",1.0),
+                                                  ("render_max_requests",40),("render_data_urls",[]))))
     # Even two completed spiders can discover different page sets. A missing
     # former member cannot prove a global duplicate or graph issue was fixed.
     comparable_global=(comparable_global and local_comparable

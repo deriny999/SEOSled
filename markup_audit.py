@@ -431,7 +431,8 @@ def audit_markup(pages: dict[str, dict], links: list[dict]) -> dict:
         if (edge.get("relation") == "canonical" and edge.get("source_kind", "page") == "page"
                 and isinstance(edge.get("source"), str) and isinstance(edge.get("target"), str)):
             canonical_edges[edge["source"]].append(edge["target"])
-    html_urls = sorted(url for url, task in pages.items() if _observed(task) and task.get("reason") == "html")
+    from seo_evidence import has_complete_html
+    html_urls = sorted(url for url, task in pages.items() if has_complete_html(task))
     markup_by_page = {url: _markup(pages[url]) for url in html_urls}
     for url, data in markup_by_page.items():
         if _hreflang_available(data):

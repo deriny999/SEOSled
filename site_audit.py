@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 
 from compare import _html_sources, _observed
 from crawler import REDIRECTS, origin
-from seo_evidence import SEARCH_AGENTS
+from seo_evidence import SEARCH_AGENTS,has_complete_html
 
 
 def _indexability(url: str, task: dict | None) -> dict:
@@ -28,8 +28,10 @@ def _indexability(url: str, task: dict | None) -> dict:
         return {"status": "ineligible", "reasons": ["noindex"], **details}
     if isinstance(engine, dict) and any(engine.get(agent) is True for agent in SEARCH_AGENTS):
         return {"status": "conditional", "reasons": ["engine_specific_noindex"], **details}
-    if task.get("reason") != "html" or task.get("state") != "done":
-        return {"status": "unknown", "reasons": ["unanalysed_content"], **details}
+    if task.get("reason")!="html" or task.get("state")!="done":
+        return {"status":"unknown","reasons":["unanalysed_content"],**details}
+    if not has_complete_html(task):
+        return {"status":"unknown","reasons":["incomplete_rendering"],**details}
     canonical = data.get("canonical")
     valid_set = isinstance(canonical, list) and all(isinstance(value, str) for value in canonical)
     invalid_canonical = not valid_set or any(origin(value) is None for value in canonical)

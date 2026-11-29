@@ -95,6 +95,7 @@ def make_config(seed: str, options: dict | None = None) -> dict:
         "request_interval": 1.05, "timeout_seconds": 10.0, "max_attempts": 3, "max_discovered": 25000,
         "max_requests": 100000, "max_seconds": 86400, "max_asset_bytes": DEFAULT_ASSET_BYTES,
         "max_pages":None,"max_assets":None,
+        "rendering":"static","render_timeout":60.0,"render_wait":1.0,"render_max_requests":40,"render_data_urls":[],
         "analysis_profile": "standard", "reuse_connections": True, "reuse_responses": True,
     }
     if set(options) - set(defaults):
@@ -102,6 +103,24 @@ def make_config(seed: str, options: dict | None = None) -> dict:
     config = {**defaults, **options}
     if config["mode"] not in {"spider", "list"} or config["analysis_profile"] not in ANALYSIS_PROFILES:
         raise ValueError("invalid crawl or analysis profile")
+    if config["rendering"] not in {"static","javascript"}:
+        raise ValueError("invalid rendering mode")
+    _number(config["render_timeout"],"render_timeout",1,180)
+    _number(config["render_wait"],"render_wait",0,10)
+    _number(config["render_max_requests"],"render_max_requests",0,100,integer=True)
+    config["render_timeout"]=float(config["render_timeout"])
+    config["render_wait"]=float(config["render_wait"])
+    if not isinstance(config["render_data_urls"],list) or len(config["render_data_urls"])>100:
+        raise ValueError("render_data_urls must contain up to 100 exact URLs")
+    approved=[]
+    for url in config["render_data_urls"]:
+        if not isinstance(url,str) or not url.strip() or len(url)>4096 or "#" in url or "\\" in url or any(ord(c)<32 for c in url):
+            raise ValueError("invalid approved JSON URL")
+        value=resolve_reference(seed,url.strip())
+        if origin(value)!=origin(seed):
+            raise ValueError("approved JSON URLs must stay on the selected origin")
+        approved.append(value)
+    config["render_data_urls"]=list(dict.fromkeys(approved))
     for name in ("resources", "probe_sitemap", "canonical_targets", "page_first", "reuse_connections", "reuse_responses"):
         if type(config[name]) is not bool:
             raise ValueError(name + " must be boolean")
@@ -140,13 +159,17 @@ def make_config(seed: str, options: dict | None = None) -> dict:
 def profile_for(seed: str, config: dict) -> Profile:
     return Profile(
         seed=seed, product_token=PRODUCT_TOKEN,
-        lease_seconds=max(30, config["timeout_seconds"]+15),
+        lease_seconds=max(30,config["timeout_seconds"]+15+
+                          (config.get("render_timeout",60.0) if config.get("rendering","static")=="javascript" else 0)) ,
         request_interval=config["request_interval"], max_attempts=config["max_attempts"],
         max_discovered=config["max_discovered"], entry_urls=tuple(config["entry_urls"]),
         resources=config["resources"], sitemap_urls=tuple(config["sitemap_urls"]),
         probe_sitemap=config["probe_sitemap"], canonical_targets=config["canonical_targets"],
         mode=config["mode"], page_first=config["page_first"],
         max_pages=config.get("max_pages"),max_assets=config.get("max_assets"),
+        rendering=config.get("rendering","static"),render_timeout=config.get("render_timeout",60.0),
+        render_wait=config.get("render_wait",1.0),render_max_requests=config.get("render_max_requests",40),
+        render_data_urls=tuple(config.get("render_data_urls",[])),
     )
 
 
