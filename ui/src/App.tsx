@@ -50,7 +50,9 @@ function ProgressView({run}:{run:Run}) {
     <div className="progress-label"><span>Обработано из известных задач</span><b>{total?Math.round(done/total*100)+"%":"—"}</b></div>
     <progress value={total?done:0} max={total||1}/>
     {running&&p.active_task&&<p className="muted small break">Текущее задание: {p.active_task.url}</p>}
-    <p className="muted small">Объём очереди может увеличиваться. Прогноз не включает ещё не обнаруженные URL. {p.deferred_tasks?("Отложено по лимиту: "+n(p.deferred_tasks)+". "):""}{p.recovery_state&&p.recovery_state!=="normal"?("Восстановление сети: "+p.recovery_state+"."):""}</p>
+    {p.last_transport_error&&<p className="muted small break">Последняя транспортная ошибка: {({"response_wait":"ожидание HTTP-ответа","response_body":"чтение тела ответа","dns":"DNS","connect":"подключение","tls":"TLS","request_write":"отправка запроса","local_pool":"локальная очередь","budget":"бюджет времени"} as Record<string,string>)[p.last_transport_error.failure_stage||""]||p.last_transport_error.error} · {p.last_transport_error.url}</p>}
+    {p.recovery_state&&p.recovery_state!=="normal"&&p.recovery_probe&&<p className="notice small break">Контрольный URL: {p.recovery_probe.url}{p.recovery_pause_until?" · повтор не ранее "+new Date(p.recovery_pause_until*1000).toLocaleTimeString("ru-RU"):""}</p>}
+    <p className="muted small">Объём очереди может увеличиваться. Прогноз не включает ещё не обнаруженные URL. {p.deferred_tasks?("Отложено по лимиту: "+n(p.deferred_tasks)+". "):""}{p.recovery_state&&p.recovery_state!=="normal"?("Проверка доступности: "+(p.recovery_state==="paused"?"временная задержка перед повторной попыткой":p.recovery_state==="exhausted"?"лимит повторных попыток исчерпан":p.recovery_state)+"."):""}</p>
   </div>;
 }
 

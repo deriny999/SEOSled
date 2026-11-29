@@ -58,6 +58,7 @@ class Response:
     observed_at: float | None = None
     rendered_html: bytes | None = None
     render_info: Mapping[str, object] = field(default_factory=dict)
+    failure_stage: str | None = None
 
     def header(self, name: str) -> str:
         return next((value for key, value in self.headers.items() if key.lower() == name), "")
@@ -677,6 +678,8 @@ class Crawl:
     # redirect DNS errors and body failures have already received a response.
     _TRANSIENT_ERRORS = frozenset({"request_timeout", "deadline_exceeded", "dns_failure", "http_failure"})
     _OUTAGE_THRESHOLD = 3
+    _SITEMAP_BURST = 2
+    _URL_LOCAL_FAILURES = frozenset({"response_wait","response_body","budget","local_pool"})
     _MAX_PROBES = 6
     _MAX_RECOVERY_REQUEUES = 2
     _FIRST_PROBE_DELAY = 30.0
@@ -817,7 +820,7 @@ class Crawl:
             )
             self.db.execute("CREATE INDEX IF NOT EXISTS pending_time ON task(ready_at) WHERE state = 'pending'")
             for table, column in (("attempt", "timings_ms"), ("attempt", "reused_from"),
-                                  ("attempt", "reused_kind"), ("edge", "context")):
+                                  ("attempt", "reused_kind"), ("attempt","failure_stage"), ("edge", "context")):
                 columns = {row["name"] for row in self.db.execute(f"PRAGMA table_info({table})")}
                 if column not in columns:
                     self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT")
@@ -841,6 +844,7 @@ class Crawl:
                 ("recovery_pause_until", "REAL NOT NULL DEFAULT 0"),
                 ("recovery_probes", "INTEGER NOT NULL DEFAULT 0"),
                 ("recovery_task_id", "INTEGER"),
+                ("sitemap_streak","INTEGER NOT NULL DEFAULT 0"),
                 ("robots_generation", "INTEGER NOT NULL DEFAULT 0"),
                 ("robots_task_id", "INTEGER"),
                 ("robots_checked_at", "REAL"),
@@ -1149,7 +1153,7 @@ class Crawl:
                 return None, active["lease_until"]
             run = self.db.execute(
                 """SELECT ready_at, recovery_state, recovery_pause_until, recovery_task_id,
-                          robots_generation, robots_task_id, robots_checked_at FROM run WHERE id = 1"""
+                          robots_generation, robots_task_id, robots_checked_at,sitemap_streak FROM run WHERE id = 1"""
             ).fetchone()
             if run["recovery_state"] == "exhausted":
                 return None, None
@@ -1183,6 +1187,10 @@ class Crawl:
             kinds = (("sitemap", "page", "asset") if self.profile.page_first else ("sitemap", "asset", "page")) if self.profile.resources else ("sitemap", "page")
             if policy is None:
                 kinds = ("robots",)
+            # Give other eligible work a turn after a bounded sitemap burst.
+            # Keep durable ordering across resumes and keep robots/backoff gates.
+            elif run["sitemap_streak"]>=self._SITEMAP_BURST:
+                kinds=tuple(kind for kind in kinds if kind!="sitemap")+("sitemap",)
             while True:
                 if run["recovery_state"] == "paused":
                     row = self.db.execute(
@@ -1220,7 +1228,9 @@ class Crawl:
                     "UPDATE task SET state = 'leased', token = ?, lease_until = ? WHERE id = ?",
                     (token, now + self.profile.lease_seconds, row["id"]),
                 )
-                self.db.execute("UPDATE run SET ready_at = ? WHERE id = 1", (now + self.profile.request_interval,))
+                self.db.execute("""UPDATE run SET ready_at=?,
+                    sitemap_streak=CASE WHEN ?='sitemap' THEN MIN(sitemap_streak+1,?) ELSE 0 END WHERE id=1""",
+                    (now+self.profile.request_interval,row["kind"],self._SITEMAP_BURST))
                 return Claim(row["id"], row["kind"], row["url"], row["attempts"] + 1, token), None
 
     def render_policy(self,claim:Claim,now:float):
@@ -1272,7 +1282,13 @@ class Crawl:
     def finish(self, claim: Claim, response: Response, now: float) -> None:
         retryable = response.retryable and (response.status in RETRYABLE or bool(response.error))
         host_pause = response.status in {429, 503}
-        transient = response.status is None and response.retryable and response.error in self._TRANSIENT_ERRORS
+        # Waiting for one endpoint's HTTP headers is not proof of a
+        # host-wide transport outage. Robots remains fail-closed and eligible
+        # for bounded recovery, because its availability gates all other work.
+        local_failure=(response.failure_stage in self._URL_LOCAL_FAILURES
+                       and not (claim.kind=="robots" and response.failure_stage=="response_wait"))
+        transient = (response.status is None and response.retryable
+                     and response.error in self._TRANSIENT_ERRORS and not local_failure)
         parsed = None
         containers = {}
         if not retryable and not response.error and response.status is not None:
@@ -1389,6 +1405,7 @@ class Crawl:
                                 else "unavailable" if response.error or response.status is None else "received"),
                 "html_status": "parsed" if observation.state == "done" and observation.reason == "html" else "not_parsed",
                 "transport_error": response.error or None,
+                "failure_stage":response.failure_stage,
                 "observed_at": response.observed_at if response.observed_at is not None else now,
                 "network_request": response.reused_from is None,
                 "reused_from": response.reused_from, "reused_kind": response.reused_kind,
@@ -1414,12 +1431,12 @@ class Crawl:
             if claim.kind == "robots" and observation.state == "done" and observation.reason in {"robots_loaded", "robots_absent"}:
                 self.db.execute("UPDATE run SET robots_checked_at = ? WHERE id = 1", (now,))
             self.db.execute(
-                """INSERT INTO attempt(task_id, number, http_status, reason, error, timings_ms, reused_from, reused_kind)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                """INSERT INTO attempt(task_id, number, http_status, reason, error, timings_ms, reused_from, reused_kind,failure_stage)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?,?)""",
                 (
                     claim.task_id, claim.attempt, response.status, observation.reason, response.error,
                     json.dumps(dict(response.timings), allow_nan=False) if response.timings else None,
-                    response.reused_from, response.reused_kind,
+                    response.reused_from, response.reused_kind,response.failure_stage,
                 ),
             )
             self.db.execute(
@@ -1530,7 +1547,8 @@ class Crawl:
                 {**dict(row), "timings_ms": json.loads(row["timings_ms"]) if row["timings_ms"] is not None else None}
                 for row in self.db.execute(
                     """SELECT task.kind, task.url, attempt.number, attempt.http_status,
-                              attempt.reason, attempt.error, attempt.timings_ms, attempt.reused_from, attempt.reused_kind
+                              attempt.reason, attempt.error, attempt.timings_ms, attempt.reused_from, attempt.reused_kind,
+                              attempt.failure_stage
                        FROM attempt JOIN task ON task.id = attempt.task_id
                        ORDER BY task.kind, task.url, attempt.number"""
                 )

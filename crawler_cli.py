@@ -20,7 +20,7 @@ from crawl_status import read_progress, read_tasks
 from url_resolution import normalize_retrieval_url
 
 
-VERSION = "0.2.0-rc.1"
+VERSION = "0.2.0-rc.2"
 PRODUCT_TOKEN = "SeoAuditCrawler"
 DEFAULT_ASSET_BYTES = 8 * 1024 * 1024
 
@@ -152,7 +152,7 @@ def run_live(args: argparse.Namespace) -> int:
     with Crawl(args.db, profile, allow_operational_changes=getattr(args, "adjust_run_limits", False)) as crawl, HttpTransport(
         crawl.seed,
         user_agent=f"{PRODUCT_TOKEN}/{VERSION}",
-        timeout_seconds=min(5, args.timeout),
+        timeout_seconds=args.timeout,connect_timeout_seconds=min(5,args.timeout),
         total_deadline_seconds=args.timeout,
         max_response_bytes=MAX_DOCUMENT_BYTES,
         max_asset_bytes=max_asset_bytes,
@@ -247,7 +247,7 @@ def run_render(args: argparse.Namespace) -> int:
     urls = select_sample(args.seed, paths=args.url, crawl_report=report, limit=args.sample_size)
     with HttpTransport(
         args.seed, user_agent=f"{PRODUCT_TOKEN}/{VERSION}",
-        timeout_seconds=min(5, args.timeout), total_deadline_seconds=args.timeout,
+        timeout_seconds=args.timeout, connect_timeout_seconds=min(5,args.timeout), total_deadline_seconds=args.timeout,
         max_response_bytes=MAX_DOCUMENT_BYTES, local_address=args.bind_address,
         max_asset_bytes=args.max_asset_bytes,
     ) as fetch:

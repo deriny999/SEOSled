@@ -2,7 +2,7 @@
 
 SEOSled is a command-line crawler for technical SEO audits. It saves HTTP observations in SQLite, tracks where links were found, and builds reports you can compare between runs.
 
-The first standalone release is 0.1.0. The current release candidate is 0.2.0-rc.1.
+The first standalone release is 0.1.0. The current release candidate is 0.2.0-rc.2.
 
 SEOSled contains program code and synthetic fixtures only. There are no preconfigured customer sites, prior crawl results, credentials, or dependencies on the maintainer's hosting. Operators choose their own target and local data directory; no account or service on the maintainer's infrastructure is required.
 
@@ -207,7 +207,7 @@ Open Start-SEOSled.cmd on Windows (or start-seosled.sh on macOS/Linux). The appl
 Maintainers: from a clean Git checkout with Python dependencies and Node 24, run:
 
 ~~~sh
-python release_build.py --output ../SEOSled-0.2.0-rc.1.zip
+python release_build.py --output ../SEOSled-0.2.0-rc.2.zip
 ~~~
 
 The release builder recompiles the UI using npm ci, includes only whitelisted source and required assets/licenses, and emits commit and SHA-256. Do not distribute an entire development directory. CI checks on public standard GitHub runners use synthetic fixtures, never customer sites.
@@ -229,3 +229,7 @@ python -B crawler_cli.py crawl https://example.com/ --rendering javascript --ren
 ~~~
 
 This release candidate is validated on synthetic controlled fixtures. It is not a claim of parity with Screaming Frog's unrestricted browser configuration, Googlebot, a real external site, or an independently validated large live crawl. Compare like-for-like rendering settings and report the blocked/partial coverage. The licensing terms in LICENSE remain unchanged.
+
+### Endpoint timeout isolation (0.2.0-rc.2)
+
+The configured request deadline applies to DNS, connection, response and body together. The connection phase may use a smaller timeout; the HTTP read wait is no longer silently capped at five seconds by the workspace/CLI. Transport failures retain their observed phase separately from the HTTP status. A response-header wait or local read timeout on an ordinary URL uses its bounded per-URL retries, not the host-wide network recovery circuit. A robots.txt failure remains fail-closed. Genuine pre-response connection/DNS failures can still activate bounded recovery; receiving an HTTP 429/503 still honors the origin-wide Retry-After. After at most two consecutive sitemap claims, other ready work gets a turn. An old paused crawl retains its recorded cooldown and attempt history; when its next probe reports an endpoint-local timeout, the recovery circuit closes without losing the queue. A response wait does not prove a healthy origin, and a missing response is never reported as HTTP 404. The workspace shows the last observed transport failure and control URL when available.
