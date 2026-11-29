@@ -1,0 +1,54 @@
+/* Nexus design tokens. The first component intentionally uses no external
+   fonts, UI-kit runtime or JS charting library. */
+:root{
+  --nexus-canvas:#f4f6fa;
+  --nexus-surface:#fff;
+  --nexus-ink:#182536;
+  --nexus-muted:#607086;
+  --nexus-line:#dce3ec;
+  --nexus-dark:#111d2e;
+  --nexus-accent:#52e2bc;
+  --nexus-amber:#efb860;
+  --nexus-fail:#ce5263;
+  --nexus-radius:12px;
+}
+.nexus-mission{display:flex;flex-direction:column;gap:12px;margin:14px 0;color:var(--nexus-ink);min-width:0}
+.nexus-mission-hero{background:radial-gradient(ellipse at 95% 0%,#233d4c 0%,transparent 52%),var(--nexus-dark);border:1px solid #26384f;border-radius:var(--nexus-radius);padding:18px 22px;color:#f5f8fc}
+.nexus-hero-head,.nexus-hero-foot,.nexus-completion,.nexus-subhead{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.nexus-kicker{font-size:10px;letter-spacing:1.65px;font-weight:700;color:#91adbe}
+.nexus-hero-head h3{font-size:16px;margin:4px 0 0;color:#e9f1fa}
+.nexus-mode{display:inline-flex;align-items:center;gap:7px;color:#c4cfdd;font-size:12px;font-weight:600}
+.nexus-mode.normal{color:#a4f0d9}.nexus-mode.warning{color:#f5d49a}
+.nexus-dot{width:7px;height:7px;background:currentColor;border-radius:50%}
+.nexus-completion{justify-content:flex-start;gap:22px;margin:18px 0 13px;align-items:baseline}
+.nexus-completion>strong{font-size:42px;font-weight:650;letter-spacing:-1.8px;line-height:1;font-variant-numeric:tabular-nums}
+.nexus-completion>div{display:grid;gap:4px;font-size:12px;color:#aebed1}
+.nexus-completion b{font-size:16px;color:#e7f1f7;font-variant-numeric:tabular-nums}
+.nexus-mission-hero progress{height:9px;accent-color:var(--nexus-accent)}
+.nexus-mission-hero progress::-webkit-progress-bar{background:#34445b}
+.nexus-mission-hero progress::-webkit-progress-value{background:linear-gradient(90deg,#29afae,var(--nexus-accent))}
+.nexus-mission-hero progress::-moz-progress-bar{background:var(--nexus-accent)}
+.nexus-hero-foot{font-size:11px;color:#b2c1d2;margin-top:10px}
+.nexus-hero-foot b{color:#e8f2f9}
+.nexus-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}
+.nexus-kpi,.nexus-breakdown{background:var(--nexus-surface);border:1px solid var(--nexus-line);border-radius:var(--nexus-radius);padding:13px 15px;min-width:0}
+.nexus-kpi span,.nexus-subhead span,.nexus-note{color:var(--nexus-muted);font-size:11px;line-height:1.5}
+.nexus-kpi strong{display:block;font-size:24px;letter-spacing:-.6px;font-weight:650;font-variant-numeric:tabular-nums;margin-top:5px}
+.nexus-mission-details{display:grid;grid-template-columns:1.3fr 1fr;gap:10px}
+.nexus-subhead h4,.nexus-render-summary h4{font-size:13px;font-weight:650;margin:0}
+.nexus-kind-row{display:grid;grid-template-columns:minmax(84px,1fr) minmax(30px,1.5fr) auto;gap:9px;align-items:center;font-size:12px;padding:10px 0;border-bottom:1px solid #eef1f6}
+.nexus-kind-row:last-child{border-bottom:0}.nexus-kind-row b{font-size:11px;font-variant-numeric:tabular-nums;text-align:right}
+.nexus-kind-row progress{height:5px;accent-color:#168c8b}
+.nexus-kind-row progress::-webkit-progress-value{background:#168c8b}
+.nexus-kind-row progress::-moz-progress-bar{background:#168c8b}
+.nexus-outcomes{margin-top:5px;display:grid;gap:8px}
+.nexus-outcomes>div{display:flex;justify-content:space-between;gap:8px;font-size:12px}
+.nexus-outcomes span{display:flex;gap:7px;align-items:center}.nexus-outcomes b{font-variant-numeric:tabular-nums}
+.nexus-outcome-dot{width:7px;height:7px;border-radius:50%;background:#a8b5c6}.nexus-outcome-dot.done{background:#168c8b}.nexus-outcome-dot.failed{background:var(--nexus-fail)}.nexus-outcome-dot.skipped{background:#d5a13d}.nexus-outcome-dot.leased{background:#647fc8}
+.nexus-note{margin-top:9px}.nexus-diagnostics{display:grid;gap:6px}
+.nexus-diagnostics p{font-size:12px;line-height:1.55;color:#576a81;overflow-wrap:anywhere;margin:0}
+.nexus-diagnostics .nexus-warning{border-left:3px solid var(--nexus-amber);padding-left:10px}
+.nexus-render-summary{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:12px;border:1px solid var(--nexus-line);border-radius:var(--nexus-radius);font-size:12px}
+@media(max-width:950px){.nexus-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.nexus-mission-details{grid-template-columns:1fr}}
+@media(max-width:540px){.nexus-mission-hero{padding:14px}.nexus-completion>strong{font-size:34px}.nexus-kind-row{grid-template-columns:85px 1fr auto}.nexus-kind-row b{font-size:10px}}
+@media(prefers-reduced-motion:reduce){.nexus-mission *{animation:none!important;transition:none!important}}

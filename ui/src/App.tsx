@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { api, download, requestId, ApiError } from "./api";
 import {FindingsPanel,ComparisonFindings} from "./FindingsPanel";
+import {MissionControl} from "./nexus/MissionControl";
 import type { Analysis, Backup, Comparison, Config, Info, Jobs, Project, Run, Site, TaskPage } from "./types";
 
 type Screen = "projects" | "jobs" | "results" | "compare" | "settings";
@@ -33,28 +34,6 @@ function Empty({children}:{children:ReactNode}) {return <div className="empty">{
 function Metric({label,value}:{label:string;value:ReactNode}) {return <div className="metric"><small>{label}</small><strong>{value}</strong></div>;}
 function Section({title,aside,children}:{title:string;aside?:ReactNode;children:ReactNode}) {return <section className="panel"><div className="panel-head"><h2>{title}</h2>{aside}</div>{children}</section>;}
 function Button({children,onClick,secondary=false,disabled=false}:{children:ReactNode;onClick:()=>void;secondary?:boolean;disabled?:boolean}) {return <button className={secondary?"secondary":"primary"} onClick={onClick} disabled={disabled}>{children}</button>;}
-
-function ProgressView({run}:{run:Run}) {
-  const p=run.progress||{};
-  const total=p.known_tasks||0;
-  const done=p.terminal_tasks||0;
-  const running=["running","pause_requested","stop_requested"].includes(run.state);
-  return <div className="progress-box">
-    <div className="metrics">
-      <Metric label="Известно задач" value={n(p.known_tasks)}/>
-      <Metric label="Обработано" value={n(p.terminal_tasks)}/>
-      <Metric label="В очереди" value={n(p.pending_tasks)}/>
-      <Metric label="Сетевые попытки" value={n(p.network_attempts)}/>
-      <Metric label="Оценка очереди" value={running?duration(p.known_queue_eta_seconds):"—"}/>
-    </div>
-    <div className="progress-label"><span>Обработано из известных задач</span><b>{total?Math.round(done/total*100)+"%":"—"}</b></div>
-    <progress value={total?done:0} max={total||1}/>
-    {running&&p.active_task&&<p className="muted small break">Текущее задание: {p.active_task.url}</p>}
-    {p.last_transport_error&&<p className="muted small break">Последняя транспортная ошибка: {({"response_wait":"ожидание HTTP-ответа","response_body":"чтение тела ответа","dns":"DNS","connect":"подключение","tls":"TLS","request_write":"отправка запроса","local_pool":"локальная очередь","budget":"бюджет времени"} as Record<string,string>)[p.last_transport_error.failure_stage||""]||p.last_transport_error.error} · {p.last_transport_error.url}</p>}
-    {p.recovery_state&&p.recovery_state!=="normal"&&p.recovery_probe&&<p className="notice small break">Контрольный URL: {p.recovery_probe.url}{p.recovery_pause_until?" · повтор не ранее "+new Date(p.recovery_pause_until*1000).toLocaleTimeString("ru-RU"):""}</p>}
-    <p className="muted small">Объём очереди может увеличиваться. Прогноз не включает ещё не обнаруженные URL. {p.deferred_tasks?("Отложено по лимиту: "+n(p.deferred_tasks)+". "):""}{p.recovery_state&&p.recovery_state!=="normal"?("Проверка доступности: "+(p.recovery_state==="paused"?"временная задержка перед повторной попыткой":p.recovery_state==="exhausted"?"лимит повторных попыток исчерпан":p.recovery_state)+"."):""}</p>
-  </div>;
-}
 
 function RunActions({run,control,busy}:{run:Run;control:(run:Run,action:string,options?:Record<string,number|null>)=>void;busy:boolean}) {
   return <div className="actions">
@@ -275,7 +254,7 @@ export default function App() {
       {screen==="jobs"&&<>
         <Section title="Диспетчер заданий" aside={<span className="muted small">Один активный worker · обновление 2,2 с</span>}>
           {!jobs.runs.length&&<Empty>Нет активных или приостановленных обходов.</Empty>}
-          {jobs.runs.map(r=><div className="job-card" key={r.id}><div className="job-head"><div><b>{r.site_name}</b><p className="muted small">{r.project_name} · {r.seed}</p></div><Status state={r.state}/></div><ProgressView run={r}/>{r.reason&&<p className="muted small">Причина: {r.reason}</p>}{r.error&&<p className="error">{r.error}</p>}<div className="job-bottom"><RunActions run={r} control={control} busy={busy}/><button className="link-button" onClick={()=>openRun(r)}>Открыть обход</button></div></div>)}
+          {jobs.runs.map(r=><div className="job-card" key={r.id}><div className="job-head"><div><b>{r.site_name}</b><p className="muted small">{r.project_name} · {r.seed}</p></div><Status state={r.state}/></div><MissionControl run={r}/>{r.reason&&<p className="muted small">Причина: {r.reason}</p>}{r.error&&<p className="error">{r.error}</p>}<div className="job-bottom"><RunActions run={r} control={control} busy={busy}/><button className="link-button" onClick={()=>openRun(r)}>Открыть обход</button></div></div>)}
         </Section>
         <Section title="Анализ и сравнения">{[...jobs.analyses,...jobs.comparisons].map(j=><div key={j.id} className="job-row"><div><b>{j.site_name}</b><small>{"profile" in j?"Анализ · "+profiles[j.profile]:"Сравнение"}</small>{j.error&&<p className="error small">{j.error}</p>}</div><Status state={j.state}/></div>)}{!jobs.analyses.length&&!jobs.comparisons.length&&<Empty>Нет ожидающих вычислений.</Empty>}</Section>
       </>}
@@ -283,7 +262,7 @@ export default function App() {
         <Section title={"Обход · "+dt(run.created)} aside={<Status state={run.state}/>}>
           <p className="muted small">ID {run.id.slice(0,12)} · движок {run.engine_version} · {run.imported?"импортированный снимок":run.config.mode+" · "+profiles[run.config.analysis_profile]}</p>
           {run.storage_warning&&<p className="error">{run.storage_warning}</p>}{run.error&&<p className="error">{run.error}</p>}
-          <ProgressView run={run}/>
+          <MissionControl run={run}/>
           <div className="actions"><RunActions run={run} control={control} busy={busy}/>{isSealed(run)&&<><Button secondary disabled={busy} onClick={()=>dl("/runs/"+run.id+"/snapshot","crawl.json")}>Скачать снимок JSON</Button>{!project?.archived&&<Button secondary disabled={busy} onClick={()=>createRun(undefined,run)}>Повторить обход</Button>}</>}</div>
           {run.reason&&<p className="muted small">Причина состояния: {run.reason}</p>}
           {run.recheck_plan&&<p className="notice">Перепроверка: {run.recheck_plan.finding_ids.length} находок · {run.recheck_plan.entry_urls.length} исходных URL. Это новый List-снимок, а не повтор полного сайта. После завершения сравни с исходным снимком.</p>}
