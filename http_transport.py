@@ -23,7 +23,7 @@ from urllib.parse import quote, urlsplit
 import httpcore
 import httpx
 
-from crawler import Claim, REDIRECTS, RETRYABLE, Response, origin
+from crawler import Claim, MAX_SITEMAP_BYTES, REDIRECTS, RETRYABLE, Response, origin
 from url_resolution import normalize_retrieval_url, resolve_reference
 
 
@@ -69,7 +69,8 @@ class _AttemptTimings:
             phase, _outcome = event.rsplit(".", 1)
             started = self._starts.pop(phase, None)
             if started is not None:
-                self.values["tcp" if phase == "connection.connect_tcp" else "tls"] = self._elapsed(started)
+                name = "tcp" if phase == "connection.connect_tcp" else "tls"
+                self.values[name] = (self.values[name] or 0) + self._elapsed(started)
         elif event == "http11.send_request_body.complete":
             self._starts["response"] = time.monotonic()
         elif event == "http11.receive_response_headers.complete":
@@ -162,7 +163,7 @@ class SocketDnsResolver:
 @dataclass(frozen=True)
 class _CheckedUrl:
     url: httpx.URL
-    address: ipaddress.IPv4Address | ipaddress.IPv6Address
+    addresses: tuple[ipaddress.IPv4Address | ipaddress.IPv6Address, ...]
 
 
 def _public_address(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
@@ -227,6 +228,7 @@ class HttpTransport:
         total_deadline_seconds: float = 10.0,
         max_response_bytes: int = 2 * 1024 * 1024,
         max_asset_bytes: int | None = None,
+        max_sitemap_bytes: int = MAX_SITEMAP_BYTES,
         resolver: DnsResolver | None = None,
         transport: httpx.BaseTransport | None = None,
         local_address: str | None = None,
@@ -236,6 +238,7 @@ class HttpTransport:
             raise ValueError("A single HTTP(S) origin without credentials is required")
         if (not all(math.isfinite(v) and v > 0 for v in (timeout_seconds, total_deadline_seconds))
                 or type(max_response_bytes) is not int or max_response_bytes < 1
+                or type(max_sitemap_bytes) is not int or not 1 <= max_sitemap_bytes <= MAX_SITEMAP_BYTES
                 or (max_asset_bytes is not None and (type(max_asset_bytes) is not int or max_asset_bytes < 1))):
             raise ValueError("Invalid HTTP limits")
         if not user_agent or any(ord(ch) < 32 or ord(ch) > 126 for ch in user_agent):
@@ -250,6 +253,7 @@ class HttpTransport:
         self.total_deadline_seconds = total_deadline_seconds
         self.max_response_bytes = max_response_bytes
         self.max_asset_bytes = max_response_bytes if max_asset_bytes is None else max_asset_bytes
+        self.max_sitemap_bytes = max_sitemap_bytes
         self.resolver = resolver or SocketDnsResolver()
         self.test_transport = transport
 
@@ -303,7 +307,7 @@ class HttpTransport:
                 addresses = tuple(address for address in addresses if address.version == self.local_address.version)
                 if not addresses:
                     raise _Failure("address_family_unavailable")
-            return _CheckedUrl(url, addresses[0])
+            return _CheckedUrl(url, addresses)
         except _Failure:
             raise
         except (ValueError, UnicodeError, httpx.InvalidURL) as exc:
@@ -359,68 +363,81 @@ class HttpTransport:
         deadline_token = _DEADLINE.set(time.monotonic() + duration)
         status = None
         headers: dict[str, str] = {}
+        header_lines: dict[str, tuple[str, ...]] = {}
         try:
             checked = self._validate(claim.url, timings, "dns")
-            target = checked.url.copy_with(host=str(checked.address))
-            if target.raw_path != checked.url.raw_path:
-                raise _Failure("unsafe_url")
-            if self.test_transport is None:
-                transport = httpx.HTTPTransport(
-                    verify=True, trust_env=False, retries=0,
-                    local_address=str(self.local_address) if self.local_address is not None else None,
-                )
-                # httpx 0.27.2 / httpcore 1.0.9: add an absolute deadline at
-                # the socket boundary as httpx's ordinary timeout is per phase.
-                transport._pool._network_backend = _DeadlineBackend()
-            else:
-                transport = self.test_transport
-            with httpx.Client(transport=transport, follow_redirects=False, trust_env=False) as client:
-                with client.stream(
-                    "GET", target,
-                    headers={"Host": checked.url.netloc.decode("ascii"),
-                             "User-Agent": self.user_agent,
-                             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-                             "Accept-Encoding": "identity"},
-                    extensions={"sni_hostname": checked.url.raw_host.decode("ascii"),
-                                "trace": timings.trace},
-                    follow_redirects=False, timeout=httpx.Timeout(min(self.timeout_seconds, _remaining())),
-                ) as result:
+            addresses = checked.addresses[:4]
+            for index, address in enumerate(addresses):
+                try:
+                    target = checked.url.copy_with(host=str(address))
+                    if target.raw_path != checked.url.raw_path:
+                        raise _Failure("unsafe_url")
+                    if self.test_transport is None:
+                        transport = httpx.HTTPTransport(
+                            verify=True, trust_env=False, retries=0,
+                            local_address=str(self.local_address) if self.local_address is not None else None,
+                        )
+                        # httpx 0.27.2 / httpcore 1.0.9: add an absolute deadline at
+                        # the socket boundary as httpx's ordinary timeout is per phase.
+                        transport._pool._network_backend = _DeadlineBackend()
+                    else:
+                        transport = self.test_transport
+                    with httpx.Client(transport=transport, follow_redirects=False, trust_env=False) as client:
+                        with client.stream(
+                            "GET", target,
+                            headers={"Host": checked.url.netloc.decode("ascii"),
+                                     "User-Agent": self.user_agent,
+                                     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                                     "Accept-Encoding": "identity"},
+                            extensions={"sni_hostname": checked.url.raw_host.decode("ascii"),
+                                        "trace": timings.trace},
+                            follow_redirects=False, timeout=httpx.Timeout(min(self.timeout_seconds, _remaining()), connect=min(self.timeout_seconds, _remaining() / (len(addresses) - index))),
+                        ) as result:
+                            _remaining()
+                            status = result.status_code
+                            headers = _safe_headers(result.headers)
+                            header_lines = {name: tuple(result.headers.get_list(name)) for name in ("x-robots-tag", "link") if name in result.headers}
+                            if status in REDIRECTS:
+                                locations = result.headers.get_list("location")
+                                if len(locations) != 1 or not locations[0].strip():
+                                    raise _Failure("redirect_invalid_location")
+                                if any(ord(char) < 32 or ord(char) == 127 for char in locations[0]):
+                                    raise _Failure("redirect_invalid_location")
+                                try:
+                                    redirect_target = resolve_reference(claim.url, locations[0])
+                                    self._validate(redirect_target, timings, "redirect_dns")
+                                except _Failure as exc:
+                                    code = {"out_of_scope": "redirect_out_of_scope",
+                                            "unsafe_address": "redirect_unsafe_address",
+                                            "unsafe_url": "redirect_unsafe_url",
+                                            "dns_failure": "redirect_dns_failure",
+                                            "deadline_exceeded": "redirect_deadline"}.get(exc.code, exc.code)
+                                    raise _Failure(code, exc.retryable) from exc
+                                return Response(status, headers=headers, timings=timings.values, header_lines=header_lines)
+                            if status in RETRYABLE:
+                                return Response(status, headers=headers, timings=timings.values, header_lines=header_lines)
+                            body_limit = (self.max_asset_bytes if claim.kind == "asset" else
+                                          self.max_sitemap_bytes if claim.kind == "sitemap" else self.max_response_bytes)
+                            with timings.phase("body"):
+                                body, raw_count = self._body(result, body_limit)
+                            return Response(status, body, headers, timings=timings.values, wire_body_bytes=raw_count, header_lines=header_lines)
+                except (httpx.ConnectError, httpx.ConnectTimeout):
+                    if status is not None or index + 1 == len(addresses):
+                        raise
                     _remaining()
-                    status = result.status_code
-                    headers = _safe_headers(result.headers)
-                    if status in REDIRECTS:
-                        locations = result.headers.get_list("location")
-                        if len(locations) != 1 or not locations[0].strip():
-                            raise _Failure("redirect_invalid_location")
-                        if any(ord(char) < 32 or ord(char) == 127 for char in locations[0]):
-                            raise _Failure("redirect_invalid_location")
-                        try:
-                            redirect_target = resolve_reference(claim.url, locations[0])
-                            self._validate(redirect_target, timings, "redirect_dns")
-                        except _Failure as exc:
-                            code = {"out_of_scope": "redirect_out_of_scope",
-                                    "unsafe_address": "redirect_unsafe_address",
-                                    "unsafe_url": "redirect_unsafe_url",
-                                    "dns_failure": "redirect_dns_failure",
-                                    "deadline_exceeded": "redirect_deadline"}.get(exc.code, exc.code)
-                            raise _Failure(code, exc.retryable) from exc
-                        return Response(status, headers=headers, timings=timings.values)
-                    if status in RETRYABLE:
-                        return Response(status, headers=headers, timings=timings.values)
-                    body_limit = self.max_asset_bytes if claim.kind == "asset" else self.max_response_bytes
-                    with timings.phase("body"):
-                        body, raw_count = self._body(result, body_limit)
-                    return Response(status, body, headers, timings=timings.values, wire_body_bytes=raw_count)
+                    # No HTTP response yet; use only the next verified address.
+                    continue
+            raise _Failure("http_failure", True)
         except _Failure as exc:
             return Response(status, headers=headers, error=exc.code, retryable=exc.retryable,
-                            timings=timings.values)
+                            timings=timings.values, header_lines=header_lines)
         except httpx.TimeoutException:
             code = "deadline_exceeded" if time.monotonic() >= _DEADLINE.get() else "request_timeout"
             return Response(status, headers=headers, error=code, retryable=True,
-                            timings=timings.values)
+                            timings=timings.values, header_lines=header_lines)
         except httpx.HTTPError:
             return Response(status, headers=headers, error="http_failure", retryable=True,
-                            timings=timings.values)
+                            timings=timings.values, header_lines=header_lines)
         finally:
             _DEADLINE.reset(deadline_token)
             timings.finish()

@@ -127,7 +127,16 @@ class CrawlTests(unittest.TestCase):
         with Crawl(self.path, PROFILE) as crawler:
             self.assertEqual(crawler.report()["counts"]["leased"], 1)
             self.assertEqual(crawler.db.execute("PRAGMA integrity_check").fetchone()[0], "ok")
-        self.assertEqual(run(self.path), run(self.directory / "fresh.sqlite"))
+        resumed, fresh = run(self.path), run(self.directory / "fresh.sqlite")
+        # Timestamps of actual observations differ across executions; the
+        # remaining facts and coverage must be identical after recovery.
+        for report in (resumed, fresh):
+            report["robots_policy"].pop("checked_at")
+            for task in report["tasks"]:
+                evidence = task["observation"].get("fetch_evidence")
+                if evidence is not None:
+                    self.assertIsInstance(evidence.pop("observed_at"), (int, float))
+        self.assertEqual(resumed, fresh)
 
     def test_expired_lease_cannot_commit_after_reclaim(self):
         with Crawl(self.path, PROFILE) as first, Crawl(self.path, PROFILE) as second:
@@ -257,9 +266,9 @@ class CrawlTests(unittest.TestCase):
             Crawl(self.directory / "other.sqlite", Profile(profile.seed, entry_urls=("https://outside.test/",)))
 
     def test_idn_normalization_keeps_distinct_hostnames_distinct(self):
-        self.assertEqual(normalize_retrieval_url("https://faß.de/"), "https://xn--fa-hia.de/")
+        self.assertEqual(normalize_retrieval_url("https://faß.test/"), "https://xn--fa-hia.test/")
         with self.assertRaisesRegex(ValueError, "seed origin"):
-            Crawl(self.path, Profile("https://faß.de/", entry_urls=("https://fass.de/",)))
+            Crawl(self.path, Profile("https://faß.test/", entry_urls=("https://fass.test/",)))
 
     def test_robots_redirect_is_a_separate_request_and_rules_are_enforced(self):
         robots = SITE + "/robots.txt"

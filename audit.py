@@ -14,14 +14,7 @@ from crawler import REDIRECTS, origin
 
 
 def _redirect_observed(task: dict | None) -> bool:
-    if not task:
-        return False
-    status = task.get("http_status")
-    # Location validation can fail after receiving an actual 3xx response.
-    return _observed(task) or (
-        task.get("state") == "failed" and isinstance(status, int) and not isinstance(status, bool) and status in REDIRECTS
-        and (task.get("reason") == "invalid_redirect" or str(task.get("reason", "")).startswith("redirect_"))
-    )
+    return bool(task and _observed(task))
 
 
 def _redirect_chain(start: str, pages: dict[str, dict], redirects: dict[str, list[dict]]) -> dict:
@@ -89,10 +82,12 @@ def _link_findings(pages: dict[str, dict], links: list[dict]) -> dict:
         if edge.get("source_kind", "page") != "page" or edge["relation"] != "link" or source not in html_sources:
             continue
         task = pages.get(target)
-        if not task or not _redirect_observed(task):
+        if not task:
             continue
         status = task.get("http_status")
-        if status != 404 and status not in REDIRECTS:
+        network_failure = (task.get("state") == "failed" and status is None
+                           and task.get("reason") in {"transport_error", "request_timeout", "deadline_exceeded", "dns_failure", "http_failure", "network_error"})
+        if not network_failure and (not _redirect_observed(task) or not (400 <= status <= 599 or status in REDIRECTS)):
             continue
         context = edge.get("context") if isinstance(edge.get("context"), dict) else {}
         region, container, anchor = (context.get(key) for key in ("region", "container", "anchor"))
@@ -112,7 +107,7 @@ def _link_findings(pages: dict[str, dict], links: list[dict]) -> dict:
             # A legacy source without usable context is not assumed to share a template.
             key = (target, status, "source", source)
         group = groups.setdefault(key, {
-            "target": target, "http_status": status, "grouping": "context" if has_context else "source",
+            "target": target, "http_status": status, "reason": task.get("reason"), "grouping": "context" if has_context else "source",
             "location": location, "occurrences": [], "_sources": set(),
         })
         group["_sources"].add(source)
@@ -123,7 +118,8 @@ def _link_findings(pages: dict[str, dict], links: list[dict]) -> dict:
             "html_locator": _locator(context),
         })
 
-    result = {"broken_404": [], "redirects": []}
+    result = {"broken_404": [], "gone_410": [], "access_errors": [],
+              "other_client_errors": [], "server_errors": [], "network_errors": [], "redirects": []}
     chain_cache: dict[str, dict] = {}
     for group in groups.values():
         group["source_pages_count"] = len(group.pop("_sources"))
@@ -133,12 +129,19 @@ def _link_findings(pages: dict[str, dict], links: list[dict]) -> dict:
             if target not in chain_cache:
                 chain_cache[target] = _redirect_chain(target, pages, redirects)
             group["redirect"] = chain_cache[target]
+            group["issue_type"] = "redirects"
             result["redirects"].append(group)
         else:
-            result["broken_404"].append(group)
+            status = group["http_status"]
+            category = ("broken_404" if status == 404 else "gone_410" if status == 410 else
+                        "access_errors" if status in {401, 403, 407, 429} else
+                        "network_errors" if status is None else
+                        "server_errors" if status >= 500 else "other_client_errors")
+            group["issue_type"] = category
+            result[category].append(group)
     for findings in result.values():
         findings.sort(key=lambda item: (
-            item["target"], item["http_status"], item["location"]["region"] or "",
+            item["target"], item["http_status"] or 0, item["location"]["region"] or "",
             item["location"]["container"] or "", item["location"]["anchor"] or "",
             item["location"]["flags"], item["location"]["html_tag"] or "",
             item["occurrences"][0]["source"],
@@ -225,11 +228,39 @@ def _seo_findings(pages: dict[str, dict], links: list[dict]) -> dict:
             issues.append("canonical_invalid_target")
         if canonical is not None and any(target != url for target in canonical):
             notes.append("canonical_points_to_another_url")
+        evidence = data.get("canonical_evidence")
+        if isinstance(evidence, list):
+            if any("canonical_outside_head" in item.get("issues", []) for item in evidence if isinstance(item, dict)):
+                issues.append("canonical_outside_head")
+            if any(item.get("source") == "http_link" and not item.get("applicable") for item in evidence if isinstance(item, dict)):
+                issues.append("canonical_http_context_invalid")
+            if canonical is not None and len(set(canonical)) > 1:
+                issues.append("canonical_conflicting_targets")
+        if data.get("canonical_header_warnings"):
+            notes.append("canonical_http_header_malformed")
+        target_checks = []
+        for target in canonical or []:
+            target_task = pages.get(target)
+            observed = _redirect_observed(target_task)
+            target_status = target_task.get("http_status") if observed else None
+            target_data = target_task.get("observation", {}) if isinstance(target_task, dict) else {}
+            target_data = target_data if isinstance(target_data, dict) else {}
+            target_checks.append({"url": target, "http_status": target_status,
+                                  "state": "observed" if observed else "unobserved",
+                                  "noindex": target_data.get("noindex") if observed else None})
+            if observed and target_status in {404, 410}:
+                issues.append("canonical_target_missing")
+            elif observed and target_status in REDIRECTS:
+                issues.append("canonical_target_redirect")
+            if observed and target_data.get("noindex") is True:
+                issues.append("canonical_target_noindex")
+        issues = list(dict.fromkeys(issues))
 
         entries.append({
             "url": url, "title": title, "titles": titles, "descriptions": descriptions, "h1": h1,
             "canonical": canonical, "canonical_tag_count": canonical_count,
-            "issues": issues, "notes": notes,
+            "issues": issues, "notes": notes, "canonical_target_checks": target_checks,
+            "robots_evidence": data.get("robots_evidence"),
         })
         if unavailable:
             unknown.append({"url": url, "fields": unavailable})
@@ -260,7 +291,7 @@ def audit_report(report: dict) -> dict:
         _observed(task) and task.get("reason") == "html" for task in pages.values()
     )
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "interpretation": {
             "links": "Только реальные ссылки из сохранённого HTML на адреса с наблюдавшимся ответом; группы с одинаковым контекстом могут относиться к общему шаблону и требуют проверки.",
             "locator": "Строка и столбец указывают начало тега a в декодированном исходном HTML, индексация с единицы. href — разобранное значение; старые отчёты могут не содержать координат.",

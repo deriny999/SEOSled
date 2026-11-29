@@ -11,4 +11,8 @@ Browser tests are opt-in. Install the browser dependencies, set the environment 
 
 Use the offline demo, reserved hostnames or controlled fixtures when illustrating a change. If a change affects crawling, check robots.txt, request pacing, resumption and the distinction between observed responses and unknown results. For report changes, include an example and describe how older snapshots are handled.
 
-Keep credentials, crawl databases, downloaded content, reports containing real site data and local browser profiles out of commits. For a bug report, provide the version, a minimal example, the expected result and a redacted excerpt of the actual result.
+Keep credentials, crawl databases, downloaded content, real-site reports, local browser profiles and private research/working notes outside the source directory and out of commits and release packages. Use a separate local data directory, such as ../seosled-data/.
+
+Use synthetic fixtures only in public examples, tests, documentation, issues and pull requests. Reproduce defects with controlled fixtures and include version, expected and actual fixture behavior. Follow SECURITY.md for private vulnerability reports.
+
+Include only intended source files and synthetic fixtures in releases. Do not archive a working directory wholesale: ignored data may still be on disk. Ignore rules do not sanitize tracked content or history.

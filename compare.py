@@ -12,16 +12,19 @@ from collections import Counter, defaultdict
 from typing import Any
 
 
+from seo_evidence import has_final_http, has_complete_html
+
 _UNKNOWN = object()
 _FIELDS = (
     "http_status", "location", "redirect_target", "canonical",
     "title", "titles", "descriptions", "h1", "meta_robots", "x_robots_tag", "noindex",
     "h2", "meta_keywords", "content_word_count", "content_fingerprint", "json_ld_types",
+    "noindex_googlebot", "noindex_bingbot", "noindex_yandex", "noindex_yandexbot",
 )
 _PROFILE_FIELDS = frozenset({
     "schema", "seed", "product_token", "lease_seconds", "request_interval",
     "max_attempts", "max_discovered", "entry_urls",
-    "resources",
+    "resources", "sitemap_urls", "probe_sitemap", "canonical_targets",
 })
 
 
@@ -50,7 +53,7 @@ def _report_parts(report: dict, label: str) -> tuple[dict[str, dict], list[dict]
 
 
 def _valid_profile_value(key: str, value: Any) -> bool:
-    if key == "resources":
+    if key in {"resources", "probe_sitemap", "canonical_targets"}:
         return isinstance(value, bool)
     if key in {"seed", "product_token"}:
         return isinstance(value, str) and bool(value)
@@ -61,14 +64,15 @@ def _valid_profile_value(key: str, value: Any) -> bool:
             isinstance(value, (int, float)) and not isinstance(value, bool)
             and math.isfinite(value) and (value > 0 if key == "lease_seconds" else value >= 0)
         )
-    if key == "entry_urls":
+    if key in {"entry_urls", "sitemap_urls"}:
         return isinstance(value, list) and all(isinstance(url, str) for url in value)
     return value is not None
 
 
 def _profile_comparison(before: dict, after: dict) -> dict:
-    left = {"resources": False, **before["profile"]} if isinstance(before.get("profile"), dict) else {}
-    right = {"resources": False, **after["profile"]} if isinstance(after.get("profile"), dict) else {}
+    defaults = {"resources": False, "sitemap_urls": [], "probe_sitemap": False, "canonical_targets": False}
+    left = {**defaults, **before["profile"]} if isinstance(before.get("profile"), dict) else {}
+    right = {**defaults, **after["profile"]} if isinstance(after.get("profile"), dict) else {}
     keys = _PROFILE_FIELDS | set(left) | set(right)
     missing = {
         "before": sorted(key for key in keys if key not in left or not _valid_profile_value(key, left[key])),
@@ -142,16 +146,12 @@ def _ordered_string_list(value: Any) -> list[str] | object:
 
 
 def _observed(task: dict) -> bool:
-    """A task is observed only after the crawler resolved an actual HTTP response."""
-    status = task.get("http_status")
-    return (
-        task.get("state") == "done" and isinstance(status, int)
-        and not isinstance(status, bool) and 100 <= status <= 599
-    )
+    """Final HTTP evidence is independent of task success."""
+    return has_final_http(task)
 
 
 def _html_sources(pages: dict[str, dict]) -> set[str]:
-    return {url for url, task in pages.items() if _observed(task) and task.get("reason") == "html"}
+    return {url for url, task in pages.items() if has_complete_html(task)}
 
 
 def _edge_indexes(links: list[dict], comparable_sources: set[str]) -> tuple[dict[str, list[dict]], dict[str, Counter]]:
@@ -183,7 +183,7 @@ def _page_fields(task: dict, outgoing: list[dict]) -> dict:
     observed = _observed(task)
     status = task["http_status"] if observed else _UNKNOWN
     observation = task.get("observation")
-    observation = observation if observed and isinstance(observation, dict) else {}
+    observation = observation if has_complete_html(task) and isinstance(observation, dict) else {}
     redirect_edges = [edge for edge in outgoing if edge["relation"] == "redirect"]
     if len(redirect_edges) == 1 and observed:
         edge = redirect_edges[0]
@@ -232,7 +232,15 @@ def _page_fields(task: dict, outgoing: list[dict]) -> dict:
             names = json_ld.get("types")
             if isinstance(names, list) and all(isinstance(name, str) for name in names):
                 types = sorted(set(names))
+    saved = task.get("observation")
+    saved = saved if observed and isinstance(saved, dict) else {}
+    robots = saved.get("robots_evidence")
+    agent_values = robots.get("noindex_by_agent", {}) if isinstance(robots, dict) else {}
+    agent_values = agent_values if isinstance(agent_values, dict) else {}
+    agents = {"noindex_" + agent: agent_values[agent] if isinstance(agent_values.get(agent), bool) else _UNKNOWN
+              for agent in ("googlebot", "bingbot", "yandex", "yandexbot")}
     return {
+        **agents,
         "http_status": status,
         "location": location,
         "redirect_target": redirect_target,
@@ -351,10 +359,10 @@ def compare_reports(before: dict, after: dict) -> dict:
             limitations.append(f"{name}_robots_skipped")
 
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "interpretation": {
             "pages": "Обнаруженные URL из заданий обхода; отсутствие в другом снимке не подтверждает появление или удаление страницы.",
-            "observed": "Проверенным считается URL из задания со статусом done и фактическим HTTP-ответом. Массивы наблюдений относятся к объединению обнаруженных URL.",
+            "observed": "Учитываются фактические HTTP-ответы завершённых заданий done/failed, не промежуточные повторы; успешность анализа HTML оценивается отдельно.",
             "changes": "Изменения сохранённых HTTP- и SEO-полей по URL, проверенным в обоих снимках.",
             "http_status": "Код HTTP-ответа завершённого задания.",
             "redirect": "Location и redirect_target относятся к обработанным редиректам. Значение null означает ответ без перехода.",

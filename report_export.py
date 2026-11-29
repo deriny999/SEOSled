@@ -21,7 +21,7 @@ COLUMNS = {
               "region", "container", "anchor", "html_line", "html_column", "rel", "target_attribute"),
     "sitemap": ("url", "http_status", "indexability", "reasons", "in_scope", "sitemaps", "occurrences"),
     "link-issues": ("source", "target", "http_status", "href", "anchor", "region", "container", "line",
-                    "column", "source_pages_count", "redirect_outcome", "final_url", "final_http_status"),
+                    "column", "source_pages_count", "redirect_outcome", "final_url", "final_http_status", "issue_type", "reason"),
     "resources": ("url", "roles", "state", "http_status", "reason", "content_type", "content_length",
                   "wire_body_bytes", "decoded_bytes", "width", "height", "image_format",
                   "occurrences_count", "source_pages_count", "redirect_target"),
@@ -58,6 +58,7 @@ def _rows(report: dict, table: str) -> Iterable[dict]:
                         **source, **location, "target": group["target"], "http_status": group["http_status"],
                         "region": group["location"]["region"], "container": group["location"]["container"],
                         "source_pages_count": group["source_pages_count"], "redirect_outcome": redirect.get("outcome"),
+                        "issue_type": group.get("issue_type"), "reason": group.get("reason"),
                         "final_url": redirect.get("final_url"), "final_http_status": redirect.get("final_http_status"),
                     }
     else:

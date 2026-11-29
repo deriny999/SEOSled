@@ -184,7 +184,7 @@ class CompareTests(unittest.TestCase):
         invalid = report([page(url, status=301, state="failed", reason="invalid_redirect", observation={})])
         invalid["complete"] = invalid["ready_for_analysis"] = False
         result = compare_reports(invalid, ordinary)
-        self.assertNotIn(url, by_url(result["pages"]["changes"]))
+        self.assertEqual(by_url(result["pages"]["changes"])[url]["http_status"], {"before": 301, "after": 200})
         self.assertEqual(by_url(result["pages"]["unavailable"])[url]["location"]["before"], "unobserved")
 
     def test_failed_or_empty_crawl_and_robots_skips_are_visible(self):
@@ -221,16 +221,17 @@ class CompareTests(unittest.TestCase):
         result = compare_reports(before, after)
         pages = result["pages"]
         self.assertEqual(pages["observed_before_count"], 6)
-        self.assertEqual(pages["observed_after_count"], 3)
-        self.assertEqual(pages["shared_observed_count"], 1)
+        self.assertEqual(pages["observed_after_count"], 4)
+        self.assertEqual(pages["shared_observed_count"], 2)
         self.assertEqual(pages["first_observed"], sorted([first_pending, first_new]))
-        self.assertEqual(pages["not_observed_after"], sorted([absent, robots, pending, leased, failed]))
+        self.assertEqual(pages["not_observed_after"], sorted([absent, robots, pending, leased]))
         self.assertEqual(pages["unobserved_both"], sorted([never, never_missing]))
         self.assertEqual(pages["only_after"], [first_new])
         self.assertEqual(set(pages["only_before"]), {absent, never_missing})
-        self.assertEqual(set(by_url(pages["changes"])), {shared})
+        self.assertEqual(set(by_url(pages["changes"])), {shared, failed})
+        self.assertEqual(by_url(pages["changes"])[failed]["http_status"], {"before": 200, "after": 500})
         self.assertEqual(by_url(pages["changes"])[shared]["http_status"], {"before": 200, "after": 404})
-        for url in (robots, pending, leased, failed):
+        for url in (robots, pending, leased):
             self.assertEqual(by_url(pages["unavailable"])[url]["http_status"], {
                 "before": "observed", "after": "unobserved",
             })
@@ -251,13 +252,15 @@ class CompareTests(unittest.TestCase):
         self.assertEqual(result["graph"]["only_after_observed_html_sources_count"], 1)
         self.assertEqual(result["graph"]["source_changes"], [])
         self.assertEqual(result["graph"]["target_changes"], [])
-        self.assertEqual(result["pages"]["changes"], [])
+        self.assertEqual(by_url(result["pages"]["changes"])[old_source]["http_status"], {"before": 200, "after": 503})
+        self.assertNotIn(target, by_url(result["pages"]["changes"]))
 
         # One extra link from a source checked in both snapshots is a graph
         # difference attributed to that source, not a modification of target.
         after["links"].append(edge(source, target))
         result = compare_reports(before, after)
-        self.assertEqual(result["pages"]["changes"], [])
+        self.assertEqual(by_url(result["pages"]["changes"])[old_source]["http_status"], {"before": 200, "after": 503})
+        self.assertNotIn(target, by_url(result["pages"]["changes"]))
         self.assertEqual(result["graph"]["source_changes"], [{
             "url": source, "targets": [{"url": target, "before_occurrences": 1, "after_occurrences": 2}],
         }])

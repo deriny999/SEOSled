@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import codecs
 import gzip
 import json
 import math
@@ -22,15 +23,18 @@ from uuid import uuid4
 from xml.etree import ElementTree
 
 from robots_rfc9309 import RobotsPolicy
-from url_resolution import normalize_retrieval_url, resolve_reference
+from seo_evidence import SEARCH_AGENTS, has_noindex, robots_evidence, scoped_header_rules
+from url_resolution import MAX_RETRIEVAL_URL_CHARS, normalize_retrieval_url, resolve_reference
 
 
 REDIRECTS = {301, 302, 303, 307, 308}
 RETRYABLE = {None, 408, 429, 500, 502, 503, 504}
 MAX_DOCUMENT_BYTES = 2 * 1024 * 1024
+MAX_SITEMAP_BYTES = 50 * 1024 * 1024
 MAX_SITEMAP_ENTRIES = 50_000
 APPLICATION_ID = 0x53454F31
 MAX_ROBOTS_REDIRECTS = 5
+ROBOTS_MAX_AGE_SECONDS = 24 * 60 * 60
 
 
 class LostLease(RuntimeError):
@@ -46,9 +50,14 @@ class Response:
     retryable: bool = True
     timings: Mapping[str, float | None] = field(default_factory=dict)
     wire_body_bytes: int | None = None
+    header_lines: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
 
     def header(self, name: str) -> str:
         return next((value for key, value in self.headers.items() if key.lower() == name), "")
+
+    def header_values(self, name: str) -> list[str]:
+        values = self.header_lines.get(name)
+        return list(values) if values is not None else ([self.header(name)] if self.header(name) else [])
 
 
 @dataclass(frozen=True)
@@ -87,9 +96,14 @@ class Profile:
     max_discovered: int = 25_000
     entry_urls: tuple[str, ...] = ()
     resources: bool = False
+    sitemap_urls: tuple[str, ...] = ()
+    probe_sitemap: bool = False
+    canonical_targets: bool = False
 
 
 def origin(url: str) -> tuple[str, str, int] | None:
+    if not isinstance(url, str) or len(url) > MAX_RETRIEVAL_URL_CHARS:
+        return None
     try:
         parts = urlsplit(normalize_retrieval_url(url))
         port = parts.port
@@ -127,6 +141,8 @@ class PageParser(HTMLParser):
         self._active_h1: list[str] | None = None
         self._h1_frames: dict[int, list[str]] = {}
         self.meta_robots: list[str] = []
+        self.robots_meta: dict[str, list[str]] = {}
+        self._head_closed = False
         # Frames hold tag, label, region, flags, text suppression, and the
         # active anchor buffer. Links remain in source order, including links
         # in inactive or foreign markup.
@@ -188,7 +204,12 @@ class PageParser(HTMLParser):
 
     def handle_starttag(self, tag, attrs) -> None:
         self._implicitly_close(tag)
-        attributes = dict(attrs)
+        # HTML uses the first occurrence of a duplicate attribute.
+        attributes = {}
+        for key, value in attrs:
+            attributes.setdefault(key, value)
+        if tag not in {"html", "head", "base", "basefont", "bgsound", "link", "meta", "title", "noscript", "noframes", "script", "style", "template"} and not any(self._open_tags.get(name) for name in ("template", "title", "script", "style", "noscript", "noframes")):
+            self._head_closed = True
         parent_region = self._stack[-1][2] if self._stack else "body"
         flags = list(self._stack[-1][3]) if self._stack else []
         own_flags = []
@@ -230,7 +251,9 @@ class PageParser(HTMLParser):
             self._active_anchor = None
         elif tag == "link" and href is not None and not {"template", "foreign"}.intersection(flags):
             if "canonical" in (attributes.get("rel") or "").lower().split():
-                self.links.append(("canonical", href, None, None))
+                placement = "body" if self._head_closed else "head"
+                relation = "canonical_ignored" if self._head_closed else "canonical"
+                self.links.append((relation, href, {"source": "html", "placement": placement}, None))
         elif tag == "title" and not {"template", "foreign"}.intersection(flags):
             self.inside_title = True
             self._active_title = []
@@ -241,8 +264,11 @@ class PageParser(HTMLParser):
             self._h1_frames[len(self._stack)] = self._active_h1
         elif tag == "meta" and not {"template", "foreign"}.intersection(flags):
             name = (attributes.get("name") or "").strip().lower()
-            if name == "robots" and attributes.get("content") is not None:
-                self.meta_robots.append(attributes["content"])
+            if (name == "robots" or name in SEARCH_AGENTS) and attributes.get("content") is not None:
+                agent = "*" if name == "robots" else name
+                self.robots_meta.setdefault(agent, []).append(attributes["content"])
+                if name == "robots":
+                    self.meta_robots.append(attributes["content"])
             elif name == "description":
                 self.descriptions.append(attributes.get("content") or "")
         if self._active_anchor is not None and not suppressed:
@@ -263,6 +289,8 @@ class PageParser(HTMLParser):
             ))
 
     def handle_endtag(self, tag) -> None:
+        if tag == "head":
+            self._head_closed = True
         if tag == "title":
             self.inside_title = False
             self._active_title = None
@@ -289,15 +317,16 @@ class PageParser(HTMLParser):
                 effective_base = resolved_base
         references = []
         for relation, href, context, anchor_text in self.links:
-            if context is not None:
+            if relation == "link" and context is not None:
                 context = dict(context)
                 text = " ".join("".join(anchor_text or []).split())
                 context["anchor"] = text or context.get("aria_label", "")
+            target = "" if relation.startswith("canonical") and not href.strip() else resolve_reference(effective_base, href)
             references.append(Reference(
-                relation, href, resolve_reference(effective_base, href),
-                "page" if relation == "link" else None, context,
+                relation, href, target, "page" if relation == "link" else None, context,
             ))
         references = tuple(references)
+        robots = robots_evidence(self.robots_meta, [x_robots_tag] if x_robots_tag else [], html_checked=True, headers_checked=True)
         return Observation(reason="html", references=references, data={
             "title": " ".join(" ".join(self.title).split()),
             "titles": [" ".join("".join(parts).split()) for parts in self.titles],
@@ -307,48 +336,82 @@ class PageParser(HTMLParser):
             "canonical": list(dict.fromkeys(ref.target for ref in references if ref.relation == "canonical")),
             "meta_robots": self.meta_robots,
             "x_robots_tag": [x_robots_tag] if x_robots_tag else [],
-            "noindex": any(has_noindex(content) for content in self.meta_robots) or header_noindex(x_robots_tag),
+            "robots_evidence": robots,
+            "noindex": robots["noindex_by_agent"]["*"],
+            "canonical_evidence": [
+                {"raw": ref.raw, "target": ref.target, "source": "html", "placement": ref.context["placement"],
+                 "applicable": ref.relation == "canonical", "issues": (["canonical_outside_head"] if ref.relation != "canonical" else [])}
+                for ref in references if ref.relation.startswith("canonical")
+            ],
         })
 
 
-def has_noindex(value: str) -> bool:
-    return any(token in {"noindex", "none"} for token in re.split(r"[\s,]+", value.lower()))
-
-
 def header_noindex(value: str) -> bool:
-    scoped = False
-    for directive in value.lower().split(","):
-        name, colon, _ = directive.partition(":")
-        if colon and re.fullmatch(r"[\w-]+", name.strip()):
-            if name.strip() not in {"max-snippet", "max-video-preview", "max-image-preview", "unavailable_after"}:
-                scoped = True
-        elif not scoped and directive.strip() in {"noindex", "none"}:
-            return True
-    return False
+    return any(item in {"noindex", "none"} for item in scoped_header_rules([value]).get("*", []))
+
+
+class _EncodingParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=False)
+        self.encodings: list[str] = []
+
+    def handle_starttag(self, tag, attrs) -> None:
+        if tag != "meta":
+            return
+        attributes = {}
+        for key, value in attrs:
+            attributes.setdefault(key, value)
+        if attributes.get("charset"):
+            self.encodings.append(attributes["charset"])
+        elif (attributes.get("http-equiv") or "").strip().lower() == "content-type":
+            match = _CHARSET.search(attributes.get("content") or "")
+            if match:
+                self.encodings.append(match.group(1))
+
+
+_CHARSET = re.compile(r"""charset\s*=\s*["']?([\w.-]+)""", re.IGNORECASE)
 
 
 def decode_document(body: bytes, content_type: str) -> str:
-    charset = re.search(r'charset\s*=\s*["\']?([\w.-]+)', content_type, re.IGNORECASE)
+    for marker, encoding in ((codecs.BOM_UTF8, "utf-8-sig"),
+                             (codecs.BOM_UTF16_LE, "utf-16"),
+                             (codecs.BOM_UTF16_BE, "utf-16")):
+        if body.startswith(marker):
+            return body.decode(encoding, errors="replace")
+    candidates = []
+    charset = _CHARSET.search(content_type)
     if charset:
+        candidates.append(charset.group(1))
+    if content_type.split(";", 1)[0].strip().lower() in {"text/html", "application/xhtml+xml"}:
+        parser = _EncodingParser()
+        parser.feed(body[:1024].decode("latin-1"))
+        parser.close()
+        candidates.extend(parser.encodings)
+    for encoding in candidates:
         try:
-            return body.decode(charset.group(1), errors="replace")
-        except (LookupError, UnicodeError):
-            pass
+            return body.decode(encoding.strip(), errors="replace")
+        except (LookupError, UnicodeError, TypeError):
+            continue
     return body.decode("utf-8-sig", errors="replace")
 
 
-def sitemap_references(body: bytes, url: str) -> tuple[str, tuple[Reference, ...]]:
-    if len(body) > MAX_DOCUMENT_BYTES:
+def _parse_sitemap(body: bytes, url: str) -> tuple[str, tuple[Reference, ...], dict]:
+    if len(body) > MAX_SITEMAP_BYTES:
         raise ValueError("sitemap_size_limit")
     if body.startswith(b"\x1f\x8b"):
         with gzip.GzipFile(fileobj=BytesIO(body)) as stream:
-            body = stream.read(MAX_DOCUMENT_BYTES + 1)
-    if len(body) > MAX_DOCUMENT_BYTES:
+            body = stream.read(MAX_SITEMAP_BYTES + 1)
+    if len(body) > MAX_SITEMAP_BYTES:
         raise ValueError("sitemap_size_limit")
-    text = body.decode("utf-8-sig")
-    if "<!DOCTYPE" in text.upper():
-        raise ValueError("sitemap_doctype")
-    root = ElementTree.fromstring(text)
+    # Sitemap XML is UTF-8. Reject NUL (including UTF-16) and any DTD
+    # before incremental parsing; never expand untrusted XML entities.
+    if b"\x00" in body or re.search(br"<!DOCTYPE", body, re.IGNORECASE):
+        raise ValueError("sitemap_unsafe_xml")
+    events = iter(ElementTree.iterparse(BytesIO(body), events=("start", "end"),
+                                       parser=ElementTree.XMLParser(encoding="utf-8")))
+    first, root = next(events, ("", None))
+    if first != "start" or root is None:
+        raise ValueError("invalid_sitemap")
     kind = root.tag.rsplit("}", 1)[-1]
     if kind not in {"sitemapindex", "urlset"}:
         raise ValueError("unsupported_sitemap_root")
@@ -356,14 +419,36 @@ def sitemap_references(body: bytes, url: str) -> tuple[str, tuple[Reference, ...
     task_kind = "sitemap" if kind == "sitemapindex" else "page"
     found = []
     alternates = []
-    for element in root.findall("{*}" + child_tag):
+    diagnostics = {"invalid_locations": 0, "relative_locations": 0, "duplicate_locations": 0}
+    seen = set()
+    count = 0
+    depth = 1
+    for event, element in events:
+        if event == "start":
+            depth += 1
+            continue
+        direct_child = depth == 2
+        depth -= 1
+        if not direct_child:
+            continue
+        if element.tag.rsplit("}", 1)[-1] != child_tag:
+            root.remove(element)
+            continue
+        count += 1
+        if count > MAX_SITEMAP_ENTRIES:
+            raise ValueError("sitemap_entry_limit")
         raw = (element.findtext("{*}loc") or "").strip()
         target = resolve_reference(url, raw)
         if not raw or origin(target) is None:
-            raise ValueError("invalid_sitemap_location")
+            diagnostics["invalid_locations"] += 1
+            root.remove(element)
+            continue
+        if origin(raw) is None:
+            diagnostics["relative_locations"] += 1
+        if target in seen:
+            diagnostics["duplicate_locations"] += 1
+        seen.add(target)
         found.append(Reference("sitemap_entry", raw, target, task_kind))
-        if len(found) > MAX_SITEMAP_ENTRIES:
-            raise ValueError("sitemap_entry_limit")
         if kind == "urlset":
             for alternate in element.findall("{http://www.w3.org/1999/xhtml}link"):
                 if "alternate" not in alternate.get("rel", "").lower().split():
@@ -378,7 +463,13 @@ def sitemap_references(body: bytes, url: str) -> tuple[str, tuple[Reference, ...
                 ))
                 if len(alternates) > MAX_SITEMAP_ENTRIES:
                     raise ValueError("sitemap_alternate_limit")
-    return kind, (*found, *alternates)
+        root.remove(element)
+    return kind, (*found, *alternates), diagnostics
+
+
+def sitemap_references(body: bytes, url: str) -> tuple[str, tuple[Reference, ...]]:
+    kind, references, _diagnostics = _parse_sitemap(body, url)
+    return kind, references
 
 
 def inspect_response(claim: Claim, response: Response, resources: bool = False) -> Observation:
@@ -419,10 +510,10 @@ def inspect_response(claim: Claim, response: Response, resources: bool = False) 
         if response.status != 200:
             return Observation("failed", "sitemap_http_error")
         try:
-            kind, references = sitemap_references(response.body, claim.url)
+            kind, references, diagnostics = _parse_sitemap(response.body, claim.url)
         except (ValueError, OSError, EOFError, ElementTree.ParseError):
             return Observation("failed", "invalid_sitemap")
-        return Observation(reason=kind, references=references)
+        return Observation(reason=kind, data={"sitemap_diagnostics": diagnostics}, references=references)
 
     if claim.kind == "asset":
         from resource_audit import inspect_asset
@@ -437,7 +528,7 @@ def inspect_response(claim: Claim, response: Response, resources: bool = False) 
     if response.status != 200 or content_type.split(";", 1)[0].strip().lower() not in {
         "text/html", "application/xhtml+xml",
     }:
-        return Observation()
+        return _page_http_evidence(claim, response, Observation())
     if len(response.body) > MAX_DOCUMENT_BYTES:
         return Observation("failed", "document_size_limit")
     from content_audit import inspect_content
@@ -461,9 +552,39 @@ def inspect_response(claim: Claim, response: Response, resources: bool = False) 
         data["resources"] = {"version": 1, "references_truncated": truncated}
         references += tuple(Reference("resource", raw, target, "asset", context)
                             for raw, target, context in found)
-    return Observation(reason="html", data={
-        **data,
-    }, references=references)
+    return _page_http_evidence(claim, response, Observation(reason="html", data=data, references=references))
+
+
+def _page_http_evidence(claim: Claim, response: Response, observation: Observation) -> Observation:
+    if claim.kind != "page" or response.status is None:
+        return observation
+    from markup_audit import http_canonical_links
+
+    data = dict(observation.data)
+    html_checked = observation.state == "done" and observation.reason == "html"
+    previous = data.get("robots_evidence", {})
+    header_values = response.header_values("x-robots-tag")
+    robots = robots_evidence(previous.get("meta", {}), header_values, html_checked=html_checked, headers_checked=True)
+    data.update(robots_evidence=robots, x_robots_tag=header_values, noindex=robots["noindex_by_agent"]["*"])
+    canonical = list(data.get("canonical_evidence", []))
+    references = tuple(ref for ref in observation.references
+                       if not (ref.relation.startswith("canonical") and (ref.context or {}).get("source") == "http_link"))
+    canonical = [item for item in canonical if item.get("source") != "http_link"]
+    http_canonicals, warnings = [], []
+    for value in response.header_values("link"):
+        items, errors = http_canonical_links(value, claim.url)
+        http_canonicals.extend(items)
+        warnings.extend(errors)
+    canonical.extend(http_canonicals)
+    data["canonical_evidence"] = canonical
+    data["canonical_header_warnings"] = warnings
+    if html_checked or http_canonicals:
+        data["canonical"] = list(dict.fromkeys(item["target"] for item in canonical if item["applicable"]))
+    references += tuple(Reference(
+        "canonical" if item["applicable"] else "canonical_ignored", item["raw"], item["target"], None,
+        {"source": "http_link", "issues": ",".join(item["issues"])},
+    ) for item in http_canonicals)
+    return Observation(observation.state, observation.reason, data, references)
 
 
 def retry_delay(value: str, now: float, attempt: int) -> float:
@@ -515,15 +636,19 @@ class Crawl:
         self.entries = tuple(dict.fromkeys(resolve_reference(self.seed, url) for url in profile.entry_urls))
         if any(origin(url) != self.origin for url in self.entries):
             raise ValueError("entry URLs must be on the seed origin")
+        self.sitemaps = tuple(dict.fromkeys(resolve_reference(self.seed, url) for url in profile.sitemap_urls))
+        if any(origin(url) != self.origin for url in self.sitemaps):
+            raise ValueError("sitemap URLs must be on the seed origin")
         if (
             profile.max_attempts < 1
             or profile.max_discovered < MAX_ROBOTS_REDIRECTS + 2
             or not math.isfinite(profile.lease_seconds) or profile.lease_seconds <= 0
             or not math.isfinite(profile.request_interval) or profile.request_interval < 0
-            or not isinstance(profile.resources, bool)
+            or not all(isinstance(value, bool) for value in (profile.resources, profile.probe_sitemap, profile.canonical_targets))
         ):
             raise ValueError("invalid crawl timings or retry limit")
         self._robots_policy: RobotsPolicy | None = None
+        self._robots_generation: int | None = None
         self.db = sqlite3.connect(path, isolation_level=None)
         self.db.row_factory = sqlite3.Row
         try:
@@ -627,10 +752,22 @@ class Crawl:
                 ("recovery_pause_until", "REAL NOT NULL DEFAULT 0"),
                 ("recovery_probes", "INTEGER NOT NULL DEFAULT 0"),
                 ("recovery_task_id", "INTEGER"),
+                ("robots_generation", "INTEGER NOT NULL DEFAULT 0"),
+                ("robots_task_id", "INTEGER"),
+                ("robots_checked_at", "REAL"),
             ):
                 if name not in run_columns:
                     self.db.execute(f"ALTER TABLE run ADD COLUMN {name} {definition}")
             task_columns = {column["name"] for column in self.db.execute("PRAGMA table_info(task)")}
+            if "robots_generation" not in task_columns:
+                self.db.execute("ALTER TABLE task ADD COLUMN robots_generation INTEGER NOT NULL DEFAULT 0")
+            self.db.execute(
+                """CREATE TABLE IF NOT EXISTS robots_policy_history (
+                       generation INTEGER PRIMARY KEY,
+                       url TEXT NOT NULL, http_status INTEGER,
+                       reason TEXT NOT NULL, observation TEXT NOT NULL
+                   )"""
+            )
             if "transient_attempts" not in task_columns:
                 self.db.execute("ALTER TABLE task ADD COLUMN transient_attempts INTEGER NOT NULL DEFAULT 0")
                 self.db.execute(
@@ -665,7 +802,7 @@ class Crawl:
                 "WHERE state = 'failed' AND recovery_eligible = 1"
             )
             profile_data = json.dumps({
-                "schema": 1, **asdict(self.profile), "seed": self.seed, "entry_urls": self.entries,
+                "schema": 1, **asdict(self.profile), "seed": self.seed, "entry_urls": self.entries, "sitemap_urls": self.sitemaps,
             }, sort_keys=True)
             existing = self.db.execute("SELECT profile FROM run WHERE id = 1").fetchone()
             if existing is not None:
@@ -673,6 +810,9 @@ class Crawl:
                 old_profile.setdefault("max_discovered", Profile.max_discovered)
                 old_profile.setdefault("entry_urls", [])
                 old_profile.setdefault("resources", False)
+                old_profile.setdefault("sitemap_urls", [])
+                old_profile.setdefault("probe_sitemap", False)
+                old_profile.setdefault("canonical_targets", False)
                 if old_profile != json.loads(profile_data):
                     raise ValueError("crawl database belongs to a different profile")
                 self.db.execute("UPDATE run SET profile = ? WHERE id = 1", (profile_data,))
@@ -682,6 +822,8 @@ class Crawl:
                 self._enqueue("page", self.seed)
                 for entry in self.entries:
                     self._enqueue("page", entry)
+                for sitemap in self.sitemaps:
+                    self._enqueue("sitemap", sitemap)
             elif migrated_recovery:
                 # A legacy run may have exhausted robots or its last URL
                 # before the circuit existed.  Keep one proven transient
@@ -707,6 +849,19 @@ class Crawl:
                                recovery_pause_until = ?, recovery_task_id = ? WHERE id = 1""",
                         (self._OUTAGE_THRESHOLD, candidate["ready_at"], candidate["id"]),
                     )
+            self.db.execute(
+                """UPDATE run SET robots_task_id = COALESCE(robots_task_id,
+                   (SELECT id FROM task WHERE kind = 'robots' ORDER BY id DESC LIMIT 1)) WHERE id = 1"""
+            )
+            if "robots_checked_at" not in run_columns:
+                previous = self.db.execute(
+                    """SELECT task.observation FROM task JOIN run ON run.robots_task_id = task.id
+                       WHERE task.state = 'done' AND task.reason != 'redirect'"""
+                ).fetchone()
+                if previous is not None:
+                    checked = json.loads(previous["observation"]).get("fetch_evidence", {}).get("observed_at")
+                    if isinstance(checked, (int, float)):
+                        self.db.execute("UPDATE run SET robots_checked_at = ? WHERE id = 1", (checked,))
         self.db.execute("PRAGMA journal_mode = WAL")
 
     def _enqueue(self, kind: str, url: str) -> None:
@@ -718,6 +873,40 @@ class Crawl:
         result = self.db.execute("INSERT OR IGNORE INTO task(kind, url) VALUES (?, ?)", (kind, url))
         if result.rowcount:
             self.db.execute("UPDATE run SET task_count = task_count + 1 WHERE id = 1")
+
+    def _activate_robots_task(self, url: str, generation: int) -> None:
+        """Reuse only an older-generation task; preserve its attempt numbering."""
+        task = self.db.execute("SELECT id, robots_generation FROM task WHERE kind = 'robots' AND url = ?", (url,)).fetchone()
+        if task is None:
+            self._enqueue("robots", url)
+            task = self.db.execute("SELECT id, robots_generation FROM task WHERE kind = 'robots' AND url = ?", (url,)).fetchone()
+            if task is None:
+                raise RuntimeError("robots discovery capacity exhausted")
+        elif task["robots_generation"] != generation:
+            self.db.execute(
+                """UPDATE task SET state = 'pending', ready_at = 0, token = NULL, lease_until = NULL,
+                   http_status = NULL, reason = NULL, observation = NULL, transient_attempts = 0,
+                   normal_attempts = 0, recovery_requeues = 0, recovery_eligible = 0
+                   WHERE id = ?""", (task["id"],)
+            )
+            self.db.execute("DELETE FROM edge WHERE source_id = ?", (task["id"],))
+        self.db.execute("UPDATE task SET robots_generation = ? WHERE id = ?", (generation, task["id"]))
+        self.db.execute("UPDATE run SET robots_task_id = ? WHERE id = 1", (task["id"],))
+
+    def _refresh_robots(self, previous, run) -> None:
+        generation = run["robots_generation"]
+        self.db.execute(
+            "INSERT INTO robots_policy_history(generation, url, http_status, reason, observation) VALUES (?, ?, ?, ?, ?)",
+            (generation, previous["url"], previous["http_status"], previous["reason"], previous["observation"]),
+        )
+        self._activate_robots_task(resolve_reference(self.seed, "/robots.txt"), generation + 1)
+        self.db.execute(
+            """UPDATE run SET robots_generation = ?, robots_checked_at = NULL,
+                   recovery_task_id = CASE WHEN recovery_state = 'paused' THEN robots_task_id ELSE recovery_task_id END
+               WHERE id = 1""", (generation + 1,)
+        )
+        self._robots_policy = None
+        self._robots_generation = None
 
     def resume_after_outage(self) -> bool:
         """Rearm an exhausted circuit without bypassing its cooldown or Retry-After."""
@@ -740,20 +929,36 @@ class Crawl:
             if active:
                 return None, active["lease_until"]
             run = self.db.execute(
-                """SELECT ready_at, recovery_state, recovery_pause_until, recovery_task_id
-                   FROM run WHERE id = 1"""
+                """SELECT ready_at, recovery_state, recovery_pause_until, recovery_task_id,
+                          robots_generation, robots_task_id, robots_checked_at FROM run WHERE id = 1"""
             ).fetchone()
             if run["recovery_state"] == "exhausted":
                 return None, None
-            robots = self.db.execute(
-                "SELECT state, reason, observation FROM task WHERE kind = 'robots' ORDER BY id DESC LIMIT 1"
-            ).fetchone()
-            if robots["state"] == "failed":
+            robots = self.db.execute("SELECT id, state, reason FROM task WHERE id = ?", (run["robots_task_id"],)).fetchone()
+            if robots is None or robots["state"] == "failed":
                 return None, None
-            if robots["state"] == "done" and robots["reason"] != "redirect" and self._robots_policy is None:
-                self._robots_policy = RobotsPolicy.parse(
-                    json.loads(robots["observation"])["robots"], self.profile.product_token
-                )
+            if robots["state"] == "done" and robots["reason"] != "redirect":
+                checked_at = run["robots_checked_at"]
+                expired = (not isinstance(checked_at, (int, float)) or
+                           now >= checked_at + ROBOTS_MAX_AGE_SECONDS)
+                pending = expired and self.db.execute(
+                    "SELECT 1 FROM task WHERE kind != 'robots' AND state = 'pending' LIMIT 1"
+                ).fetchone()
+                if expired and pending:
+                    due = max(run["ready_at"], run["recovery_pause_until"])
+                    if due > now:
+                        return None, due
+                    previous = self.db.execute("SELECT * FROM task WHERE id = ?", (robots["id"],)).fetchone()
+                    self._refresh_robots(previous, run)
+                    run = self.db.execute("SELECT * FROM run WHERE id = 1").fetchone()
+                    robots = self.db.execute("SELECT * FROM task WHERE id = ?", (run["robots_task_id"],)).fetchone()
+                elif self._robots_policy is None or self._robots_generation != run["robots_generation"]:
+                    saved = json.loads(self.db.execute("SELECT observation FROM task WHERE id = ?", (robots["id"],)).fetchone()[0])
+                    self._robots_policy = RobotsPolicy.parse(saved["robots"], self.profile.product_token)
+                    self._robots_generation = run["robots_generation"]
+            if robots["state"] != "done" or robots["reason"] == "redirect":
+                self._robots_policy = None
+                self._robots_generation = None
             policy = self._robots_policy
             host_ready = run["ready_at"]
             kinds = (("sitemap", "asset", "page") if self.profile.resources else ("sitemap", "page")) if policy is not None else ("robots",)
@@ -772,16 +977,16 @@ class Crawl:
                     for kind in kinds:
                         row = self.db.execute(
                             """SELECT * FROM task WHERE state = 'pending' AND kind = ? AND ready_at <= ?
-                               ORDER BY ready_at, id LIMIT 1""",
-                            (kind, now),
+                               AND (kind != 'robots' OR id = ?) ORDER BY ready_at, id LIMIT 1""",
+                            (kind, now, run["robots_task_id"]),
                         ).fetchone()
                         if row is not None:
                             break
                 if row is None:
                     due = self.db.execute(
                         """SELECT MIN(ready_at) FROM task
-                           WHERE state = 'pending' AND (kind = 'robots' OR ?)""",
-                        (policy is not None,),
+                           WHERE state = 'pending' AND ((kind = 'robots' AND id = ?) OR (kind != 'robots' AND ?))""",
+                        (run["robots_task_id"], policy is not None),
                     ).fetchone()[0]
                     return None, max(host_ready, due) if due is not None else None
                 if policy is not None and row["kind"] != "robots" and not policy.can_fetch(row["url"]):
@@ -810,8 +1015,8 @@ class Crawl:
             if task is None or claim.attempt != task["attempts"] + 1:
                 raise LostLease(claim.url)
             run = self.db.execute(
-                """SELECT ready_at, recovery_state, recovery_streak, recovery_probes
-                   FROM run WHERE id = 1"""
+                """SELECT ready_at, recovery_state, recovery_streak, recovery_probes,
+                          robots_generation, task_count FROM run WHERE id = 1"""
             ).fetchone()
             transient_attempts = task["transient_attempts"] + int(transient)
             normal_attempts = task["normal_attempts"] + int(retryable and not transient)
@@ -886,14 +1091,34 @@ class Crawl:
                                           {**observation.data, "resource": resource}, observation.references)
             if claim.kind == "robots" and observation.reason == "redirect":
                 target = observation.references[0].target
-                robots_count = self.db.execute("SELECT COUNT(*) FROM task WHERE kind = 'robots'").fetchone()[0]
-                if (
-                    robots_count > MAX_ROBOTS_REDIRECTS
-                    or self.db.execute("SELECT 1 FROM task WHERE kind = 'robots' AND url = ?", (target,)).fetchone()
-                ):
+                robots_count = self.db.execute(
+                    "SELECT COUNT(*) FROM task WHERE kind = 'robots' AND robots_generation = ?", (run["robots_generation"],)
+                ).fetchone()[0]
+                prior = self.db.execute("SELECT robots_generation FROM task WHERE kind = 'robots' AND url = ?", (target,)).fetchone()
+                if robots_count > MAX_ROBOTS_REDIRECTS or (prior is not None and prior["robots_generation"] == run["robots_generation"]):
                     observation = Observation("failed", "robots_redirect_limit_or_loop", references=(
                         Reference("redirect", observation.references[0].raw, target, None),
                     ))
+                elif prior is None and run["task_count"] >= self.profile.max_discovered:
+                    self.db.execute("UPDATE run SET discovery_limited = 1 WHERE id = 1")
+                    observation = Observation("failed", "robots_redirect_discovery_limit", references=(
+                        Reference("redirect", observation.references[0].raw, target, None),
+                    ))
+            if (claim.kind == "sitemap" and self.profile.probe_sitemap and response.status in {404, 410}
+                    and claim.url == resolve_reference(self.seed, "/sitemap.xml") and claim.url not in self.sitemaps
+                    and not self.db.execute("SELECT 1 FROM edge WHERE target = ? AND relation IN ('declared_sitemap', 'sitemap_entry') LIMIT 1", (claim.url,)).fetchone()):
+                observation = Observation(reason="sitemap_probe_absent")
+            if claim.kind == "page" and "robots_evidence" not in observation.data:
+                observation = _page_http_evidence(claim, response, observation)
+            fetch_evidence = {
+                "version": 1, "response_received": response.status is not None,
+                "body_status": ("not_requested" if response.status in REDIRECTS or response.status in RETRYABLE - {None}
+                                else "unavailable" if response.error or response.status is None else "received"),
+                "html_status": "parsed" if observation.state == "done" and observation.reason == "html" else "not_parsed",
+                "transport_error": response.error or None, "observed_at": now,
+            }
+            observation = Observation(observation.state, observation.reason,
+                                      {**observation.data, "fetch_evidence": fetch_evidence}, observation.references)
             updated = self.db.execute(
                 """UPDATE task
                    SET state = ?, ready_at = ?, token = NULL, lease_until = NULL,
@@ -910,6 +1135,8 @@ class Crawl:
             )
             if updated.rowcount != 1:
                 raise LostLease(claim.url)
+            if claim.kind == "robots" and observation.state == "done" and observation.reason in {"robots_loaded", "robots_absent"}:
+                self.db.execute("UPDATE run SET robots_checked_at = ? WHERE id = 1", (now,))
             self.db.execute(
                 """INSERT INTO attempt(task_id, number, http_status, reason, error, timings_ms)
                    VALUES (?, ?, ?, ?, ?, ?)""",
@@ -948,7 +1175,17 @@ class Crawl:
                     ),
                 )
                 if in_scope and item.task_kind:
-                    self._enqueue(item.task_kind, item.target)
+                    if item.task_kind == "robots":
+                        self._activate_robots_task(item.target, run["robots_generation"])
+                    else:
+                        self._enqueue(item.task_kind, item.target)
+                elif in_scope and item.relation == "canonical" and self.profile.canonical_targets:
+                    self._enqueue("page", item.target)
+            if (claim.kind == "robots" and observation.state == "done"
+                    and observation.reason in {"robots_loaded", "robots_absent"}
+                    and self.profile.probe_sitemap and not self.sitemaps
+                    and not any(ref.relation == "declared_sitemap" for ref in observation.references)):
+                self._enqueue("sitemap", resolve_reference(self.seed, "/sitemap.xml"))
 
     def report(self) -> dict:
         self.db.execute("BEGIN")
@@ -981,9 +1218,13 @@ class Crawl:
                        ORDER BY task.kind, task.url, attempt.number"""
                 )
             ]
+            robots_history = [
+                {**dict(row), "observation": json.loads(row["observation"])}
+                for row in self.db.execute("SELECT * FROM robots_policy_history ORDER BY generation")
+            ]
             run_meta = self.db.execute(
                 """SELECT profile, discovery_limited, recovery_state, recovery_streak,
-                          recovery_pause_until, recovery_probes,
+                          recovery_pause_until, recovery_probes, robots_generation, robots_checked_at,
                           (SELECT url FROM task WHERE id = run.recovery_task_id) AS recovery_probe_url,
                           (SELECT COUNT(*) FROM task WHERE state = 'failed' AND recovery_eligible = 1
                            AND recovery_requeues < ?) AS recoverable_failed
@@ -995,6 +1236,11 @@ class Crawl:
         sitemap_gaps = self._sitemap_gaps(tasks, links)
         counts = {state: sum(row["state"] == state for row in tasks) for state in ("pending", "leased", "done", "skipped", "failed")}
         limits = ["discovery_budget"] if run_meta["discovery_limited"] else []
+        if any(len(edge["raw"]) > MAX_RETRIEVAL_URL_CHARS or len(edge["target"]) > MAX_RETRIEVAL_URL_CHARS
+               for edge in links if edge["relation"] in {"link", "redirect", "sitemap_entry", "declared_sitemap", "resource"}):
+            limits.append("url_length_limit")
+        if any(row["observation"].get("sitemap_diagnostics", {}).get("invalid_locations", 0) for row in tasks):
+            limits.append("sitemap_invalid_entries")
         if any(
             isinstance(row["observation"].get(key), dict)
             and row["observation"][key].get("references_truncated") is True
@@ -1018,12 +1264,15 @@ class Crawl:
                 "max_requeues_per_task": self._MAX_RECOVERY_REQUEUES,
             },
             counts=counts, sitemap_gaps=sitemap_gaps, tasks=tasks, links=links, attempts=attempts,
+            robots_policy_history=robots_history,
+            robots_policy={"generation": run_meta["robots_generation"], "checked_at": run_meta["robots_checked_at"]},
             timing_summary_ms=summarize_timings(attempts),
         )
 
     @staticmethod
     def _sitemap_gaps(tasks: list[dict], links: list[dict]) -> list[str]:
-        sitemaps = {task["url"]: task["reason"] for task in tasks if task["kind"] == "sitemap"}
+        sitemaps = {task["url"]: task["reason"] for task in tasks if task["kind"] == "sitemap"
+                    and task["reason"] != "sitemap_probe_absent"}
         valid = {url for url, reason in sitemaps.items() if reason == "urlset"}
         dependencies = defaultdict(set)
         parents = defaultdict(set)

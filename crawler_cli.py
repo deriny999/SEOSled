@@ -17,7 +17,7 @@ from crawler import Crawl, MAX_DOCUMENT_BYTES, Profile, origin
 from url_resolution import normalize_retrieval_url
 
 
-VERSION = "0.1.0"
+VERSION = "0.2.0-dev"
 PRODUCT_TOKEN = "SeoAuditCrawler"
 DEFAULT_ASSET_BYTES = 8 * 1024 * 1024
 
@@ -108,6 +108,9 @@ def run_live(args: argparse.Namespace) -> int:
         max_discovered=args.max_discovered,
         entry_urls=(*args.entry, *extra_entries),
         resources=getattr(args, "resources", False),
+        sitemap_urls=tuple(getattr(args, "sitemap", [])),
+        probe_sitemap=getattr(args, "probe_sitemap", False),
+        canonical_targets=getattr(args, "check_canonical_targets", False),
     )
     args.db.parent.mkdir(parents=True, exist_ok=True)
     started_at = datetime.now(timezone.utc).isoformat()
@@ -309,6 +312,9 @@ def main() -> int:
     crawl.add_argument("--max-discovered", type=positive_int, default=25_000)
     crawl.add_argument("--bind-address", help="Local address of the intended network interface.")
     crawl.add_argument("--resources", action="store_true", help="Discover and crawl same-origin CSS, scripts and images.")
+    crawl.add_argument("--sitemap", action="append", default=[], help="Explicit same-origin sitemap URL or path (repeatable).")
+    crawl.add_argument("--probe-sitemap", action="store_true", help="Check /sitemap.xml if robots.txt declares none and no explicit sitemap is set.")
+    crawl.add_argument("--check-canonical-targets", action="store_true", help="Discover applicable same-origin canonical targets.")
     crawl.add_argument("--max-asset-bytes", type=positive_int, default=DEFAULT_ASSET_BYTES)
     crawl.add_argument("--dom-report", type=Path, help="Import new same-origin links from a browser report.")
     crawl.add_argument("--dom-entry-limit", type=positive_int, default=200)
