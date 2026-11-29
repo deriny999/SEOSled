@@ -256,6 +256,7 @@ def _historical_regressions(workspace,before,delta):
 
 
 def comparison_summary(result):
+    from .compare_studio import comparison_metrics
     pages=result["pages"]
     return {
         "profile": result["profile"],
@@ -270,6 +271,7 @@ def comparison_summary(result):
         "only_after":len(pages.get("only_after",[])),
         "unavailable_fields_pages":len(pages.get("unavailable",[])),
         "findings":(result.get("findings") or {}).get("counts"),
+        "studio":comparison_metrics(result),
     }
 
 
@@ -313,7 +315,7 @@ def compare(workspace, comparison):
         from .findings_store import build_delta_index
         build_delta_index(path.with_suffix(".sqlite"),result["findings"],
                           {"before":comparison["before_sha256"],"after":comparison["after_sha256"],
-                           "engine_version":comparison["engine_version"]})
+                           "engine_version":comparison["engine_version"]},result=result)
     with workspace.write() as db:
         db.execute("UPDATE comparison SET state='ready',finished=?,summary=?,error=NULL WHERE id=? AND state='running'",
                    (time(),json_text(comparison_summary(result)),comparison["id"]))

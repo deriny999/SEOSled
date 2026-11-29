@@ -94,3 +94,10 @@ candidate automatically. Use code-first review at key screen milestones.
 - dev.6: SEO Health: selected immutable analysis, distinct observation populations,
   bounded page-index projections, observed depth, five-state category matrix and
   navigation into Issue Center. No synthetic health score or index presence claims.
+
+- dev.7: Compare Studio: selected historical pair, coverage and profile diagnostics,
+  category/state finding filters, before/after evidence, read-only URL and observed
+  link-graph change indexes. Legacy comparisons remain read-only; regenerate only
+  the comparison to obtain the new URL projection. The comparison classifications
+  retain the prior conservative semantics. External and large-scale acceptance
+  and release validation remain pending.

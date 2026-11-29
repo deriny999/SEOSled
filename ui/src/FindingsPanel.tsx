@@ -1,6 +1,6 @@
-import {useEffect,useState,useRef,useCallback} from "react";
+import {useEffect,useState,useRef} from "react";
 import {api,requestId,download} from "./api";
-import type {Analysis,Run,Comparison} from "./types";
+import type {Analysis,Run} from "./types";
 import "./nexus/nexus.css";
 import type {HealthFocus} from "./nexus/SEOHealth";
 
@@ -8,13 +8,10 @@ type Rule={id:string;title:string;category:string;severity:string;confidence:str
 type Finding={id:string;rule_id:string;rule_version:number;url:string;target:string|null;discriminator:unknown;status:string;severity:string;confidence:string;group_id:string;evidence:Record<string,unknown>;workflow?:{state:string;note:string;updated?:number}};
 type Group={group_id:string;rule_id:string;target:string|null;findings:number;urls:number;severity:string};
 type Page<T>={items:T[];has_more:boolean;next_after_id:string};
-type Delta={id:string;status:string;reason:string;before:Finding|null;after:Finding|null};
 export type FindingsSummary={ruleset_version:number;counts:Record<string,number>;severity:Record<string,number>;by_rule:Record<string,Record<string,number>>;affected_urls:number;groups:number};
 const stateLabel:Record<string,string>={PASS:"Пройдено",FAIL:"Находка",UNKNOWN:"Неизвестно",NOT_APPLICABLE:"Неприменимо",NOT_RUN:"Не выполнялось",all:"Все"};
 const sevLabel:Record<string,string>={high:"Высокая",medium:"Средняя",low:"Низкая",info:"Информация"};
 const decisionLabel:Record<string,string>={open:"Открыта",in_progress:"В работе",accepted:"Согласована",excluded:"Исключение"};
-const deltaLabel:Record<string,string>={new:"Новые",persists:"Сохраняются",resolved:"Подтверждено",not_rechecked:"Не перепроверены",regression:"Регрессии"};
-const whyLabel:Record<string,string>={reobserved_fail:"Повторно обнаружено",reobserved_pass:"Повторная проверка пройдена",relation_removed_from_observed_html:"Ссылка удалена из проверенного HTML",canonical_relation_removed:"Связь canonical удалена",removed_from_reobserved_sitemaps:"Удалён из перепроверенных XML-карт",different_or_incomplete_scope:"Различие или неполнота охвата",no_observation:"Нет наблюдения",previously_passed:"Ранее проверка пройдена",first_detected:"Впервые обнаружено",older_observed_fail_then_pass_then_fail:"Ранее найдено, затем исправлено и снова обнаружено",incompatible_observation_profile:"Несопоставимый профиль наблюдений"};
 type IssueOverview={analysis_id:string;counts:Record<string,number>;by_severity:Record<string,Record<string,number>>;total_fail:number;actionable:number};
 const categoryLabel:Record<string,string>={http:"HTTP",rendering:"Рендеринг",indexing:"Индексация",metadata:"Метаданные",canonical:"Canonical",links:"Ссылки",duplicates:"Дубли",content:"Контент",markup:"Разметка",resources:"Ресурсы",sitemap:"Sitemap",graph:"Структура"};
 const needsSpider=(id:string)=>["sitemap.invalid","sitemap.target","graph.orphan"].includes(id);
@@ -127,17 +124,4 @@ export function FindingsPanel({analysis,run,onRun,focus}:{analysis:Analysis;run:
     {detail&&<div className="detail nexus-issue-detail"><div className="panel-head"><h3>Доказательство и задача</h3><button className="link-button" onClick={()=>setDetail(null)}>Закрыть</button></div><RuleText rule={rules[detail.rule_id]?.version===detail.rule_version?rules[detail.rule_id]:undefined}/>{rules[detail.rule_id]?.version!==detail.rule_version&&<p className="notice small">Описание этой версии правила недоступно. Сохранённое доказательство ниже.</p>}<p className="muted break small">{detail.url}{detail.target?" → "+detail.target:""} · {stateLabel[detail.status]} · {detail.confidence}</p><EvidenceSummary row={detail}/>{needsSpider(detail.rule_id)&&<p className="notice small">Для подтверждения исправления нужен новый Spider-обход с соответствующим охватом.</p>}{detail.status==="FAIL"&&<><div className="form-grid"><label>Решение специалиста<select disabled={busy} value={decision} onChange={e=>setDecision(e.target.value)}>{Object.entries(decisionLabel).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label><label>Комментарий<textarea disabled={busy} rows={3} maxLength={4000} value={note} onChange={e=>setNote(e.target.value)} placeholder="Обоснование решения"/></label></div><button className="primary" disabled={busy||(["accepted","excluded"].includes(decision)&&!note.trim())} onClick={()=>void save()}>Сохранить решение</button></>}</div>}
     <div className="professional-export"><h3>Экспорт для работы и передачи</h3><p className="muted small">Полные файлы содержат URL и доказательства. Обезличенные файлы содержат только агрегированные показатели и общие рекомендации; в них нет адресов, данных страниц или заметок.</p><div className="actions">{[["analysis.xlsx","Excel · полный"],["developer.csv","Задачи разработчику CSV"],["findings.csv","Все находки CSV"],["client.pdf","PDF · обезличенный"],["share.xlsx","Excel · обезличенный"],["share.json","JSON · обезличенный"]].map(([filename,label])=>{const state=analysis.summary?.exports?.[filename];return <button key={filename} className="secondary" disabled={busy||state?.state!=="ready"} title={state?.error||""} onClick={()=>{setBusy(true);download("/analyses/"+analysis.id+"/download/"+filename,filename).catch(e=>setError(e.message)).finally(()=>setBusy(false));}}>{label}</button>;})}</div>{Object.entries(analysis.summary?.exports||{}).filter(([,v])=>v.state!=="ready").map(([k,v])=><p className="muted small" key={k}>{k}: {v.error||"недоступен"}</p>)}</div>
   </section>;
-}
-
-export function ComparisonFindings({comparison}:{comparison:Comparison}){
-  const rules=useRules();
-  const [status,setStatus]=useState("all"),[cursor,setCursor]=useState(""),[previous,setPrevious]=useState<string[]>([]);
-  const [page,setPage]=useState<Page<Delta>>({items:[],has_more:false,next_after_id:""}),[open,setOpen]=useState(false),[error,setError]=useState("");
-  const counts=comparison.summary?.findings;
-  useEffect(()=>{if(!open||!counts)return;let active=true;
-    api<Page<Delta>>("/comparisons/"+comparison.id+"/findings?"+new URLSearchParams({status,after_id:cursor,limit:"50"})).then(x=>{if(active){setPage(x);setError("");}}).catch(e=>{if(active)setError(e.message);});
-    return()=>{active=false;};
-  },[comparison.id,open,status,cursor,!!counts]);
-  if(!counts)return <p className="muted small">Для старого сравнения реестр не рассчитан. Создай сравнение в текущей версии.</p>;
-  return <div className="delta-panel"><h3>Динамика конкретных находок</h3><div className="metrics">{Object.entries(deltaLabel).map(([key,label])=><div className="metric" key={key}><small>{label}</small><strong>{fmt(counts[key])}</strong></div>)}</div><p className="muted small">«Новые» — впервые обнаруженные, не обязательно возникшие после предыдущего обхода. «Подтверждено» относится только к конкретному правилу или удалённой связи.</p><button className="secondary" onClick={()=>setOpen(x=>!x)}>{open?"Скрыть детализацию":"Открыть детализацию"}</button>{open&&<><div className="filters"><select aria-label="Статус изменения" value={status} onChange={e=>{setStatus(e.target.value);setCursor("");setPrevious([]);}}><option value="all">Все изменения</option>{Object.entries(deltaLabel).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></div><ErrorLine error={error}/><div className="table-wrap"><table><thead><tr><th>Правило</th><th>URL / цель</th><th>Статус</th><th>Основание</th></tr></thead><tbody>{page.items.map(d=>{const row=(d.after||d.before)!;return <tr key={d.id}><td>{rules[row.rule_id]?.title||row.rule_id}</td><td className="url">{row.url}{row.target&&<small className="target-line">→ {row.target}</small>}</td><td>{deltaLabel[d.status]}</td><td>{whyLabel[d.reason]||stateLabel[d.reason]||d.reason}</td></tr>;})}</tbody></table></div><div className="pager"><button className="secondary" disabled={!previous.length} onClick={()=>{setCursor(previous[previous.length-1]);setPrevious(x=>x.slice(0,-1));}}>Назад</button><button className="secondary" disabled={!page.has_more} onClick={()=>{setPrevious(x=>[...x,cursor]);setCursor(page.next_after_id);}}>Далее</button></div></>}</div>;
 }

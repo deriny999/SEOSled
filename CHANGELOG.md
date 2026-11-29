@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — Hybrid Engine / Nexus (0.3.0-dev.6)
+## Unreleased — Hybrid Engine / Nexus (0.3.0-dev.7)
 
 - Compare SQLite with optional columnar analytics candidates; retain SQLite as
   the authoritative and only mandatory backend.
@@ -24,9 +24,18 @@
   distinct; no synthetic score. Missing/inconsistent data remain unavailable.
 - Read only the selected page index, with a bounded SQL query. Navigate from rule
   categories and individual result-state counts to the filtered Issue Center.
+- Add Compare Studio with snapshot identity and coverage diagnostics, finding
+  changes by category and state, paginated filters, and before/after evidence.
+- Index observed page-field differences, unavailable fields, URL coverage and
+  graph changes in new comparison SQLite artifacts. Keep exact values and
+  distinguish absent observations from null/empty saved values. Bound graph
+  neighbor samples; the existing JSON remains the full evidence artifact.
+- Do not alter historical classification, source snapshots or old indexes.
+  Legacy finding indexes support the filters; new URL views require a new
+  comparison of the same snapshots. No live-site network requests.
 - Still experimental: default one lane; no publication, no RC2 migration,
   no live-site performance claim. Larger durable and external comparative
-  acceptance and Compare Studio UI remain to be completed.
+  acceptance and release validation remain to be completed.
 
 ## 0.2.0-rc.2 — timeout isolation
 

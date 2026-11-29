@@ -292,9 +292,16 @@ def create_app(workspace: Workspace, token: str, port: int, *, start_scheduler=T
         return workspace.queue_comparison(body.before_id,body.after_id)
 
     @app.get("/api/comparisons/{identifier}/findings")
-    def comparison_findings(identifier:str,status:str="all",after_id:str="",limit:int=100):
+    def comparison_findings(identifier:str,status:str="all",after_id:str="",limit:int=100,
+                            category:str|None=None,rule_id:str|None=None,severity:str|None=None,query:str=""):
         from .findings_store import delta_page
-        return delta_page(workspace,identifier,status=status,after_id=after_id,limit=limit)
+        return delta_page(workspace,identifier,status=status,after_id=after_id,limit=limit,
+                          category=category,rule_id=rule_id,severity=severity,query=query)
+
+    @app.get("/api/comparisons/{identifier}/urls")
+    def comparison_urls(identifier:str,view:str="changed",query:str="",after_url:str="",limit:int=100):
+        from .compare_studio import url_page
+        return url_page(workspace,identifier,view=view,query=query,after_url=after_url,limit=limit)
 
     @app.get("/api/comparisons/{identifier}/download")
     def comparison_download(identifier:str):

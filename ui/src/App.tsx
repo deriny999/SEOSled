@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { api, download, requestId, ApiError } from "./api";
-import {FindingsPanel,ComparisonFindings} from "./FindingsPanel";
+import {FindingsPanel} from "./FindingsPanel";
+import {CompareStudio} from "./nexus/CompareStudio";
 import {MissionControl} from "./nexus/MissionControl";
 import {SiteExplorer} from "./nexus/SiteExplorer";
 import {SEOHealth,type HealthFocus} from "./nexus/SEOHealth";
@@ -121,6 +122,10 @@ export default function App() {
   const [analId,setAnalId]=useState(""),[newProfile,setNewProfile]=useState("standard");
   const [healthFocus,setHealthFocus]=useState<HealthFocus>();
   const [comparisons,setComparisons]=useState<Comparison[]>([]);
+  const [comparisonId,setComparisonId]=useState("");
+  const comparisonSite=useRef(siteId);
+  comparisonSite.current=siteId;
+  const selectedComparison=comparisons.find(c=>c.id===comparisonId)||comparisons[0];
   const [before,setBefore]=useState(""),[after,setAfter]=useState("");
   const [backups,setBackups]=useState<Backup[]>([]);
   const [error,setError]=useState(""),[notice,setNotice]=useState(""),[busy,setBusy]=useState(false),[authError,setAuthError]=useState(false);
@@ -141,10 +146,10 @@ export default function App() {
   const refreshHistory=useCallback(async()=>{
     if(!siteId)return;
     const result=await api<{runs:Run[];has_more:boolean}>("/sites/"+siteId+"/runs");
-    setHistory(result.runs);setMoreHistory(result.has_more);
+    if(comparisonSite.current===siteId){setHistory(result.runs);setMoreHistory(result.has_more);}
   },[siteId]);
   const refreshRun=useCallback(async()=>{if(runId)setRun(await api<Run>("/runs/"+runId));},[runId]);
-  const refreshComparisons=useCallback(async()=>{if(siteId)setComparisons(await api<Comparison[]>("/sites/"+siteId+"/comparisons"));},[siteId]);
+  const refreshComparisons=useCallback(async()=>{if(siteId){const rows=await api<Comparison[]>("/sites/"+siteId+"/comparisons");if(comparisonSite.current===siteId)setComparisons(rows);}},[siteId]);
   const refreshBackups=useCallback(async()=>setBackups(await api<Backup[]>("/backups")),[]);
   useEffect(()=>{
     let alive=true;
@@ -167,14 +172,15 @@ export default function App() {
     const id=setInterval(()=>void poll(),2200);return()=>{alive=false;clearInterval(id);};
   },[authError,screen,siteId,runId,reportError]);
   useEffect(()=>{if(screen==="projects"){void refreshProjects().catch(reportError);void refreshHistory().catch(reportError);}if(screen==="compare"){void refreshHistory().catch(reportError);void refreshComparisons().catch(reportError);}if(screen==="settings"){void refreshBackups().catch(reportError);}},[screen,siteId,refreshProjects,refreshHistory,refreshComparisons,refreshBackups,reportError]);
+  useEffect(()=>{setComparisons([]);setComparisonId("");setBefore("");setAfter("");setHistory([]);setMoreHistory(false);},[siteId]);
   useEffect(()=>{setRun(undefined);setAnalId("");if(runId)void api<Run>("/runs/"+runId).then(r=>{setRun(r);setNewLimit(r.config.max_discovered);setNewInterval(r.config.request_interval);setNewPages(r.config.max_pages||0);setNewAssets(r.config.max_assets||0);}).catch(reportError);},[runId,reportError]);
   useEffect(()=>{if(!projectId&&projects.length){const p=projects.find(x=>!x.archived)||projects[0];setProjectId(p.id);if(p.sites.length)setSiteId(p.sites[0].id);}},[projects,projectId]);
   async function act(fn:()=>Promise<void>,message?:string){
     if(busyRef.current)return;busyRef.current=true;setBusy(true);setError("");setNotice("");
     try{await fn();if(message)setNotice(message);}catch(e){reportError(e);}finally{busyRef.current=false;setBusy(false);}
   }
-  function chooseProject(p:Project){setProjectId(p.id);setSiteId(p.sites[0]?.id||"");setRunId("");setHistory([]);setBefore("");setAfter("");setScreen("projects");}
-  function chooseSite(s:Site){setSiteId(s.id);setHistory([]);setBefore("");setAfter("");setScreen("projects");}
+  function chooseProject(p:Project){setProjectId(p.id);setSiteId(p.sites[0]?.id||"");setRunId("");setHistory([]);setBefore("");setAfter("");setComparisons([]);setComparisonId("");setScreen("projects");}
+  function chooseSite(s:Site){setSiteId(s.id);setHistory([]);setBefore("");setAfter("");setComparisons([]);setComparisonId("");setScreen("projects");}
   function openRun(r:Run){setRunId(r.id);if(r.site_id!==siteId){const p=projects.find(p=>p.sites.some(s=>s.id===r.site_id));if(p){setProjectId(p.id);setSiteId(r.site_id);}}setScreen("results");}
   function control(r:Run,action:string,options?:Record<string,number|null>){void act(async()=>{await api("/runs/"+r.id+"/control","POST",{action,options});await refreshJobs();if(runId===r.id)await refreshRun();},"Команда сохранена.");}
   function createRun(config?:Config,parent?:Run){
@@ -264,8 +270,9 @@ export default function App() {
           <p className="notice">Сравниваются сохранённые наблюдения. Отсутствие URL в новом обходе не доказывает его удаление или исправление.</p>
           <div className="form-grid"><label>Было<select aria-label="Было" value={before} onChange={e=>setBefore(e.target.value)}><option value="">Выбери обход</option>{sealedHistory.map(r=><option key={r.id} value={r.id}>{dt(r.created)} · {stateNames[r.state]}</option>)}</select></label><label>Стало<select aria-label="Стало" value={after} onChange={e=>setAfter(e.target.value)}><option value="">Выбери обход</option>{sealedHistory.map(r=><option key={r.id} value={r.id}>{dt(r.created)} · {stateNames[r.state]}</option>)}</select></label></div>
           {moreHistory&&<div className="actions"><Button secondary onClick={()=>void act(async()=>{const result=await api<{runs:Run[];has_more:boolean}>("/sites/"+site.id+"/runs?before="+history[history.length-1].created);setHistory(h=>[...h,...result.runs]);setMoreHistory(result.has_more);})}>Загрузить более ранние обходы</Button></div>}
-          <Button disabled={busy||!before||!after||before===after} onClick={()=>void act(async()=>{await api("/comparisons","POST",{before_id:before,after_id:after});await refreshComparisons();},"Сравнение добавлено в очередь.")}>Сравнить снимки</Button>
-          {comparisons.map(c=><div className="job-card" key={c.id}><div className="job-head"><b>{dt(history.find(r=>r.id===c.before_id)?.created)} → {dt(history.find(r=>r.id===c.after_id)?.created)}</b><Status state={c.state}/></div>{c.error&&<p className="error">{c.error}</p>}{c.summary&&<><div className="metrics"><Metric label="Проверено в обоих" value={n(c.summary.shared_observed)}/><Metric label="Изменились факты" value={n(c.summary.changed)}/><Metric label="Впервые наблюдались" value={n(c.summary.first_observed)}/><Metric label="Не наблюдались повторно" value={n(c.summary.not_observed_after)}/></div><p className="muted small">Сопоставимость профиля: {c.summary.profile.status} · граф: {c.summary.graph_status}. {c.summary.limitations.join(" · ")}</p><ComparisonFindings key={c.id} comparison={c}/><Button secondary disabled={busy} onClick={()=>dl("/comparisons/"+c.id+"/download","comparison.json")}>Скачать сравнение JSON</Button></>}</div>)}
+          <Button disabled={busy||!before||!after||before===after} onClick={()=>void act(async()=>{const c=await api<Comparison>("/comparisons","POST",{before_id:before,after_id:after});setComparisonId(c.id);await refreshComparisons();},"Сравнение добавлено в очередь.")}>Сравнить снимки</Button>
+          {comparisons.length>0&&<div className="nexus-compare-selection"><label>История сравнений<select aria-label="Сохранённое сравнение" value={selectedComparison?.id??""} onChange={e=>setComparisonId(e.target.value)}>{comparisons.map(c=><option key={c.id} value={c.id}>{dt(history.find(r=>r.id===c.before_id)?.created)} → {dt(history.find(r=>r.id===c.after_id)?.created)} · {stateNames[c.state]||c.state} · {c.id.slice(0,8)}</option>)}</select></label></div>}
+          {selectedComparison&&<CompareStudio key={selectedComparison.id} comparison={selectedComparison} history={history} onOpenRun={openRun} busy={busy} onDownload={()=>dl("/comparisons/"+selectedComparison.id+"/download","comparison.json")}/>}
           {!comparisons.length&&<Empty>Сравнений пока нет.</Empty>}
         </>}
       </Section>}

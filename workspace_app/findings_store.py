@@ -304,7 +304,7 @@ DELTA_ID=0x53454F44
 DELTA_STATES={"new","persists","resolved","not_rechecked","regression"}
 
 
-def build_delta_index(path,delta,identity):
+def build_delta_index(path,delta,identity,*,result=None):
     if path.exists():
         with open_delta(path) as db:
             if json.loads(db.execute("SELECT identity FROM meta").fetchone()[0])!=identity:
@@ -321,7 +321,12 @@ def build_delta_index(path,delta,identity):
             db.execute("CREATE TABLE delta(id TEXT PRIMARY KEY,status TEXT NOT NULL,payload TEXT NOT NULL)")
             db.executemany("INSERT INTO delta VALUES(?,?,?)",((r["id"],r["status"],json_text(r)) for r in delta["items"]))
             db.execute("CREATE INDEX delta_status ON delta(status,id)")
+            if result is not None:
+                from .compare_studio import add_url_index
+                add_url_index(db,result)
             db.commit()
+            if db.execute("PRAGMA quick_check").fetchone()[0]!="ok":
+                raise ValueError("comparison index integrity failure")
         finally:
             db.close()
         os.rename(tmp,path)
@@ -342,15 +347,35 @@ def open_delta(path):
         db.close()
 
 
-def delta_page(workspace,comparison_id,*,status="all",after_id="",limit=100):
-    if status not in {"all",*DELTA_STATES} or len(after_id)>64 or not 1<=limit<=500:
+def delta_page(workspace,comparison_id,*,status="all",after_id="",limit=100,category=None,rule_id=None,severity=None,query=""):
+    if (status not in {"all",*DELTA_STATES} or len(after_id)>64 or not 1<=limit<=500
+            or category not in {None,*CATEGORIES} or rule_id not in {None,*RULES}
+            or severity not in {None,*SEVERITIES} or len(query)>512):
         raise ValueError("invalid comparison filter")
     comparison=workspace.get("comparison",comparison_id)
     path=workspace.comparison_path(comparison).with_suffix(".sqlite")
     if comparison["state"]!="ready" or not path.is_file():
         raise ValueError("comparison rule index unavailable")
-    with open_delta(path) as db:
-        rows=db.execute("SELECT id,payload FROM delta WHERE id>? AND (?='all' OR status=?) ORDER BY id LIMIT ?",
-                        (after_id,status,status,limit+1)).fetchall()
+    # Existing delta files contain the full saved evidence. Do not migrate
+    # historical indexes for new filters. SQL evaluates only stored payloads.
+    rule="COALESCE(json_extract(payload,'$.after.rule_id'),json_extract(payload,'$.before.rule_id'))"
+    level="COALESCE(json_extract(payload,'$.after.severity'),json_extract(payload,'$.before.severity'))"
+    clauses=["id>?"];params=[after_id]
+    if status!="all":
+        clauses.append("status=?");params.append(status)
+    if category is not None:
+        ids=[r.id for r in RULES.values() if r.category==category]
+        clauses.append(rule+" IN ("+",".join("?" for _ in ids)+")");params.extend(ids)
+    if rule_id is not None:
+        clauses.append(rule+"=?");params.append(rule_id)
+    if severity is not None:
+        clauses.append(level+"=?");params.append(severity)
+    if query:
+        clauses.append("""(instr(lower(COALESCE(json_extract(payload,'$.after.url'),json_extract(payload,'$.before.url'),'')),lower(?))>0
+                         OR instr(lower(COALESCE(json_extract(payload,'$.after.target'),json_extract(payload,'$.before.target'),'')),lower(?))>0)""")
+        params.extend((query,query))
+    with open_delta(path) as db,bounded_query(db):
+        rows=db.execute(f"SELECT id,payload FROM delta WHERE {' AND '.join(clauses)} ORDER BY id LIMIT ?",
+                        (*params,limit+1)).fetchall()
         items=[json.loads(r["payload"]) for r in rows[:limit]]
     return {"items":items,"has_more":len(rows)>limit,"next_after_id":items[-1]["id"] if items else after_id}
