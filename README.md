@@ -64,4 +64,14 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for development and testing, [SECURITY.md
 
 ## License
 
-License selection is pending for the first public release.
+SEOSled 0.1.0 is available under the Business Source License 1.1
+(BUSL-1.1). See [LICENSE](LICENSE) for the full terms.
+
+- Individuals, including freelancers and sole proprietors, may audit projects they
+  own or operate for their own account, including projects that earn revenue.
+- Production use for client audits, providing access to an auditing service,
+  or offering an auditing feature in a product requires a commercial license.
+
+This version transitions to Apache-2.0 on the date specified in LICENSE.
+For commercial licensing, contact the maintainer. [GitHub profile](https://github.com/deriny999)
+Please keep client details private.
