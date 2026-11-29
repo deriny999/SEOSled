@@ -20,7 +20,7 @@ from crawl_status import read_progress, read_tasks
 from url_resolution import normalize_retrieval_url
 
 
-VERSION = "0.2.0-dev.2"
+VERSION = "0.2.0-dev.3"
 PRODUCT_TOKEN = "SeoAuditCrawler"
 DEFAULT_ASSET_BYTES = 8 * 1024 * 1024
 
@@ -135,6 +135,7 @@ def run_live(args: argparse.Namespace) -> int:
         canonical_targets=getattr(args, "check_canonical_targets", False),
         mode=getattr(args, "mode", "spider"),
         page_first=not getattr(args, "resources_first", False),
+        max_pages=getattr(args,"max_pages",None),max_assets=getattr(args,"max_assets",None),
     )
     args.db.parent.mkdir(parents=True, exist_ok=True)
     started_at = datetime.now(timezone.utc).isoformat()
@@ -347,6 +348,8 @@ def main() -> int:
     crawl.add_argument("--timeout", type=positive_seconds, default=10)
     crawl.add_argument("--max-attempts", type=positive_int, default=3)
     crawl.add_argument("--max-discovered", type=positive_int, default=25_000)
+    crawl.add_argument("--max-pages",type=positive_int,help="Optional separate page task budget.")
+    crawl.add_argument("--max-assets",type=positive_int,help="Optional separate resource task budget.")
     crawl.add_argument("--bind-address", help="Local address of the intended network interface.")
     crawl.add_argument("--resources", action="store_true", help="Discover and crawl same-origin CSS, scripts and images.")
     crawl.add_argument("--sitemap", action="append", default=[], help="Explicit same-origin sitemap URL or path (repeatable).")

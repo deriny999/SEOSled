@@ -6,3 +6,5 @@ Keep live credentials, local browser data and sensitive target URLs out of publi
 
 
 Never publish operator crawl databases, real-site reports, credentials or private research. Use a synthetic fixture for public reproduction. Do not disable public-address validation, TLS verification, robots rules, bounded requests, decompression or browser isolation to improve performance.
+
+The workspace server is loopback-only and requires an ephemeral local session token with exact Host and same-origin mutation checks. Do not expose its port, forward it, share session URLs or weaken these checks. Keep operator data outside source control; backups contain private data and are not encrypted or signed. Restore only trusted archives into a new directory. Do not open saved crawl databases for writing outside the workspace application.

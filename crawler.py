@@ -16,6 +16,7 @@ from datetime import timezone
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 from io import BytesIO
+from itertools import groupby
 from pathlib import Path
 from statistics import median
 from urllib.parse import urlsplit
@@ -105,6 +106,8 @@ class Profile:
     canonical_targets: bool = False
     mode: str = "spider"
     page_first: bool = True
+    max_pages: int | None = None
+    max_assets: int | None = None
 
 
 def origin(url: str) -> tuple[str, str, int] | None:
@@ -648,6 +651,9 @@ class Crawl:
         self.sitemaps = tuple(dict.fromkeys(resolve_reference(self.seed, url) for url in profile.sitemap_urls))
         if any(origin(url) != self.origin for url in self.sitemaps):
             raise ValueError("sitemap URLs must be on the seed origin")
+        if any(value is not None and (type(value) is not int or value < 1)
+               for value in (profile.max_pages, profile.max_assets)):
+            raise ValueError("invalid page or asset budget")
         if profile.mode not in {"spider", "list"}:
             raise ValueError("invalid crawl mode")
         if profile.mode == "list" and (not self.entries or self.sitemaps or profile.probe_sitemap):
@@ -781,9 +787,15 @@ class Crawl:
                 ("robots_checked_at", "REAL"),
                 ("profile_revision", "INTEGER NOT NULL DEFAULT 0"),
                 ("discovery_lost", "INTEGER NOT NULL DEFAULT 0"),
+                ("page_task_count", "INTEGER NOT NULL DEFAULT 0"),
+                ("asset_task_count", "INTEGER NOT NULL DEFAULT 0"),
             ):
                 if name not in run_columns:
                     self.db.execute(f"ALTER TABLE run ADD COLUMN {name} {definition}")
+            if "page_task_count" not in run_columns or "asset_task_count" not in run_columns:
+                self.db.execute("""UPDATE run SET
+                    page_task_count=(SELECT COUNT(*) FROM task WHERE kind='page'),
+                    asset_task_count=(SELECT COUNT(*) FROM task WHERE kind='asset')""")
             if "discovery_lost" not in run_columns:
                 # Older capped runs did not retain all rejected candidates.
                 self.db.execute("UPDATE run SET discovery_lost = discovery_limited")
@@ -856,12 +868,18 @@ class Crawl:
                 old_profile.setdefault("canonical_targets", False)
                 old_profile.setdefault("mode", "spider")
                 old_profile.setdefault("page_first", True)
+                old_profile.setdefault("max_pages", None)
+                old_profile.setdefault("max_assets", None)
                 current = json.loads(profile_data)
                 if old_profile != current:
-                    mutable = {"max_discovered", "request_interval", "lease_seconds", "page_first"}
+                    mutable = {"max_discovered", "request_interval", "lease_seconds", "page_first", "max_pages", "max_assets"}
                     changed = {key for key in set(old_profile) | set(current)
                                if old_profile.get(key) != current.get(key)}
-                    if (not self.allow_operational_changes or not changed <= mutable
+                    decreased_kind = any(
+                        current[key] is not None and (old_profile[key] is None or current[key] < old_profile[key])
+                        for key in ("max_pages","max_assets")
+                    )
+                    if (not self.allow_operational_changes or not changed <= mutable or decreased_kind
                             or current["max_discovered"] < old_profile["max_discovered"]):
                         raise ValueError("crawl database belongs to a different profile")
                     if self.db.execute("SELECT 1 FROM task WHERE state = 'leased' LIMIT 1").fetchone():
@@ -940,24 +958,42 @@ class Crawl:
         unique = list(dict.fromkeys(candidates))
         if not unique:
             return
-        count = self.db.execute("SELECT task_count FROM run WHERE id = 1").fetchone()[0]
+        run = self.db.execute("SELECT task_count,page_task_count,asset_task_count FROM run WHERE id = 1").fetchone()
+        count = run["task_count"]
         added = 0
-        pos = 0
-        while pos < len(unique) and count + added < self.profile.max_discovered:
-            length = min(len(unique) - pos, self.profile.max_discovered - count - added)
-            inserted = self.db.executemany("INSERT OR IGNORE INTO task(kind, url) VALUES (?, ?)",
-                                           unique[pos:pos + length]).rowcount
-            added += inserted
-            pos += length
+        by_kind = {"page":0,"asset":0}
+        counts = {"page":run["page_task_count"],"asset":run["asset_task_count"]}
+        caps = {"page":self.profile.max_pages,"asset":self.profile.max_assets}
+        excess = []
+        for kind, group in groupby(unique,key=lambda item:item[0]):
+            items = list(group)
+            pos = 0
+            while pos < len(items):
+                capacity = self.profile.max_discovered - count - added
+                cap = caps.get(kind)
+                if cap is not None:
+                    capacity = min(capacity,cap-counts[kind]-by_kind[kind])
+                if capacity <= 0:
+                    break
+                length = min(len(items)-pos,capacity)
+                inserted = self.db.executemany("INSERT OR IGNORE INTO task(kind, url) VALUES (?, ?)",
+                                               items[pos:pos+length]).rowcount
+                added += inserted
+                if kind in by_kind:
+                    by_kind[kind] += inserted
+                pos += length
+            excess.extend(items[pos:])
         if added:
-            self.db.execute("UPDATE run SET task_count = task_count + ? WHERE id = 1", (added,))
-        if pos == len(unique):
+            self.db.execute("""UPDATE run SET task_count=task_count+?,
+                           page_task_count=page_task_count+?,asset_task_count=asset_task_count+? WHERE id=1""",
+                            (added,by_kind["page"],by_kind["asset"]))
+        if not excess:
             return
         # Retain bounded excess discoveries for an explicit later budget increase.
         # Older or over-cap discarded discoveries remain a disclosed coverage gap.
         deferred = self.db.execute("SELECT COUNT(*) FROM deferred_task").fetchone()[0]
         lost = False
-        for kind, url in unique[pos:]:
+        for kind, url in excess:
             if self.db.execute("SELECT 1 FROM task WHERE kind = ? AND url = ?", (kind, url)).fetchone():
                 continue
             if deferred < MAX_DEFERRED_TASKS:
@@ -970,18 +1006,23 @@ class Crawl:
                             (int(lost),))
 
     def _promote_deferred(self) -> None:
-        count = self.db.execute("SELECT task_count FROM run WHERE id = 1").fetchone()[0]
-        capacity = max(0, self.profile.max_discovered - count)
-        while capacity:
-            rows = self.db.execute("SELECT id, kind, url FROM deferred_task ORDER BY id LIMIT ?",
-                                   (min(capacity, 1000),)).fetchall()
+        while True:
+            run=self.db.execute("SELECT task_count,page_task_count,asset_task_count FROM run WHERE id=1").fetchone()
+            capacity=self.profile.max_discovered-run["task_count"]
+            if capacity<=0:
+                break
+            page_open=self.profile.max_pages is None or run["page_task_count"]<self.profile.max_pages
+            asset_open=self.profile.max_assets is None or run["asset_task_count"]<self.profile.max_assets
+            rows=self.db.execute("""SELECT id,kind,url FROM deferred_task
+                        WHERE (kind!='page' OR ?) AND (kind!='asset' OR ?)
+                        ORDER BY id LIMIT ?""",(page_open,asset_open,min(capacity,1000))).fetchall()
             if not rows:
                 break
-            added = self.db.executemany("INSERT OR IGNORE INTO task(kind, url) VALUES (?, ?)",
-                                        [(r["kind"], r["url"]) for r in rows]).rowcount
-            self.db.executemany("DELETE FROM deferred_task WHERE id = ?", [(r["id"],) for r in rows])
-            self.db.execute("UPDATE run SET task_count = task_count + ? WHERE id = 1", (added,))
-            capacity -= added
+            self._enqueue_many([(r["kind"],r["url"]) for r in rows])
+            removed=self.db.execute("""DELETE FROM deferred_task WHERE EXISTS
+                         (SELECT 1 FROM task WHERE task.kind=deferred_task.kind AND task.url=deferred_task.url)""").rowcount
+            if not removed:
+                break
         self.db.execute(
             """UPDATE run SET discovery_limited = CASE WHEN discovery_lost OR
                    EXISTS(SELECT 1 FROM deferred_task) THEN 1 ELSE 0 END WHERE id = 1"""
@@ -1388,6 +1429,8 @@ class Crawl:
                 {**dict(row), "observation": json.loads(row["observation"])}
                 for row in self.db.execute("SELECT * FROM robots_policy_history ORDER BY generation")
             ]
+            deferred_by_kind={row["kind"]:row["n"] for row in self.db.execute(
+                "SELECT kind,COUNT(*) AS n FROM deferred_task GROUP BY kind")}
             profile_changes = [
                 {"revision": row["revision"], "previous": json.loads(row["previous"]), "current": json.loads(row["current"])}
                 for row in self.db.execute("SELECT * FROM profile_change ORDER BY revision")
@@ -1407,6 +1450,10 @@ class Crawl:
         sitemap_gaps = self._sitemap_gaps(tasks, links) if self.profile.mode == "spider" else []
         counts = {state: sum(row["state"] == state for row in tasks) for state in ("pending", "leased", "done", "skipped", "failed")}
         limits = ["discovery_budget"] if run_meta["discovery_limited"] else []
+        if self.profile.max_pages is not None and deferred_by_kind.get("page"):
+            limits.append("page_budget")
+        if self.profile.max_assets is not None and deferred_by_kind.get("asset"):
+            limits.append("resource_budget")
         if any(len(edge["raw"]) > MAX_RETRIEVAL_URL_CHARS or len(edge["target"]) > MAX_RETRIEVAL_URL_CHARS
                for edge in links if edge["relation"] in {"link", "redirect", "sitemap_entry", "declared_sitemap", "resource"}):
             limits.append("url_length_limit")
@@ -1424,7 +1471,8 @@ class Crawl:
             complete=complete, ready_for_analysis=complete and html_pages > 0, html_pages=html_pages,
             profile=json.loads(run_meta["profile"]),
             coverage={"limited": bool(limits), "reasons": limits, "scope_mode": self.profile.mode,
-                      "deferred_tasks": run_meta["deferred_count"], "discovery_lost": bool(run_meta["discovery_lost"])},
+                      "deferred_tasks": run_meta["deferred_count"], "deferred_by_kind": deferred_by_kind,
+                      "discovery_lost": bool(run_meta["discovery_lost"])},
             profile_changes=profile_changes,
             recovery={
                 "state": run_meta["recovery_state"],

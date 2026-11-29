@@ -1,0 +1,20 @@
+export type Config = {
+  mode:"spider"|"list"; entry_urls:string[]; sitemap_urls:string[];
+  resources:boolean; probe_sitemap:boolean; canonical_targets:boolean; page_first:boolean;
+  request_interval:number; timeout_seconds:number; max_attempts:number; max_discovered:number;
+  max_requests:number; max_seconds:number; max_asset_bytes:number; max_pages:number|null; max_assets:number|null;
+  analysis_profile:"quick"|"standard"|"deep"; reuse_connections:boolean; reuse_responses:boolean;
+};
+export type Site = {id:string;project_id:string;name:string;seed:string;defaults:Config;run_count:number;last_run_id?:string;last_run_state?:string};
+export type Project = {id:string;name:string;notes:string;archived:number;sites:Site[]};
+export type Progress = {counts?:Record<string,number>;by_kind?:Record<string,Record<string,number>>;known_tasks?:number;terminal_tasks?:number;pending_tasks?:number;network_attempts?:number;reused_observations?:number;deferred_tasks?:number;discovery_limited?:boolean;known_queue_eta_seconds?:number|null;recent_tasks_per_second?:number|null;recovery_state?:string|null;ready_at?:number};
+export type Coverage = {complete?:boolean;ready_for_analysis?:boolean;scope_mode?:string;reasons?:string[];limited?:boolean;html_pages?:number;counts?:Record<string,number>};
+export type Analysis = {id:string;run_id:string;profile:string;engine_version:string;state:string;created:number;finished?:number;error?:string;summary?:{pages:number;coverage:unknown;modules:Record<string,string>;indexability:Record<string,number>;link_groups:Record<string,number>;seo_issues:Record<string,number>};site_name?:string};
+export type Session = {id:string;started:number;ended?:number;requests_start:number;requests_end?:number;reused_start:number;reused_end?:number;reason?:string;engine_version:string};
+export type Run = {id:string;site_id:string;parent_id?:string;state:string;created:number;started?:number;finished?:number;reason?:string;error?:string;storage_warning?:string;engine_version:string;config:Config;progress?:Progress;coverage?:Coverage;snapshot_sha256?:string;site_name?:string;project_name?:string;seed?:string;imported?:number;active_seconds?:number;sessions?:Session[];events?:{id:number;time:number;action:string;detail?:string}[];analyses?:Analysis[]};
+export type Comparison = {id:string;before_id:string;after_id:string;state:string;created:number;error?:string;summary?:{profile:{status:string;differing_keys?:string[]};coverage:unknown;graph_status:string;limitations:string[];shared_observed:number;changed:number;first_observed:number;not_observed_after:number;only_before:number;only_after:number;unavailable_fields_pages:number};site_name?:string};
+export type Jobs = {runs:Run[];analyses:Analysis[];comparisons:Comparison[]};
+export type Task = {id:number;kind:string;url:string;state:string;attempts:number;http_status:number|null;reason?:string};
+export type TaskPage = {tasks:Task[];has_more:boolean;next_after_id:number};
+export type Info = {version:string;workspace:string;disk_free:number;rendering:string;worker_concurrency:number;scheduler_error?:string};
+export type Backup = {id:string;name:string;bytes:number;created:number};

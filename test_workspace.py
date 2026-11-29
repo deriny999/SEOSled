@@ -1,0 +1,375 @@
+"""Workspace integration tests. All crawl responses are synthetic."""
+import importlib.util
+import json
+import sqlite3
+import tempfile
+import threading
+import time
+import unittest
+import zipfile
+from contextlib import contextmanager
+from pathlib import Path
+from unittest.mock import patch
+
+from crawler import Crawl, Response
+from demo import run as demo
+from workspace_app.artifacts import import_snapshot, page_analysis
+from workspace_app.backup import create_backup, restore_backup
+from workspace_app.catalog import Workspace, sha256
+from workspace_app.config import make_config, profile_for
+from workspace_app.locks import BusyError
+from workspace_app.worker import Scheduler, _claim_job, process_one
+
+SEED="https://fixture.test/"
+HTML={"content-type":"text/html"}
+OPTIONS={"probe_sitemap":False,"request_interval":0.1,"analysis_profile":"quick"}
+
+
+def factory(variant=0, callback=None):
+    @contextmanager
+    def make(run,site):
+        def fetch(claim,**_kwargs):
+            if callback:
+                callback(run,claim)
+            if claim.kind=="robots":
+                return Response(404)
+            if claim.url==site["seed"]:
+                return Response(200,b'<title>Home</title><a href="/item">Item</a><a href="/missing">Missing</a>',HTML)
+            if claim.url.endswith("/item"):
+                return Response(200,f"<title>Item {variant}</title><h1>Item</h1>".encode(),HTML)
+            if variant:
+                return Response(200,b"<title>Recovered</title>",HTML)
+            return Response(404)
+        yield fetch
+    return make
+
+
+class WorkspaceTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.folder=Path(self.tmp.name)
+        self.ws=Workspace(self.folder/"data")
+        self.project=self.ws.create_project("Fixture project")
+        self.site=self.ws.create_site(self.project["id"],"Main",SEED,OPTIONS)
+
+    def enqueue(self,**options):
+        return self.ws.create_run(self.site["id"],{**self.site["defaults"],**options})
+
+    def drain(self,fetch_factory=None,max_jobs=30):
+        for _ in range(max_jobs):
+            if not process_one(self.ws,fetch_factory=fetch_factory or factory()):
+                return
+        self.fail("scheduler did not drain")
+
+    def test_five_projects_history_isolation_and_comparison(self):
+        sites=[self.site]
+        for number in range(1,5):
+            p=self.ws.create_project("Fixture "+str(number))
+            sites.append(self.ws.create_site(p["id"],"Main",f"https://fixture-{number}.test/",OPTIONS))
+        second_site=self.ws.create_site(self.project["id"],"Second","https://secondary.test/",OPTIONS)
+        self.assertEqual(len(self.ws.projects()),5)
+        self.assertEqual(len(self.ws.projects()[0]["sites"])+sum(len(p["sites"]) for p in self.ws.projects()[1:]),6)
+        initial=[self.ws.create_run(s["id"]) for s in sites]
+        self.drain()
+        self.assertTrue(all(self.ws.get("run",r["id"])["state"]=="finished" for r in initial))
+        first=self.ws.get("run",initial[0]["id"])
+        digest=first["snapshot_sha256"]
+        repeat=self.ws.create_run(self.site["id"],parent_id=first["id"])
+        self.drain(factory(1))
+        self.assertEqual(sha256(self.ws.snapshot(first)),digest)
+        second=self.ws.get("run",repeat["id"])
+        self.assertNotEqual(second["snapshot_sha256"],digest)
+        with self.assertRaisesRegex(ValueError,"same site"):
+            self.ws.queue_comparison(initial[1]["id"],repeat["id"])
+        comparison=self.ws.queue_comparison(first["id"],second["id"])
+        self.drain()
+        saved=self.ws.get("comparison",comparison["id"])
+        self.assertEqual(saved["state"],"ready")
+        self.assertGreaterEqual(saved["summary"]["changed"],2)
+        self.assertEqual(self.ws.queue_comparison(first["id"],second["id"])["id"],saved["id"])
+        reopened=Workspace(self.ws.root,create=False)
+        self.assertEqual(len(reopened.runs(self.site["id"])["runs"]),2)
+        self.assertEqual(len(reopened.projects()),5)
+        detail=reopened.run_detail(second["id"])
+        analysis=detail["analyses"][0]
+        self.assertEqual(analysis["state"],"ready")
+        self.assertEqual(analysis["summary"]["pages"],3)
+        self.assertEqual(page_analysis(reopened,analysis["id"],SEED+"item")["seo"]["title"],"Item 1")
+        deep=reopened.queue_analysis(second["id"],"deep")
+        self.drain()
+        self.assertEqual(reopened.get("analysis",deep["id"])["state"],"ready")
+        self.assertEqual(sha256(reopened.snapshot(first)),digest)
+        self.assertEqual(len(reopened.run_detail(second["id"])["analyses"]),2)
+
+    def test_idempotency_frozen_defaults_and_queue_priority(self):
+        from uuid import uuid4
+        identifier=uuid4().hex
+        first=self.ws.create_run(self.site["id"],request_id=identifier)
+        self.assertEqual(self.ws.create_run(self.site["id"],request_id=identifier)["id"],first["id"])
+        with self.assertRaisesRegex(ValueError,"different settings"):
+            self.ws.create_run(self.site["id"],{**OPTIONS,"max_discovered":100},request_id=identifier)
+        self.ws.save_defaults(self.site["id"],{**OPTIONS,"max_discovered":100})
+        second=self.ws.create_run(self.site["id"])
+        self.assertNotEqual(first["config"]["max_discovered"],second["config"]["max_discovered"])
+        self.ws.control(second["id"],"prioritize")
+        seen=[]
+        self.drain(factory(callback=lambda r,c:seen.append(r["id"])))
+        self.assertEqual(seen[0],second["id"])
+        self.assertEqual(self.ws.get("run",first["id"])["config"],first["config"])
+
+    def test_pause_resume_sessions_and_operator_finish(self):
+        run=self.enqueue()
+        def pause(r,c):
+            if c.kind=="page" and c.url==SEED:
+                self.ws.control(r["id"],"pause")
+        process_one(self.ws,fetch_factory=factory(callback=pause))
+        paused=self.ws.run_detail(run["id"])
+        self.assertEqual(paused["state"],"paused")
+        self.assertGreater(paused["progress"]["pending_tasks"],0)
+        self.assertEqual(paused["progress"]["counts"]["leased"],0)
+        self.assertFalse((self.ws.run_dir(run)/"snapshot.json").exists())
+        self.ws.control(run["id"],"resume",{"max_discovered":26000,"request_interval":0.1})
+        self.drain()
+        finished=self.ws.run_detail(run["id"])
+        self.assertEqual(finished["state"],"finished")
+        self.assertEqual(len(finished["sessions"]),2)
+        self.assertEqual(finished["sessions"][0]["requests_end"],finished["sessions"][1]["requests_start"])
+        self.assertEqual(finished["config"]["max_discovered"],26000)
+        with self.assertRaisesRegex(ValueError,"not allowed"):
+            self.ws.control(run["id"],"resume")
+        stopped=self.enqueue(max_requests=1)
+        process_one(self.ws,fetch_factory=factory())
+        self.assertEqual(self.ws.get("run",stopped["id"])["state"],"paused")
+        self.ws.control(stopped["id"],"finish")
+        self.drain()
+        result=self.ws.run_detail(stopped["id"])
+        self.assertEqual(result["state"],"stopped")
+        self.assertFalse(result["coverage"]["complete"])
+        self.assertIn("operator_finished",result["coverage"]["reasons"])
+
+    def test_abandoned_lease_recovery_does_not_create_second_run(self):
+        run=self.enqueue()
+        self.assertEqual(_claim_job(self.ws)[1],run["id"])
+        directory=self.ws.run_dir(run)
+        directory.mkdir(parents=True)
+        with Crawl(directory/"crawl.sqlite",profile_for(SEED,run["config"])) as crawl:
+            claim,_=crawl.claim(time.time()-1000)
+            self.assertIsNotNone(claim)
+        self.assertFalse(process_one(self.ws,fetch_factory=factory()))
+        self.assertEqual(self.ws.get("run",run["id"])["state"],"interrupted")
+        self.ws.control(run["id"],"resume")
+        self.drain()
+        self.assertEqual(self.ws.get("run",run["id"])["state"],"finished")
+        self.assertEqual(len(self.ws.runs(self.site["id"])["runs"]),1)
+
+    def test_crash_between_snapshot_file_and_catalog_is_idempotently_recovered(self):
+        run=self.enqueue()
+        with patch("workspace_app.worker.seal_existing",side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                process_one(self.ws,fetch_factory=factory())
+        pending=self.ws.get("run",run["id"])
+        self.assertEqual(pending["state"],"finalizing")
+        path=self.ws.run_dir(run)/"snapshot.json"
+        checksum=sha256(path)
+        self.drain()
+        saved=self.ws.run_detail(run["id"])
+        self.assertEqual(saved["state"],"finished")
+        self.assertEqual(saved["snapshot_sha256"],checksum)
+        self.assertEqual(len(saved["analyses"]),1)
+        self.assertEqual(saved["analyses"][0]["state"],"ready")
+
+    def test_analysis_failure_does_not_modify_snapshot_and_can_retry(self):
+        run=self.enqueue()
+        process_one(self.ws,fetch_factory=factory())
+        digest=self.ws.get("run",run["id"])["snapshot_sha256"]
+        with patch("workspace_app.worker.analyze",side_effect=RuntimeError("fixture failure")):
+            process_one(self.ws,fetch_factory=factory())
+        detail=self.ws.run_detail(run["id"])
+        self.assertEqual(detail["state"],"finished")
+        analysis=detail["analyses"][0]
+        self.assertEqual(analysis["state"],"failed")
+        self.assertEqual(self.ws.queue_analysis(run["id"],"quick")["id"],analysis["id"])
+        self.drain()
+        self.assertEqual(self.ws.get("analysis",analysis["id"])["state"],"ready")
+        self.assertEqual(sha256(self.ws.snapshot(run["id"])),digest)
+
+    def test_backup_restore_and_legacy_import(self):
+        run=self.enqueue()
+        self.drain()
+        report=demo(self.folder/"legacy.sqlite")
+        source=self.folder/"legacy.json"
+        source.write_text(json.dumps(report),encoding="utf-8")
+        imported=import_snapshot(self.ws,self.site["id"],source)
+        self.assertEqual(imported["state"],"imported")
+        self.assertTrue(self.ws.task_page(imported["id"])["tasks"])
+        with self.assertRaisesRegex(ValueError,"imported"):
+            self.ws.control(imported["id"],"resume")
+        self.ws.queue_analysis(imported["id"],"quick")
+        self.drain()
+        with self.ws.worker_lock():
+            with self.assertRaises(BusyError):
+                create_backup(self.ws)
+        backup=create_backup(self.ws)
+        archive=self.ws.root/"backups"/backup["name"]
+        destination=restore_backup(archive,self.folder/"restored")
+        restored=Workspace(destination,create=False)
+        self.assertEqual(len(restored.runs(self.site["id"])["runs"]),2)
+        self.assertEqual(sha256(restored.snapshot(run["id"])),sha256(self.ws.snapshot(run["id"])))
+        self.assertEqual(restored.run_detail(imported["id"])["analyses"][0]["state"],"ready")
+        with self.assertRaisesRegex(ValueError,"new"):
+            restore_backup(archive,destination)
+        with zipfile.ZipFile(archive) as z:
+            self.assertFalse(any(name.endswith(("-wal","-shm",".lock")) for name in z.namelist()))
+        bad=self.folder/"bad.zip"
+        with zipfile.ZipFile(bad,"w") as z:
+            z.writestr("backup-manifest.json",json.dumps({"format":"seosled-workspace","schema_version":1,"files":[{"path":"../escape","size":1,"sha256":"x"}]}))
+            z.writestr("../escape","x")
+        with self.assertRaises(ValueError):
+            restore_backup(bad,self.folder/"rejected")
+        self.assertFalse((self.folder/"escape").exists())
+
+    def test_archive_validation_and_read_only_filters(self):
+        with self.assertRaises(ValueError):
+            self.ws.create_site(self.project["id"],"Unsafe","http://127.0.0.1/")
+        with self.assertRaises(ValueError):
+            self.ws.create_run(self.site["id"],{**OPTIONS,"mode":"list","entry_urls":["https://outside.test/a"]})
+        run=self.enqueue()
+        with self.assertRaisesRegex(ValueError,"active"):
+            self.ws.archive_project(self.project["id"],True)
+        self.drain()
+        self.ws.archive_project(self.project["id"],True)
+        with self.assertRaisesRegex(ValueError,"archived"):
+            self.ws.create_run(self.site["id"])
+        self.assertEqual(self.ws.task_page(run["id"],query="/missing")["tasks"][0]["http_status"],404)
+        self.assertEqual(self.ws.task_page(run["id"],kind="asset")["tasks"],[])
+        self.ws.archive_project(self.project["id"],False)
+        self.assertFalse(self.ws.get("project",self.project["id"])["archived"])
+
+    def test_independent_page_and_asset_budgets_resume_without_loss(self):
+        run=self.enqueue(resources=True,max_pages=2,max_assets=1,max_discovered=100)
+        @contextmanager
+        def with_assets(r,site):
+            def fetch(c,**kw):
+                if c.kind=="robots":return Response(404)
+                if c.url==SEED:
+                    return Response(200,b'<a href="/p1">P1</a><a href="/p2">P2</a><img src="/a.png"><img src="/b.png">',HTML)
+                if c.kind=="asset":return Response(200,b"img",{"content-type":"image/png"})
+                return Response(200,b"<title>Fixture</title>",HTML)
+            yield fetch
+        process_one(self.ws,fetch_factory=with_assets)
+        first=self.ws.run_detail(run["id"])
+        self.assertEqual(first["state"],"paused")
+        self.assertEqual(first["progress"]["by_kind"]["page"]["done"],2)
+        self.assertEqual(first["progress"]["by_kind"]["asset"]["done"],1)
+        self.assertEqual(first["progress"]["deferred_by_kind"],{"page":1,"asset":1})
+        self.ws.control(run["id"],"resume",{"max_pages":3})
+        process_one(self.ws,fetch_factory=with_assets)
+        middle=self.ws.run_detail(run["id"])
+        self.assertEqual(middle["state"],"paused")
+        self.assertEqual(middle["progress"]["deferred_by_kind"],{"asset":1})
+        self.assertEqual(middle["progress"]["by_kind"]["page"]["done"],3)
+        self.ws.control(run["id"],"resume",{"max_assets":None})
+        self.drain(with_assets)
+        final=self.ws.run_detail(run["id"])
+        self.assertEqual(final["state"],"finished")
+        self.assertEqual(final["progress"]["network_attempts"],6)
+        self.assertEqual(len(final["sessions"]),3)
+        self.assertEqual(final["progress"]["deferred_tasks"],0)
+
+    def test_restore_holds_queued_network_work(self):
+        run=self.enqueue()
+        archive=create_backup(self.ws)
+        restored=Workspace(restore_backup(self.ws.root/"backups"/archive["name"],self.folder/"restored-hold"),create=False)
+        self.assertEqual(restored.get("run",run["id"])["state"],"paused")
+        self.assertEqual(self.ws.get("run",run["id"])["state"],"queued")
+        self.assertFalse(restored.has_work())
+
+    def test_real_worker_abrupt_exit_is_recovered(self):
+        import subprocess,sys
+        run=self.enqueue()
+        script = (
+            "import os,sys,time\n"
+            "from workspace_app.catalog import Workspace\n"
+            "from workspace_app.worker import _claim_job\n"
+            "from workspace_app.config import profile_for\n"
+            "from crawler import Crawl\n"
+            "w=Workspace(sys.argv[1],create=False)\n"
+            "with w.worker_lock():\n"
+            "  job=_claim_job(w); r=w.get('run',job[1]); s=w.get('site',r['site_id'])\n"
+            "  p=w.run_dir(r); p.mkdir(parents=True)\n"
+            "  c=Crawl(p/'crawl.sqlite',profile_for(s['seed'],r['config']))\n"
+            "  claim,_=c.claim(time.time()-1000); assert claim is not None\n"
+            "  os._exit(73)\n"
+        )
+        child=subprocess.run([sys.executable,"-B","-c",script,str(self.ws.root)],timeout=20)
+        self.assertEqual(child.returncode,73)
+        self.assertFalse(process_one(self.ws,fetch_factory=factory()))
+        self.assertEqual(self.ws.get("run",run["id"])["state"],"interrupted")
+        self.ws.control(run["id"],"resume")
+        self.drain()
+        self.assertEqual(self.ws.get("run",run["id"])["state"],"finished")
+
+    def test_actual_scheduler_process_finishes_without_network(self):
+        run=self.enqueue()
+        self.ws.control(run["id"],"finish")
+        scheduler=Scheduler(self.ws)
+        scheduler.start()
+        try:
+            deadline=time.monotonic()+30
+            while time.monotonic()<deadline:
+                row=self.ws.run_detail(run["id"])
+                if row["state"]=="stopped" and row["analyses"] and row["analyses"][0]["state"]=="ready":
+                    break
+                time.sleep(.2)
+            else:
+                self.fail(f"scheduler did not finish: {self.ws.run_detail(run['id'])}")
+            self.assertEqual(row["progress"]["network_attempts"],0)
+        finally:
+            scheduler.close()
+
+
+@unittest.skipUnless(importlib.util.find_spec("fastapi") is not None,"optional UI dependencies not installed")
+class ApiTests(unittest.TestCase):
+    def test_local_auth_origin_and_download_boundaries(self):
+        from fastapi.testclient import TestClient
+        from workspace_app.api import create_app
+        with tempfile.TemporaryDirectory() as folder:
+            ws=Workspace(Path(folder)/"data")
+            token="fixture-local-token"
+            base="http://127.0.0.1:8765"
+            app=create_app(ws,token,8765,start_scheduler=False)
+            auth={"Authorization":"Bearer "+token}
+            post={**auth,"Origin":base}
+            with TestClient(app,base_url=base) as client:
+                self.assertEqual(client.get("/api/projects").status_code,401)
+                self.assertEqual(client.get("/api/projects",headers={**auth,"Host":"attacker.test"}).status_code,403)
+                self.assertEqual(client.get("/api/projects",headers={**auth,"Origin":"https://attacker.test"}).status_code,403)
+                self.assertEqual(client.post("/api/projects",headers=auth,json={"name":"No Origin"}).status_code,403)
+                self.assertEqual(client.post("/api/projects",headers={**auth,"Origin":"https://attacker.test"},json={"name":"No"}).status_code,403)
+                result=client.post("/api/projects",headers=post,json={"name":"Fixture"})
+                self.assertEqual(result.status_code,201,result.text)
+                p=result.json()
+                result=client.post("/api/sites",headers=post,json={"project_id":p["id"],"name":"Main","seed":SEED})
+                self.assertEqual(result.status_code,201,result.text)
+                site=result.json()
+                from uuid import uuid4
+                result=client.post("/api/runs",headers=post,json={"site_id":site["id"],"config":OPTIONS,"request_id":uuid4().hex})
+                self.assertEqual(result.status_code,201,result.text)
+                run=result.json()
+                self.assertEqual(client.get("/api/runs/"+run["id"]+"/snapshot",headers=auth).status_code,400)
+                process_one(ws,fetch_factory=factory())
+                process_one(ws,fetch_factory=factory())
+                detail=client.get("/api/runs/"+run["id"],headers=auth).json()
+                self.assertEqual(detail["state"],"finished")
+                analysis=detail["analyses"][0]
+                response=client.get("/api/analyses/"+analysis["id"]+"/download/dashboard.html",headers=auth)
+                self.assertEqual(response.status_code,200,response.text)
+                self.assertIn("attachment",response.headers["content-disposition"])
+                self.assertIn("frame-ancestors 'none'",response.headers["content-security-policy"])
+                self.assertEqual(client.get("/api/analyses/"+analysis["id"]+"/download/workspace.sqlite",headers=auth).status_code,404)
+                self.assertEqual(len(client.get("/api/projects",headers=auth).json()),1)
+
+
+if __name__=="__main__":
+    unittest.main()

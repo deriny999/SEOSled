@@ -24,7 +24,7 @@ _FIELDS = (
 _PROFILE_FIELDS = frozenset({
     "schema", "seed", "product_token", "lease_seconds", "request_interval",
     "max_attempts", "max_discovered", "entry_urls",
-    "resources", "sitemap_urls", "probe_sitemap", "canonical_targets", "mode", "page_first",
+    "resources", "sitemap_urls", "probe_sitemap", "canonical_targets", "mode", "page_first", "max_pages", "max_assets",
 })
 
 
@@ -53,6 +53,8 @@ def _report_parts(report: dict, label: str) -> tuple[dict[str, dict], list[dict]
 
 
 def _valid_profile_value(key: str, value: Any) -> bool:
+    if key in {"max_pages","max_assets"}:
+        return value is None or (type(value) is int and value>0)
     if key == "mode":
         return isinstance(value, str) and value in {"spider", "list"}
     if key in {"resources", "probe_sitemap", "canonical_targets", "page_first"}:
@@ -73,7 +75,7 @@ def _valid_profile_value(key: str, value: Any) -> bool:
 
 def _profile_comparison(before: dict, after: dict) -> dict:
     defaults = {"resources": False, "sitemap_urls": [], "probe_sitemap": False, "canonical_targets": False,
-                "mode": "spider", "page_first": False}
+                "mode": "spider", "page_first": False,"max_pages":None,"max_assets":None}
     left = {**defaults, **before["profile"]} if isinstance(before.get("profile"), dict) else {}
     right = {**defaults, **after["profile"]} if isinstance(after.get("profile"), dict) else {}
     keys = _PROFILE_FIELDS | set(left) | set(right)
