@@ -20,7 +20,7 @@ from crawl_status import read_progress, read_tasks
 from url_resolution import normalize_retrieval_url
 
 
-VERSION = "0.2.0-dev.3"
+VERSION = "0.2.0-dev.4"
 PRODUCT_TOKEN = "SeoAuditCrawler"
 DEFAULT_ASSET_BYTES = 8 * 1024 * 1024
 

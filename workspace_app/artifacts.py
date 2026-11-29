@@ -135,6 +135,8 @@ def _analysis_index(workspace, analysis, audit):
 
 
 def finish_analysis(workspace, analysis):
+    if analysis["engine_version"]!=APP_VERSION:
+        raise ValueError("analysis was interrupted by a version change; queue a new analysis")
     directory=workspace.analysis_dir(analysis)
     manifest=json.loads((directory/"manifest.json").read_text(encoding="utf-8"))
     if (manifest["source_sha256"]!=analysis["snapshot_sha256"] or manifest["analysis_profile"]!=analysis["profile"]
@@ -143,12 +145,24 @@ def finish_analysis(workspace, analysis):
     audit=json.loads((directory/"audit.json").read_text(encoding="utf-8"))
     _analysis_index(workspace,analysis,audit)
     summary=analysis_summary(audit)
+    # Rule index and reports are derived from the existing audit once, not a
+    # second network crawl or a second calculation of existing analysis modules.
+    from .findings_store import build_index,open_index
+    from professional_exports import export_all
+    run=workspace.get("run",analysis["run_id"])
+    source=workspace.snapshot(run,verify=True)
+    report=json.loads(source.read_text(encoding="utf-8"))
+    summary["findings"]=build_index(directory,report,audit,analysis["snapshot_sha256"])
+    with open_index(directory/"findings.sqlite") as index:
+        summary["exports"]=export_all(directory,summary["findings"],run.get("coverage") or {},index)
     with workspace.write() as db:
         db.execute("UPDATE analysis SET state='ready',finished=?,summary=?,error=NULL WHERE id=? AND state='running'",
                    (time(),json_text(summary),analysis["id"]))
 
 
 def analyze(workspace, analysis):
+    if analysis["engine_version"]!=APP_VERSION:
+        raise ValueError("analysis version differs; queue a new analysis")
     run=workspace.get("run",analysis["run_id"])
     source=workspace.snapshot(run,verify=True)
     if sha256(source)!=analysis["snapshot_sha256"]:
@@ -175,6 +189,52 @@ def page_analysis(workspace, analysis_id, url):
         db.close()
 
 
+def _registry_rows(workspace,run,report):
+    from findings import collect
+    from audit import audit_report
+    from .findings_store import open_index,_decode
+    # Use a ready deep analysis of the same immutable source and engine when possible.
+    for analysis in workspace.run_detail(run["id"])["analyses"]:
+        if (analysis["state"]=="ready" and analysis["profile"]=="deep" and analysis["engine_version"]==APP_VERSION
+                and analysis["snapshot_sha256"]==run["snapshot_sha256"]):
+            path=workspace.analysis_dir(analysis)/"findings.sqlite"
+            if path.is_file():
+                with open_index(path) as db:
+                    return {row["id"]:_decode(row) for row in db.execute("SELECT * FROM result")}
+    return collect(report,audit_report(report,profile="deep"))
+
+
+def _historical_regressions(workspace,before,delta):
+    from .findings_store import open_index
+    from findings import PASS
+    if before["imported"]:
+        return
+    candidates={x["id"]:x for x in delta["items"] if x["status"]=="new" and x["reason"]=="previously_passed"
+                and x["after"]["rule_id"] not in {"dup.title","dup.description","dup.text","dup.similar","graph.orphan"}}
+    if not candidates:
+        return
+    with workspace.read() as db:
+        analyses=[dict(row) for row in db.execute("""SELECT analysis.* FROM analysis JOIN run ON run.id=analysis.run_id
+                   WHERE run.site_id=? AND run.created<? AND run.imported=0 AND run.finished<=?
+                   AND analysis.state='ready' AND analysis.engine_version=? ORDER BY run.created DESC""",
+                   (before["site_id"],before["created"],before["started"] or before["created"],APP_VERSION))]
+    for analysis in analyses:
+        if not candidates:
+            break
+        path=workspace.analysis_dir(analysis)/"findings.sqlite"
+        if not path.is_file():
+            continue
+        with open_index(path) as db:
+            for row in db.execute("SELECT id,rule_version FROM result WHERE status='FAIL'"):
+                item=candidates.get(row["id"])
+                if item is not None and item["after"]["rule_version"]==row["rule_version"]:
+                    item["status"]="regression"
+                    item["reason"]="older_observed_fail_then_pass_then_fail"
+                    delta["counts"]["new"]-=1
+                    delta["counts"]["regression"]+=1
+                    del candidates[row["id"]]
+
+
 def comparison_summary(result):
     pages=result["pages"]
     return {
@@ -189,10 +249,13 @@ def comparison_summary(result):
         "only_before":len(pages.get("only_before",[])),
         "only_after":len(pages.get("only_after",[])),
         "unavailable_fields_pages":len(pages.get("unavailable",[])),
+        "findings":(result.get("findings") or {}).get("counts"),
     }
 
 
 def compare(workspace, comparison):
+    if comparison["engine_version"]!=APP_VERSION:
+        raise ValueError("comparison version differs; create a new comparison")
     before=workspace.snapshot(comparison["before_id"],verify=True)
     after=workspace.snapshot(comparison["after_id"],verify=True)
     path=workspace.comparison_path(comparison)
@@ -201,13 +264,33 @@ def compare(workspace, comparison):
         if result.get("workspace_comparison_id")!=comparison["id"]:
             raise ValueError("comparison identity mismatch")
     else:
-        result=compare_reports(json.loads(before.read_text(encoding="utf-8")),json.loads(after.read_text(encoding="utf-8")))
+        from findings import compare_findings
+        before_report=json.loads(before.read_text(encoding="utf-8"))
+        after_report=json.loads(after.read_text(encoding="utf-8"))
+        result=compare_reports(before_report,after_report)
+        left=workspace.get("run",comparison["before_id"]);right=workspace.get("run",comparison["after_id"])
+        old_rows=_registry_rows(workspace,left,before_report)
+        new_rows=_registry_rows(workspace,right,after_report)
+        same_scope=(result["profile"]["status"]=="matched"
+                    and (result.get("graph") or {}).get("status")=="complete_within_crawl"
+                    and before_report.get("complete") is True and after_report.get("complete") is True
+                    and before_report.get("profile",{}).get("mode","spider")=="spider"
+                    and after_report.get("profile",{}).get("mode","spider")=="spider")
+        delta=compare_findings(before_report,after_report,old_rows,new_rows,comparable_global=same_scope)
+        if left["created"]<right["created"] and not right["imported"]:
+            _historical_regressions(workspace,left,delta)
+        result["findings"]=delta
         result["workspace_comparison_id"]=comparison["id"]
         result["workspace_before_sha256"]=comparison["before_sha256"]
         result["workspace_after_sha256"]=comparison["after_sha256"]
         atomic_json(path,result)
     if result.get("workspace_before_sha256")!=comparison["before_sha256"] or result.get("workspace_after_sha256")!=comparison["after_sha256"]:
         raise ValueError("comparison source mismatch")
+    if isinstance(result.get("findings"),dict):
+        from .findings_store import build_delta_index
+        build_delta_index(path.with_suffix(".sqlite"),result["findings"],
+                          {"before":comparison["before_sha256"],"after":comparison["after_sha256"],
+                           "engine_version":comparison["engine_version"]})
     with workspace.write() as db:
         db.execute("UPDATE comparison SET state='ready',finished=?,summary=?,error=NULL WHERE id=? AND state='running'",
                    (time(),json_text(comparison_summary(result)),comparison["id"]))

@@ -1,0 +1,290 @@
+"""Persistent per-analysis rule results; bounded queries and workflow metadata."""
+from __future__ import annotations
+
+from collections import defaultdict
+import json
+import os
+import sqlite3
+import tempfile
+from contextlib import contextmanager
+from pathlib import Path
+
+from findings import RULES, RULESET_VERSION, FAIL, STATES, SEVERITIES, iter_results
+from .catalog import sha256
+from .config import json_text, uid
+
+DB_ID=0x53454F46
+MAX_RECHECK_URLS=50000
+
+
+def build_index(directory, report, audit, source_sha256):
+    path=directory/"findings.sqlite"
+    if path.is_file():
+        with open_index(path) as db:
+            meta=json.loads(db.execute("SELECT value FROM meta WHERE key='identity'").fetchone()[0])
+            if meta!={"ruleset_version":RULESET_VERSION,"source_sha256":source_sha256}:
+                raise ValueError("findings index identity mismatch")
+            return json.loads(db.execute("SELECT value FROM meta WHERE key='summary'").fetchone()[0])
+    fd,tmp=tempfile.mkstemp(prefix=".findings-",suffix=".sqlite",dir=directory)
+    os.close(fd);tmp=Path(tmp)
+    try:
+        db=sqlite3.connect(tmp)
+        try:
+            db.execute(f"PRAGMA application_id={DB_ID}")
+            db.execute("PRAGMA user_version=1")
+            db.execute("CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT NOT NULL)")
+            db.execute("""CREATE TABLE result(id TEXT PRIMARY KEY,rule_id TEXT NOT NULL,rule_version INTEGER NOT NULL,
+                        url TEXT NOT NULL,target TEXT,discriminator TEXT,status TEXT NOT NULL,
+                        severity TEXT NOT NULL,confidence TEXT NOT NULL,group_id TEXT NOT NULL,evidence TEXT NOT NULL)""")
+            # Stream rule evaluations into SQLite. The raw snapshot/legacy audit
+            # still use memory, but the full evaluation table need not.
+            db.executemany("""INSERT INTO result VALUES(?,?,?,?,?,?,?,?,?,?,?)
+                ON CONFLICT(id) DO UPDATE SET status=excluded.status,severity=excluded.severity,
+                confidence=excluded.confidence,evidence=excluded.evidence,group_id=excluded.group_id
+                WHERE CASE excluded.status WHEN 'FAIL' THEN 5 WHEN 'UNKNOWN' THEN 4 WHEN 'PASS' THEN 3 WHEN 'NOT_APPLICABLE' THEN 2 ELSE 1 END
+                    > CASE result.status WHEN 'FAIL' THEN 5 WHEN 'UNKNOWN' THEN 4 WHEN 'PASS' THEN 3 WHEN 'NOT_APPLICABLE' THEN 2 ELSE 1 END""",(
+                (r["id"],r["rule_id"],r["rule_version"],r["url"],r["target"],json_text(r["discriminator"]),
+                 r["status"],r["severity"],r["confidence"],r["group_id"],json_text(r["evidence"])) for r in iter_results(report,audit)
+            ))
+            db.execute("CREATE INDEX result_status_rule ON result(status,rule_id,id)")
+            db.execute("CREATE INDEX result_group ON result(group_id,status,id)")
+            db.execute("CREATE INDEX result_url ON result(url,id)")
+            counts=dict.fromkeys(STATES,0);by_rule={rid:dict.fromkeys(STATES,0) for rid in RULES}
+            for rid,status,n in db.execute("SELECT rule_id,status,COUNT(*) FROM result GROUP BY rule_id,status"):
+                counts[status]+=n;by_rule[rid][status]=n
+            severity=dict.fromkeys(SEVERITIES,0)
+            for level,n in db.execute("SELECT severity,COUNT(*) FROM result WHERE status='FAIL' GROUP BY severity"):
+                severity[level]=n
+            affected,group_count=db.execute("SELECT COUNT(DISTINCT url),COUNT(DISTINCT group_id) FROM result WHERE status='FAIL'").fetchone()
+            summary={"ruleset_version":RULESET_VERSION,"counts":counts,"by_rule":by_rule,"severity":severity,
+                     "affected_urls":affected,"groups":group_count}
+            db.execute("INSERT INTO meta VALUES('identity',?)",(json_text({"ruleset_version":RULESET_VERSION,"source_sha256":source_sha256}),))
+            db.execute("INSERT INTO meta VALUES('summary',?)",(json_text(summary),))
+            db.commit()
+            if db.execute("PRAGMA quick_check").fetchone()[0]!="ok":
+                raise ValueError("findings index integrity failure")
+        finally:
+            db.close()
+        os.rename(tmp,path)
+        return summary
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+@contextmanager
+def open_index(path):
+    db=sqlite3.connect(Path(path).resolve().as_uri()+"?mode=ro",uri=True)
+    db.row_factory=sqlite3.Row
+    try:
+        db.execute("PRAGMA query_only=ON")
+        if db.execute("PRAGMA application_id").fetchone()[0]!=DB_ID or db.execute("PRAGMA user_version").fetchone()[0]!=1:
+            raise ValueError("unsupported findings index")
+        yield db
+    finally:
+        db.close()
+
+
+def _decode(row):
+    result=dict(row)
+    result["evidence"]=json.loads(result["evidence"])
+    result["discriminator"]=json.loads(result["discriminator"])
+    return result
+
+
+def index_path(workspace, analysis_id):
+    analysis=workspace.get("analysis",analysis_id)
+    if analysis["state"]!="ready":
+        raise ValueError("analysis not ready")
+    path=workspace.analysis_dir(analysis)/"findings.sqlite"
+    if not path.is_file():
+        raise ValueError("recalculate this older analysis to obtain the rule registry")
+    return analysis,path
+
+
+def workflow(workspace,site_id):
+    with workspace.read() as db:
+        return {r["finding_id"]:dict(r) for r in db.execute(
+            "SELECT * FROM finding_workflow WHERE site_id=?",(site_id,))}
+
+
+def _attach(row, decisions):
+    decision=decisions.get(row["id"])
+    if decision is not None and decision["rule_version"]==row["rule_version"]:
+        row["workflow"]={"state":decision["state"],"note":decision["note"],"updated":decision["updated"]}
+    else:
+        row["workflow"]={"state":"open","note":""}
+    return row
+
+
+def results(workspace,analysis_id,*,status="FAIL",rule_id=None,severity=None,query="",after_id="",limit=100,group_id=None):
+    if status not in {*STATES,"all"} or severity not in {None,*SEVERITIES} or rule_id not in {None,*RULES}:
+        raise ValueError("invalid finding filter")
+    if len(query)>512 or not 1<=limit<=500 or len(after_id)>64 or (group_id is not None and len(group_id)!=64):
+        raise ValueError("invalid finding pagination")
+    analysis,path=index_path(workspace,analysis_id)
+    run=workspace.get("run",analysis["run_id"])
+    decisions=workflow(workspace,run["site_id"])
+    with open_index(path) as db:
+        rows=db.execute("""SELECT * FROM result WHERE id>? AND (?='all' OR status=?)
+                     AND (? IS NULL OR rule_id=?) AND (? IS NULL OR severity=?)
+                     AND (? IS NULL OR group_id=?)
+                     AND (?='' OR instr(lower(url),lower(?))>0 OR instr(lower(COALESCE(target,'')),lower(?))>0)
+                     ORDER BY id LIMIT ?""",
+                     (after_id,status,status,rule_id,rule_id,severity,severity,group_id,group_id,
+                      query,query,query,limit+1)).fetchall()
+        items=[_attach(_decode(r),decisions) for r in rows[:limit]]
+    return {"items":items,"has_more":len(rows)>limit,"next_after_id":items[-1]["id"] if items else after_id}
+
+
+def groups(workspace,analysis_id,*,rule_id=None,after_id="",limit=100):
+    if rule_id not in {None,*RULES} or len(after_id)>64 or not 1<=limit<=500:
+        raise ValueError("invalid group filter")
+    analysis,path=index_path(workspace,analysis_id)
+    with open_index(path) as db:
+        rows=db.execute("""SELECT group_id,rule_id,MAX(target) AS target,COUNT(*) AS findings,
+                     COUNT(DISTINCT url) AS urls,
+                     MAX(CASE severity WHEN 'high' THEN 3 WHEN 'medium' THEN 2 WHEN 'low' THEN 1 ELSE 0 END) AS rank
+                     FROM result WHERE status='FAIL' AND group_id>? AND (? IS NULL OR rule_id=?)
+                     GROUP BY group_id,rule_id ORDER BY group_id LIMIT ?""",
+                     (after_id,rule_id,rule_id,limit+1)).fetchall()
+        items=[{**dict(r),"severity":("info","low","medium","high")[r["rank"]]} for r in rows[:limit]]
+    return {"items":items,"has_more":len(rows)>limit,"next_after_id":items[-1]["group_id"] if items else after_id}
+
+
+def decision(workspace,analysis_id,finding_id,state,note):
+    from time import time
+    if state not in {"open","accepted","in_progress","excluded"} or not isinstance(note,str) or len(note)>4000:
+        raise ValueError("invalid workflow decision")
+    if state in {"accepted","excluded"} and not note.strip():
+        raise ValueError("a documented reason is required")
+    analysis,path=index_path(workspace,analysis_id)
+    run=workspace.get("run",analysis["run_id"])
+    with open_index(path) as db:
+        row=db.execute("SELECT rule_version,status FROM result WHERE id=?",(finding_id,)).fetchone()
+        if not row or row["status"]!=FAIL:
+            raise ValueError("select an observed finding")
+    with workspace.write() as db:
+        db.execute("""INSERT INTO finding_workflow(site_id,finding_id,rule_version,state,note,updated)
+                      VALUES(?,?,?,?,?,?) ON CONFLICT(site_id,finding_id) DO UPDATE SET
+                      rule_version=excluded.rule_version,state=excluded.state,note=excluded.note,updated=excluded.updated""",
+                   (run["site_id"],finding_id,row["rule_version"],state,note.strip(),time()))
+        db.execute("""INSERT INTO finding_workflow_event(site_id,finding_id,rule_version,state,note,updated)
+                      VALUES(?,?,?,?,?,?)""",(run["site_id"],finding_id,row["rule_version"],state,note.strip(),time()))
+    return {"state":state,"note":note.strip()}
+
+
+def recheck(workspace,analysis_id,finding_ids,group_ids,request_id):
+    from crawler import origin
+    if not isinstance(finding_ids,list) or not isinstance(group_ids,list) or len(finding_ids)+len(group_ids)>500:
+        raise ValueError("select up to 500 findings or groups")
+    if not finding_ids and not group_ids:
+        raise ValueError("select at least one finding")
+    analysis,path=index_path(workspace,analysis_id)
+    run=workspace.get("run",analysis["run_id"])
+    site=workspace.get("site",run["site_id"])
+    targets=set();rules=set()
+    def add(url):
+        if isinstance(url,str) and origin(url)==origin(site["seed"]):
+            targets.add(url)
+            if len(targets)>MAX_RECHECK_URLS:
+                raise ValueError("recheck exceeds 50,000 URL; narrow selection")
+    with open_index(path) as db:
+        selected={}
+        for value in finding_ids:
+            row=db.execute("SELECT * FROM result WHERE id=? AND status='FAIL'",(value,)).fetchone()
+            if not row:
+                raise ValueError("finding not available")
+            selected[row["id"]]=_decode(row)
+        for group in group_ids:
+            exists=False
+            for row in db.execute("SELECT * FROM result WHERE group_id=? AND status='FAIL'",(group,)):
+                exists=True;selected[row["id"]]=_decode(row)
+                if len(selected)>MAX_RECHECK_URLS:
+                    raise ValueError("group selection exceeds supported recheck size")
+            if not exists:
+                raise ValueError("group not available")
+        seen_duplicate_groups=set()
+        for row in selected.values():
+            if row["rule_id"] in {"sitemap.invalid","sitemap.target","graph.orphan"}:
+                raise ValueError("this rule requires a new spider crawl with sitemap/graph coverage")
+            rules.add(row["rule_id"]);add(row["url"]);add(row["target"])
+            # Recheck all members of the same observed duplicate group.
+            if row["rule_id"] in {"dup.title","dup.description","dup.text"} and row["group_id"] not in seen_duplicate_groups:
+                seen_duplicate_groups.add(row["group_id"])
+                for member in db.execute("SELECT url FROM result WHERE group_id=? AND status='FAIL'",(row["group_id"],)):
+                    add(member["url"])
+            # A resource reference needs its source pages; a standalone asset
+            # request cannot establish a resource role in list mode.
+            if row["rule_id"]=="resource.http":
+                for occ in row["evidence"].get("occurrences",[]):
+                    if occ.get("source_kind")=="page":add(occ.get("source"))
+            if row["rule_id"]=="sitemap.target":
+                # The list-mode engine cannot establish sitemap membership.
+                # The recheck will verify page facts but never declare sitemap fixed.
+                pass
+    if not targets:
+        raise ValueError("no eligible same-origin URL to recheck")
+    config={**site["defaults"],"mode":"list","entry_urls":sorted(targets),"sitemap_urls":[],
+            "probe_sitemap":False,"canonical_targets":True,"max_pages":None,"max_assets":None,
+            "resources":("resource.http" in rules) or run["config"].get("resources",False),
+            "max_discovered":max(site["defaults"]["max_discovered"],len(targets)+100),
+            "analysis_profile":analysis["profile"]}
+    return workspace.create_run(site["id"],config,parent_id=run["id"],request_id=request_id,
+                                recheck_plan={"analysis_id":analysis["id"],"selection":{
+                                    "finding_ids":sorted(selected),"rules":sorted(rules),"entry_urls":sorted(targets)}})
+
+
+DELTA_ID=0x53454F44
+DELTA_STATES={"new","persists","resolved","not_rechecked","regression"}
+
+
+def build_delta_index(path,delta,identity):
+    if path.exists():
+        with open_delta(path) as db:
+            if json.loads(db.execute("SELECT identity FROM meta").fetchone()[0])!=identity:
+                raise ValueError("comparison index identity mismatch")
+        return
+    fd,name=tempfile.mkstemp(prefix=".delta-",suffix=".sqlite",dir=path.parent)
+    os.close(fd);tmp=Path(name)
+    try:
+        db=sqlite3.connect(tmp)
+        try:
+            db.execute(f"PRAGMA application_id={DELTA_ID}")
+            db.execute("CREATE TABLE meta(identity TEXT NOT NULL)")
+            db.execute("INSERT INTO meta VALUES(?)",(json_text(identity),))
+            db.execute("CREATE TABLE delta(id TEXT PRIMARY KEY,status TEXT NOT NULL,payload TEXT NOT NULL)")
+            db.executemany("INSERT INTO delta VALUES(?,?,?)",((r["id"],r["status"],json_text(r)) for r in delta["items"]))
+            db.execute("CREATE INDEX delta_status ON delta(status,id)")
+            db.commit()
+        finally:
+            db.close()
+        os.rename(tmp,path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+@contextmanager
+def open_delta(path):
+    db=sqlite3.connect(path.resolve().as_uri()+"?mode=ro",uri=True)
+    db.row_factory=sqlite3.Row
+    try:
+        db.execute("PRAGMA query_only=ON")
+        if db.execute("PRAGMA application_id").fetchone()[0]!=DELTA_ID:
+            raise ValueError("unsupported comparison index")
+        yield db
+    finally:
+        db.close()
+
+
+def delta_page(workspace,comparison_id,*,status="all",after_id="",limit=100):
+    if status not in {"all",*DELTA_STATES} or len(after_id)>64 or not 1<=limit<=500:
+        raise ValueError("invalid comparison filter")
+    comparison=workspace.get("comparison",comparison_id)
+    path=workspace.comparison_path(comparison).with_suffix(".sqlite")
+    if comparison["state"]!="ready" or not path.is_file():
+        raise ValueError("comparison rule index unavailable")
+    with open_delta(path) as db:
+        rows=db.execute("SELECT id,payload FROM delta WHERE id>? AND (?='all' OR status=?) ORDER BY id LIMIT ?",
+                        (after_id,status,status,limit+1)).fetchall()
+        items=[json.loads(r["payload"]) for r in rows[:limit]]
+    return {"items":items,"has_more":len(rows)>limit,"next_after_id":items[-1]["id"] if items else after_id}

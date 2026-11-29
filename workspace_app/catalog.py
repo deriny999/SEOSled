@@ -14,7 +14,7 @@ from .config import APP_VERSION, ANALYSIS_PROFILES, checked_seed, clean_name, js
 from .locks import BusyError, FileLock
 
 APPLICATION_ID = 0x53454F57
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 SEALED = {"finished", "partial", "stopped", "imported"}
 LIVE = {"queued", "running", "pause_requested", "stop_requested", "stop_queued", "finalizing"}
 WORKING = {"running", "pause_requested", "stop_requested", "finalizing"}
@@ -58,6 +58,18 @@ SCHEMA = (
 )
 
 
+WORKFLOW_SCHEMA = (
+    """CREATE TABLE finding_workflow(site_id TEXT NOT NULL REFERENCES site(id),finding_id TEXT NOT NULL,
+          rule_version INTEGER NOT NULL,state TEXT NOT NULL,note TEXT NOT NULL,updated REAL NOT NULL,
+          PRIMARY KEY(site_id,finding_id))""",
+    """CREATE TABLE finding_workflow_event(id INTEGER PRIMARY KEY,site_id TEXT NOT NULL REFERENCES site(id),
+          finding_id TEXT NOT NULL,rule_version INTEGER NOT NULL,state TEXT NOT NULL,note TEXT NOT NULL,updated REAL NOT NULL)""",
+    "CREATE INDEX workflow_history ON finding_workflow_event(site_id,finding_id,id)",
+    """CREATE TABLE recheck_plan(run_id TEXT PRIMARY KEY REFERENCES run(id),
+          analysis_id TEXT NOT NULL REFERENCES analysis(id),selection TEXT NOT NULL)""",
+)
+
+
 def row_dict(row):
     if row is None:
         return None
@@ -92,9 +104,13 @@ class Workspace:
             if not app_id and not version and not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' LIMIT 1").fetchone():
                 if not create:
                     raise ValueError("workspace catalog is empty")
-                for statement in SCHEMA:
+                for statement in (*SCHEMA,*WORKFLOW_SCHEMA):
                     db.execute(statement)
                 db.execute(f"PRAGMA application_id={APPLICATION_ID}")
+                db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+            elif app_id == APPLICATION_ID and version == 1:
+                for statement in WORKFLOW_SCHEMA:
+                    db.execute(statement)
                 db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
             elif app_id != APPLICATION_ID or version != SCHEMA_VERSION:
                 raise ValueError("unsupported workspace catalog; no changes made")
@@ -248,7 +264,7 @@ class Workspace:
                 project["sites"]=sites.get(project["id"],[])
         return projects
 
-    def create_run(self, site_id, options=None, *, parent_id=None, request_id=None):
+    def create_run(self, site_id, options=None, *, parent_id=None, request_id=None,recheck_plan=None):
         identifier=uid(request_id) if request_id else uuid4().hex
         with self.write() as db:
             site=self.require(db,"site",site_id)
@@ -267,12 +283,21 @@ class Workspace:
                 saved=row_dict(existing)
                 if saved["site_id"]!=site["id"] or saved["config"]!=config or saved["parent_id"]!=(parent["id"] if parent else None):
                     raise ValueError("request identifier already used with different settings")
+                existing_plan=db.execute("SELECT analysis_id,selection FROM recheck_plan WHERE run_id=?",(identifier,)).fetchone()
+                expected_plan=(recheck_plan["analysis_id"],json_text(recheck_plan["selection"])) if recheck_plan else None
+                if (tuple(existing_plan) if existing_plan else None)!=expected_plan:
+                    raise ValueError("request identifier already used with a different recheck plan")
                 return saved
             now=time()
             db.execute("""INSERT INTO run(id,site_id,parent_id,config,engine_version,user_agent,state,created,queued)
                           VALUES(?,?,?,?,?,?,'queued',?,?)""",
                        (identifier,site["id"],parent["id"] if parent else None,json_text(config),APP_VERSION,
                         "SeoAuditCrawler/"+APP_VERSION,now,now))
+            if recheck_plan is not None:
+                analysis=self.require(db,"analysis",recheck_plan["analysis_id"])
+                if not parent or analysis["run_id"]!=parent["id"]:
+                    raise ValueError("recheck plan belongs to another snapshot")
+                db.execute("INSERT INTO recheck_plan VALUES(?,?,?)",(identifier,analysis["id"],json_text(recheck_plan["selection"])))
             self.event(db,identifier,"queued")
         return self.get("run",identifier)
 
@@ -294,6 +319,9 @@ class Workspace:
             run["sessions"]=[row_dict(r) for r in db.execute("SELECT * FROM session WHERE run_id=? ORDER BY started,id",(run["id"],))]
             run["events"]=[dict(r) for r in db.execute("SELECT * FROM event WHERE run_id=? ORDER BY id DESC LIMIT 100",(run["id"],))]
             run["analyses"]=[row_dict(r) for r in db.execute("SELECT * FROM analysis WHERE run_id=? ORDER BY created DESC",(run["id"],))]
+            plan=db.execute("SELECT analysis_id,selection FROM recheck_plan WHERE run_id=?",(run["id"],)).fetchone()
+            if plan:
+                run["recheck_plan"]={"analysis_id":plan["analysis_id"],**json.loads(plan["selection"])}
         # Read durable counters directly for recoverable states; never turn a
         # missing or corrupt file into an empty completed crawl.
         if run["state"] in RESUMABLE:

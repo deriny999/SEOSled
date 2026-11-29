@@ -21,7 +21,8 @@ from .config import APP_VERSION, SOURCE, uid
 from .locks import BusyError
 from .worker import Scheduler
 
-REPORT_FILES={"audit.json","manifest.json","dashboard.html","pages.csv","links.csv","sitemap.csv","link-issues.csv","resources.csv"}
+REPORT_FILES={"audit.json","manifest.json","dashboard.html","pages.csv","links.csv","sitemap.csv","link-issues.csv","resources.csv",
+              "findings.csv","developer.csv","analysis.xlsx","share.xlsx","client.pdf","share.json"}
 MAX_JSON=8*1024*1024
 MAX_IMPORT=256*1024*1024
 
@@ -63,6 +64,17 @@ class ControlInput(Body):
 
 class AnalysisInput(Body):
     profile: str
+
+
+class FindingDecision(Body):
+    state: str
+    note: str=Field(default="",max_length=4000)
+
+
+class RecheckInput(Body):
+    finding_ids: list[str]=Field(default_factory=list,max_length=500)
+    group_ids: list[str]=Field(default_factory=list,max_length=500)
+    request_id: str
 
 
 class CompareInput(Body):
@@ -143,6 +155,33 @@ def create_app(workspace: Workspace, token: str, port: int, *, start_scheduler=T
     @app.exception_handler(BusyError)
     async def busy(_request,exc):
         return JSONResponse({"detail":str(exc)},status_code=409)
+
+    @app.get("/api/rules")
+    def rules():
+        from findings import registry
+        return registry()
+
+    @app.get("/api/analyses/{identifier}/findings")
+    def findings(identifier:str,status:str="FAIL",rule_id:str|None=None,severity:str|None=None,
+                 query:str="",after_id:str="",limit:int=100,group_id:str|None=None):
+        from .findings_store import results
+        return results(workspace,identifier,status=status,rule_id=rule_id,severity=severity,query=query,
+                       after_id=after_id,limit=limit,group_id=group_id)
+
+    @app.get("/api/analyses/{identifier}/groups")
+    def groups(identifier:str,rule_id:str|None=None,after_id:str="",limit:int=100):
+        from .findings_store import groups
+        return groups(workspace,identifier,rule_id=rule_id,after_id=after_id,limit=limit)
+
+    @app.post("/api/analyses/{identifier}/findings/{finding_id}/decision")
+    def decide(identifier:str,finding_id:str,body:FindingDecision):
+        from .findings_store import decision
+        return decision(workspace,identifier,finding_id,body.state,body.note)
+
+    @app.post("/api/analyses/{identifier}/recheck",status_code=201)
+    def recheck(identifier:str,body:RecheckInput):
+        from .findings_store import recheck
+        return recheck(workspace,identifier,body.finding_ids,body.group_ids,body.request_id)
 
     @app.get("/api/info")
     def info():
@@ -234,6 +273,11 @@ def create_app(workspace: Workspace, token: str, port: int, *, start_scheduler=T
     @app.post("/api/comparisons",status_code=202)
     def comparison(body:CompareInput):
         return workspace.queue_comparison(body.before_id,body.after_id)
+
+    @app.get("/api/comparisons/{identifier}/findings")
+    def comparison_findings(identifier:str,status:str="all",after_id:str="",limit:int=100):
+        from .findings_store import delta_page
+        return delta_page(workspace,identifier,status=status,after_id=after_id,limit=limit)
 
     @app.get("/api/comparisons/{identifier}/download")
     def comparison_download(identifier:str):
