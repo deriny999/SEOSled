@@ -15,7 +15,11 @@ def has_final_http(task: dict | None) -> bool:
 
 
 def has_complete_html(task: dict | None) -> bool:
-    return has_final_http(task) and task.get("state") == "done" and task.get("reason") == "html" and task.get("http_status") == 200
+    if not (has_final_http(task) and task.get("state")=="done" and task.get("reason")=="html" and task.get("http_status")==200):
+        return False
+    data=task.get("observation")
+    rendering=data.get("rendering") if isinstance(data,dict) else None
+    return not isinstance(rendering,dict) or rendering.get("status")=="complete"
 
 
 def has_noindex(value: str) -> bool:

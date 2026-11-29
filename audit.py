@@ -1,7 +1,7 @@
 """Analyse a saved crawler report without making HTTP requests.
 
 Findings represent observed responses and inlinks in the saved snapshot, not
-site-wide availability, search index status, or the rendered JavaScript DOM.
+site-wide availability, search index status, or unconstrained browser rendering.
 """
 
 from __future__ import annotations
@@ -9,8 +9,9 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any
 
-from compare import _coverage, _observed, _report_parts
+from compare import _coverage, _observed, _report_parts, _html_sources
 from crawler import REDIRECTS, origin
+from seo_evidence import has_complete_html
 
 
 def _redirect_observed(task: dict | None) -> bool:
@@ -66,7 +67,7 @@ def _locator(context: dict) -> dict | None:
         return None
     if line < 1 or column < 1:
         return None
-    return {"line": line, "column": column}
+    return {"line":line,"column":column,**({"observation_basis":"rendered_html"} if context.get("observation_basis")=="rendered_html" else {})}
 
 
 def _link_findings(pages: dict[str, dict], links: list[dict]) -> dict:
@@ -99,13 +100,16 @@ def _link_findings(pages: dict[str, dict], links: list[dict]) -> dict:
         html_tag = context.get("html_tag") if isinstance(context.get("html_tag"), str) else None
         if html_tag and "…" in html_tag:
             has_context = False
+        basis=context.get("observation_basis","static_html")
         if has_context:
             location = {"region": region, "container": container, "anchor": anchor, "flags": flags, "html_tag": html_tag}
-            key = (target, status, "context", region, container, anchor, flags, html_tag or "")
+            key = (target, status, "context", region, container, anchor, flags, html_tag or "",basis)
         else:
             location = {"region": None, "container": None, "anchor": None, "flags": "", "html_tag": None}
             # A legacy source without usable context is not assumed to share a template.
-            key = (target, status, "source", source)
+            key = (target, status, "source", source,basis)
+        if basis=="rendered_html":
+            location["observation_basis"]=basis
         group = groups.setdefault(key, {
             "target": target, "http_status": status, "reason": task.get("reason"), "grouping": "context" if has_context else "source",
             "location": location, "occurrences": [], "_sources": set(),
@@ -179,6 +183,9 @@ def _seo_findings(pages: dict[str, dict], links: list[dict]) -> dict:
     }
     for url, task in sorted(pages.items()):
         if not _observed(task) or task.get("reason") != "html":
+            continue
+        if not has_complete_html(task):
+            unknown.append({"url":url,"fields":["rendering"]})
             continue
         data = task.get("observation") if isinstance(task.get("observation"), dict) else {}
         title = data.get("title") if isinstance(data.get("title"), str) else None
@@ -289,9 +296,7 @@ def audit_report(report: dict, *, profile: str = "deep") -> dict:
 
     pages, links = _report_parts(report, "report")
     coverage = _coverage(report, pages)
-    coverage["observed_html_sources_count"] = sum(
-        _observed(task) and task.get("reason") == "html" for task in pages.values()
-    )
+    coverage["observed_html_sources_count"] = len(_html_sources(pages))
     extended = profile != "quick"
     return {
         "schema_version": 2,

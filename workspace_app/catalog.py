@@ -324,12 +324,15 @@ class Workspace:
                 run["recheck_plan"]={"analysis_id":plan["analysis_id"],**json.loads(plan["selection"])}
         # Read durable counters directly for recoverable states; never turn a
         # missing or corrupt file into an empty completed crawl.
-        if run["state"] in RESUMABLE:
+        if run["state"] in RESUMABLE or run["state"] in WORKING:
             path=self.run_dir(run)/"crawl.sqlite"
             if path.is_file():
                 try:
                     actual=read_progress(path)
-                    run["progress"]={**actual,"known_queue_eta_seconds":None}
+                    previous=run.get("progress") or {}
+                    actual.pop("profile",None)
+                    run["progress"]={**previous,**actual,"known_queue_eta_seconds":
+                        previous.get("known_queue_eta_seconds") if run["state"]=="running" else None}
                 except (ValueError,sqlite3.Error):
                     run["storage_warning"]="crawl database unreadable"
         if run["state"] in SEALED:

@@ -42,16 +42,25 @@ def progress_from_db(db: sqlite3.Connection) -> dict:
         network_attempts, reused = attempts["total"] - attempts["reused"], attempts["reused"]
     else:
         network_attempts, reused = db.execute("SELECT COUNT(*) FROM attempt").fetchone()[0], 0
+    render_count=render_reused=0
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='render_request'").fetchone():
+        extra=db.execute("SELECT COUNT(*),COUNT(reused_from) FROM render_request").fetchone()
+        render_count,render_reused=extra[0]-extra[1],extra[1]
+        network_attempts+=render_count
+        reused+=render_reused
     deferred_by_kind = ({r["kind"]:r["n"] for r in db.execute("SELECT kind,COUNT(*) AS n FROM deferred_task GROUP BY kind")}
                         if "discovery_lost" in keys else {})
     deferred = sum(deferred_by_kind.values())
+    active=db.execute("SELECT kind,url,attempts,lease_until FROM task WHERE state='leased' LIMIT 1").fetchone()
     return {
         "schema_version": 1, "profile": json.loads(run["profile"]),
+        "active_task":dict(active) if active else None,
         "counts": counts, "by_kind": groups, "known_tasks": sum(counts.values()),
         "terminal_tasks": sum(counts[state] for state in ("done", "skipped", "failed")),
         "pending_tasks": counts["pending"] + counts["leased"],
         "queue_drained": not (counts["pending"] or counts["leased"]),
         "network_attempts": network_attempts, "reused_observations": reused,
+        "render_network_attempts":render_count,"render_reused_observations":render_reused,
         "discovery_limited": bool(run["discovery_limited"]) if "discovery_limited" in keys else None,
         "deferred_tasks": deferred, "deferred_by_kind":deferred_by_kind, "discovery_lost": bool(run["discovery_lost"]) if "discovery_lost" in keys else None,
         "ready_at": run["ready_at"],

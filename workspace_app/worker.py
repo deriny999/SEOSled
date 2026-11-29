@@ -189,7 +189,7 @@ def process_run(workspace, run_id, *, fetch_factory=default_fetch, finish_only=F
     report.update(crawler_version=APP_VERSION,workspace_run_id=run_id,workspace_terminal_state=final_state,
                   workspace_finished_at=time(),workspace_stop_reason=stop_reason,
                   workspace_config=config,workspace_started_at=run["started"],
-                  rendering="static_html")
+                  rendering="isolated_javascript" if config.get("rendering")=="javascript" else "static_html")
     with workspace.write() as db:
         db.execute("UPDATE run SET seal_state=? WHERE id=? AND state='finalizing'",(final_state,run_id))
     path=directory/"snapshot.json"

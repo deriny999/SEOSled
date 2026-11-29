@@ -326,6 +326,11 @@ def build_dashboard(report: dict, audit: dict) -> str:
     profile = _object(report.get("profile"))
     version = _text(report.get("crawler_version"), "не указана")
     analysis_profile = _text(audit.get("analysis_profile"), "не указан")
+    rendering = report.get("rendering","static_html")
+    render_counts = _object(report.get("rendering_counts"))
+    render_note = ("Изолированный JavaScript; полный DOM: "+str(render_counts.get("complete",0))+
+                   "; частичный DOM: "+str(render_counts.get("partial",0))+"; fallback: "+str(render_counts.get("fallback",0))
+                   if rendering=="isolated_javascript" else "Статический HTML")
     links = _object(audit.get("links"))
     broken, redirects = links.get("broken_404"), links.get("redirects")
     extra_links = "".join(
@@ -361,7 +366,7 @@ def build_dashboard(report: dict, audit: dict) -> str:
         f'<style>{_CSS}</style></head><body><main>'
         '<header><div><p class="brand">SEO-краулер · сохранённый отчёт</p><h1>Сводка обхода</h1>'
         f'<p class="subtle">Стартовый адрес: {_text(profile.get("seed"), "не указан")}</p></div>'
-        f'<p class="meta">Версия краулера: {version}; профиль анализа: {analysis_profile}</p></header>'
+        f'<p class="meta">Версия краулера: {version}; профиль анализа: {analysis_profile}<br>{escape(render_note)}</p></header>'
         f'<section class="coverage" aria-labelledby="coverage-title"><span class="state{" caution" if caution else ""}">Охват</span>'
         f'<h2 id="coverage-title">{escape(status)}</h2><p class="note">{escape(explanation)}</p>{reason_html}</section>'
         f'<dl class="metrics">{overview}</dl>'
@@ -381,14 +386,14 @@ def build_dashboard(report: dict, audit: dict) -> str:
         f'<dl class="stats">{index_stats}</dl><div class="subsection"><h3>Разделы сайта</h3>'
         f'{_sections_table(site.get("sections"))}</div></section>'
         '<section class="block"><div class="section-head"><h2>Карты сайта</h2></div>'
-        '<p class="section-intro note">Кандидаты определяются только по наблюдавшимся картам и статическим ссылкам.</p>'
+        '<p class="section-intro note">Кандидаты определяются только по наблюдавшимся картам и сохранённым ссылкам.</p>'
         f'<dl class="stats">{sitemap_stats}</dl></section>'
         '<section class="block"><div class="section-head"><h2>Содержимое</h2></div>'
         f'<p class="section-intro note">{escape(content_note)}</p><dl class="stats">{content_stats}</dl></section>'
         '<section class="block"><div class="section-head"><h2>Разметка</h2></div>'
         f'<p class="section-intro note">{escape(markup_note)}</p><dl class="stats">{markup_stats}</dl></section>'
         '<footer><p><strong>Границы отчёта.</strong> Используются только переданные сохранённые данные. '
-        'Статический HTML может отличаться от страницы после выполнения JavaScript.</p>'
+        'Изолированный DOM может отличаться от обычного браузера. Неполный рендеринг не доказывает отсутствие проблемы.</p>'
         '<p>Тире означает отсутствие или недоступность данных. Ссылки и адреса приведены как текст.</p></footer>'
         '</main></body></html>'
     )

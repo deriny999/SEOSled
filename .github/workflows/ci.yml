@@ -1,0 +1,41 @@
+name: SEOSled checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install application dependencies
+        run: python -m pip install -c constraints-release.txt -r requirements-ui.txt -r requirements-render.txt
+      - name: Build UI
+        working-directory: ui
+        run: |
+          npm ci
+          npm run build
+      - name: Core and workspace tests (Linux)
+        if: runner.os == 'Linux'
+        run: python -B -m unittest discover -v
+      - name: Core, workspace and real browser tests (Windows)
+        if: runner.os == 'Windows'
+        env:
+          SEO_CRAWLER_BROWSER_TESTS: '1'
+        run: |
+          python -B -c "from crawl_render import browser_available; assert browser_available(), 'browser required'"
+          python -B -m unittest discover -v

@@ -185,10 +185,11 @@ def create_app(workspace: Workspace, token: str, port: int, *, start_scheduler=T
 
     @app.get("/api/info")
     def info():
+        from crawl_render import browser_available
         return {"version":APP_VERSION,"workspace":str(workspace.root),
                 "disk_free":shutil.disk_usage(workspace.root).free,
-                "scheduler_error":scheduler.error,"rendering":"static_html",
-                "browser_rendering_available":False,"worker_concurrency":1}
+                "scheduler_error":scheduler.error,"rendering":"static_or_isolated_javascript",
+                "browser_rendering_available":browser_available(),"worker_concurrency":1}
 
     @app.get("/api/projects")
     def projects():

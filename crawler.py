@@ -56,6 +56,8 @@ class Response:
     reused_from: str | None = None
     reused_kind: str | None = None
     observed_at: float | None = None
+    rendered_html: bytes | None = None
+    render_info: Mapping[str, object] = field(default_factory=dict)
 
     def header(self, name: str) -> str:
         return next((value for key, value in self.headers.items() if key.lower() == name), "")
@@ -108,6 +110,11 @@ class Profile:
     page_first: bool = True
     max_pages: int | None = None
     max_assets: int | None = None
+    rendering: str = "static"
+    render_timeout: float = 60.0
+    render_wait: float = 1.0
+    render_max_requests: int = 40
+    render_data_urls: tuple[str,...] = ()
 
 
 def origin(url: str) -> tuple[str, str, int] | None:
@@ -561,7 +568,44 @@ def inspect_response(claim: Claim, response: Response, resources: bool = False) 
         data["resources"] = {"version": 1, "references_truncated": truncated}
         references += tuple(Reference("resource", raw, target, "asset", context)
                             for raw, target, context in found)
-    return _page_http_evidence(claim, response, Observation(reason="html", data=data, references=references))
+    initial = _page_http_evidence(claim, response, Observation(reason="html", data=data, references=references))
+    if not response.render_info:
+        return initial
+    from dataclasses import replace
+    info = dict(response.render_info)
+    static_keys=("title","titles","descriptions","h1","canonical","canonical_evidence","noindex","robots_evidence")
+    info["initial"]={key:initial.data[key] for key in static_keys if key in initial.data}
+    source_content=initial.data.get("content",{})
+    info["initial"]["content"]={key:source_content[key] for key in ("h2","text","meta_keywords") if key in source_content}
+    source_markup=initial.data.get("markup",{})
+    info["initial"]["markup"]={key:source_markup[key] for key in ("json_ld","hreflang") if key in source_markup}
+    if response.rendered_html is None:
+        # The ordinary observation already contains all source fields.
+        info.pop("initial",None)
+        return Observation(initial.state,initial.reason,{**initial.data,"rendering":info},initial.references)
+    # Parse the rendered DOM using the same extractors; UTF-8 serialization
+    # is a browser product, not the original HTTP response body.
+    headers={key:value for key,value in response.headers.items() if key.lower()!="content-type"}
+    headers["content-type"]="text/html; charset=utf-8"
+    rendered_response=replace(response,body=response.rendered_html,headers=headers,rendered_html=None,render_info={})
+    rendered=inspect_response(claim,rendered_response,resources)
+    if rendered.reason!="html":
+        info.update(status="fallback",basis="static_html",reason="rendered_parse_failure")
+        return Observation(initial.state,initial.reason,{**initial.data,"rendering":info},initial.references)
+    original_links={ref.target for ref in initial.references if ref.relation=="link"}
+    new_links={ref.target for ref in rendered.references if ref.relation=="link"}
+    info["dom_only_links_count"]=len(new_links-original_links)
+    info["static_only_links_count"]=len(original_links-new_links)
+    info["rendered_links_count"]=len(new_links)
+    effective=tuple(Reference(ref.relation,ref.raw,ref.target,ref.task_kind,
+                               {**(ref.context or {}),"observation_basis":"rendered_html"})
+                    for ref in rendered.references)
+    # Retain source-only links for discovery (not as rendered occurrences);
+    # canonical evidence in initial and rendered fields remains distinct.
+    supplemental=tuple(Reference("static_link",ref.raw,ref.target,ref.task_kind,
+                                  {**(ref.context or {}),"observation_basis":"static_html"})
+                       for ref in initial.references if ref.relation=="link" and ref.target not in new_links)
+    return Observation(rendered.state,rendered.reason,{**rendered.data,"rendering":info},effective+supplemental)
 
 
 def _page_http_evidence(claim: Claim, response: Response, observation: Observation) -> Observation:
@@ -654,6 +698,16 @@ class Crawl:
         if any(value is not None and (type(value) is not int or value < 1)
                for value in (profile.max_pages, profile.max_assets)):
             raise ValueError("invalid page or asset budget")
+        if (profile.rendering not in {"static","javascript"} or type(profile.render_timeout) not in {int,float}
+                or not 1<=profile.render_timeout<=180 or type(profile.render_wait) not in {int,float}
+                or not 0<=profile.render_wait<=10 or type(profile.render_max_requests) is not int
+                or not 0<=profile.render_max_requests<=100 or not isinstance(profile.render_data_urls,(tuple,list))
+                or len(profile.render_data_urls)>100
+                or any(not isinstance(url,str) or origin(url)!=self.origin or "#" in url or "\\" in url
+                       for url in profile.render_data_urls)):
+            raise ValueError("invalid rendering profile")
+        if profile.rendering=="javascript" and profile.lease_seconds<profile.render_timeout+15:
+            raise ValueError("lease must include the bounded rendering deadline")
         if profile.mode not in {"spider", "list"}:
             raise ValueError("invalid crawl mode")
         if profile.mode == "list" and (not self.entries or self.sitemaps or profile.probe_sitemap):
@@ -740,6 +794,11 @@ class Crawl:
                     PRIMARY KEY(task_id, number)
                 )"""
             )
+            self.db.execute("""CREATE TABLE IF NOT EXISTS render_request(
+                  id INTEGER PRIMARY KEY,task_id INTEGER NOT NULL REFERENCES task(id),
+                  attempt INTEGER NOT NULL, url TEXT NOT NULL, kind TEXT NOT NULL,
+                  started REAL NOT NULL, finished REAL,http_status INTEGER,error TEXT,
+                  reused_from TEXT,body_bytes INTEGER)""")
             self.db.execute(
                 """CREATE TABLE IF NOT EXISTS edge (
                     source_id INTEGER REFERENCES task(id),
@@ -870,6 +929,11 @@ class Crawl:
                 old_profile.setdefault("page_first", True)
                 old_profile.setdefault("max_pages", None)
                 old_profile.setdefault("max_assets", None)
+                old_profile.setdefault("rendering","static")
+                old_profile.setdefault("render_timeout",60.0)
+                old_profile.setdefault("render_wait",1.0)
+                old_profile.setdefault("render_max_requests",40)
+                old_profile.setdefault("render_data_urls",[])
                 current = json.loads(profile_data)
                 if old_profile != current:
                     mutable = {"max_discovered", "request_interval", "lease_seconds", "page_first", "max_pages", "max_assets"}
@@ -1159,6 +1223,52 @@ class Crawl:
                 self.db.execute("UPDATE run SET ready_at = ? WHERE id = 1", (now + self.profile.request_interval,))
                 return Claim(row["id"], row["kind"], row["url"], row["attempts"] + 1, token), None
 
+    def render_policy(self,claim:Claim,now:float):
+        row=self.db.execute("""SELECT lease_until FROM task WHERE id=? AND token=? AND state='leased'""",
+                            (claim.task_id,claim.token)).fetchone()
+        checked=self.db.execute("SELECT robots_checked_at FROM run WHERE id=1").fetchone()[0]
+        if not row or row[0]<=now or checked is None or now>=checked+ROBOTS_MAX_AGE_SECONDS:
+            return None
+        return self._robots_policy
+
+    def reserve_render_request(self,claim:Claim,url:str,kind:str,now:float):
+        with self._write():
+            self._assert_revision()
+            policy=self.render_policy(claim,now)
+            if policy is None:
+                return None,None,"robots_policy_or_lease_unavailable"
+            if origin(url)!=self.origin or not policy.can_fetch(url):
+                return None,None,"robots_or_scope"
+            run=self.db.execute("SELECT ready_at,recovery_state,recovery_pause_until FROM run WHERE id=1").fetchone()
+            if run["recovery_state"]!="normal":
+                return None,None,"outage_recovery_active"
+            due=max(run["ready_at"],run["recovery_pause_until"])
+            if due>now:
+                return None,due,None
+            row=self.db.execute("INSERT INTO render_request(task_id,attempt,url,kind,started) VALUES(?,?,?,?,?)",
+                               (claim.task_id,claim.attempt,url,kind,now))
+            self.db.execute("UPDATE run SET ready_at=? WHERE id=1",(now+self.profile.request_interval,))
+            return row.lastrowid,None,None
+
+    def finish_render_request(self,identifier,claim,response,now,error=None):
+        with self._write():
+            self._assert_revision()
+            row=self.db.execute("SELECT 1 FROM task WHERE id=? AND token=? AND state='leased' AND lease_until>?",
+                                (claim.task_id,claim.token,now)).fetchone()
+            if not row:
+                raise LostLease(claim.url)
+            status=response.status if response is not None else None
+            changed=self.db.execute("""UPDATE render_request SET finished=?,http_status=?,error=?,reused_from=?,body_bytes=?
+                                       WHERE id=? AND task_id=? AND attempt=? AND finished IS NULL""",
+                                    (now,status,error or (response.error if response is not None else ""),
+                                     response.reused_from if response is not None else None,
+                                     len(response.body) if response is not None else None,identifier,claim.task_id,claim.attempt))
+            if changed.rowcount!=1:
+                raise LostLease(claim.url)
+            if status in {429,503}:
+                due=now+retry_delay(response.header("retry-after"),now,1)
+                self.db.execute("UPDATE run SET ready_at=MAX(ready_at,?) WHERE id=1",(due,))
+
     def finish(self, claim: Claim, response: Response, now: float) -> None:
         retryable = response.retryable and (response.status in RETRYABLE or bool(response.error))
         host_pause = response.status in {429, 503}
@@ -1431,6 +1541,8 @@ class Crawl:
             ]
             deferred_by_kind={row["kind"]:row["n"] for row in self.db.execute(
                 "SELECT kind,COUNT(*) AS n FROM deferred_task GROUP BY kind")}
+            render_requests = [dict(row) for row in self.db.execute(
+                "SELECT render_request.*,task.url AS page_url FROM render_request JOIN task ON task.id=task_id ORDER BY render_request.id")] if self.profile.rendering=="javascript" else []
             profile_changes = [
                 {"revision": row["revision"], "previous": json.loads(row["previous"]), "current": json.loads(row["current"])}
                 for row in self.db.execute("SELECT * FROM profile_change ORDER BY revision")
@@ -1465,6 +1577,14 @@ class Crawl:
             for row in tasks for key in ("resources", "resource")
         ):
             limits.append("resource_discovery_truncated")
+        rendering_counts={}
+        if self.profile.rendering=="javascript":
+            for task in tasks:
+                if task["kind"]=="page" and task["reason"]=="html":
+                    status=task["observation"].get("rendering",{}).get("status","fallback")
+                    rendering_counts[status]=rendering_counts.get(status,0)+1
+            if any(status!="complete" and count for status,count in rendering_counts.items()):
+                limits.append("javascript_rendering_incomplete")
         complete = not any(counts[key] for key in ("pending", "leased", "failed")) and not sitemap_gaps and not limits
         html_pages = sum(row["kind"] == "page" and row["reason"] == "html" for row in tasks)
         return dict(
@@ -1488,6 +1608,8 @@ class Crawl:
             robots_policy_history=robots_history,
             robots_policy={"generation": run_meta["robots_generation"], "checked_at": run_meta["robots_checked_at"]},
             timing_summary_ms=summarize_timings(attempts),
+            **({"rendering":"isolated_javascript","rendering_counts":rendering_counts,
+                "render_requests":render_requests} if self.profile.rendering=="javascript" else {}),
         )
 
     @staticmethod

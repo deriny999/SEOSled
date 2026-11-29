@@ -48,6 +48,8 @@ def coverage_summary(report):
         "counts": counts,
         "html_pages": report.get("html_pages"),
         "sitemap_gaps": len(report.get("sitemap_gaps") or []),
+        "rendering_counts":report.get("rendering_counts",{}),
+        "rendering":report.get("rendering","static_html"),
     }
 
 
@@ -151,8 +153,10 @@ def finish_analysis(workspace, analysis):
     from professional_exports import export_all
     run=workspace.get("run",analysis["run_id"])
     source=workspace.snapshot(run,verify=True)
-    report=json.loads(source.read_text(encoding="utf-8"))
+    with source.open(encoding="utf-8") as stream:
+        report=json.load(stream)
     summary["findings"]=build_index(directory,report,audit,analysis["snapshot_sha256"])
+    del report,audit
     with open_index(directory/"findings.sqlite") as index:
         summary["exports"]=export_all(directory,summary["findings"],run.get("coverage") or {},index)
     with workspace.write() as db:
@@ -189,19 +193,35 @@ def page_analysis(workspace, analysis_id, url):
         db.close()
 
 
-def _registry_rows(workspace,run,report):
-    from findings import collect
+def _registry_index(workspace,run,report,temporary):
     from audit import audit_report
-    from .findings_store import open_index,_decode
-    # Use a ready deep analysis of the same immutable source and engine when possible.
+    from .findings_store import build_index
+    # Reuse a current deep index; otherwise spool evaluations to disk. No
+    # full PASS/UNKNOWN result dictionaries for both snapshots in memory.
     for analysis in workspace.run_detail(run["id"])["analyses"]:
         if (analysis["state"]=="ready" and analysis["profile"]=="deep" and analysis["engine_version"]==APP_VERSION
                 and analysis["snapshot_sha256"]==run["snapshot_sha256"]):
             path=workspace.analysis_dir(analysis)/"findings.sqlite"
             if path.is_file():
-                with open_index(path) as db:
-                    return {row["id"]:_decode(row) for row in db.execute("SELECT * FROM result")}
-    return collect(report,audit_report(report,profile="deep"))
+                return path
+    temporary.mkdir(parents=True)
+    build_index(temporary,report,audit_report(report,profile="deep"),run["snapshot_sha256"])
+    return temporary/"findings.sqlite"
+
+
+def _comparison_rows(left,right):
+    from .findings_store import open_index,_decode
+    # Only FAIL identities and their counterpart evidence can contribute to
+    # the delta. Both databases are opened read-only and query-only.
+    with open_index(left) as db:
+        db.execute("ATTACH DATABASE ? AS later",(right.resolve().as_uri()+"?mode=ro",))
+        try:
+            ids="SELECT id FROM main.result WHERE status='FAIL' UNION SELECT id FROM later.result WHERE status='FAIL'"
+            before={row["id"]:_decode(row) for row in db.execute("SELECT * FROM main.result WHERE id IN ("+ids+")")}
+            after={row["id"]:_decode(row) for row in db.execute("SELECT * FROM later.result WHERE id IN ("+ids+")")}
+        finally:
+            db.execute("DETACH DATABASE later")
+    return before,after
 
 
 def _historical_regressions(workspace,before,delta):
@@ -269,8 +289,11 @@ def compare(workspace, comparison):
         after_report=json.loads(after.read_text(encoding="utf-8"))
         result=compare_reports(before_report,after_report)
         left=workspace.get("run",comparison["before_id"]);right=workspace.get("run",comparison["after_id"])
-        old_rows=_registry_rows(workspace,left,before_report)
-        new_rows=_registry_rows(workspace,right,after_report)
+        with tempfile.TemporaryDirectory(prefix=".comparison-",dir=workspace.root) as folder:
+            folder=Path(folder)
+            left_index=_registry_index(workspace,left,before_report,folder/"before")
+            right_index=_registry_index(workspace,right,after_report,folder/"after")
+            old_rows,new_rows=_comparison_rows(left_index,right_index)
         same_scope=(result["profile"]["status"]=="matched"
                     and (result.get("graph") or {}).get("status")=="complete_within_crawl"
                     and before_report.get("complete") is True and after_report.get("complete") is True

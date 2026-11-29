@@ -19,3 +19,5 @@ Include only intended source files and synthetic fixtures in releases. Do not ar
 
 
 For workspace development, install the optional requirements-ui.txt, run npm ci and npm run build in ui/, and keep ui/dist and node_modules untracked. The application and browser tests use temporary synthetic workspaces and local fixtures. Run the core suite and the optional UI/browser suite before merging. Do not use real customer sites, workspace databases, exports, credentials or browser logs as public test fixtures.
+
+Release builds require a clean tracked checkout and use release_build.py to rebuild the UI and whitelist source/assets. Run the optional actual Chromium tests with its sandbox enabled; do not disable sandboxing to make CI pass. GitHub CI runs on standard public runners. Do not commit build output, operator data or local test/benchmark reports.

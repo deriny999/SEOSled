@@ -25,6 +25,7 @@ _PROFILE_FIELDS = frozenset({
     "schema", "seed", "product_token", "lease_seconds", "request_interval",
     "max_attempts", "max_discovered", "entry_urls",
     "resources", "sitemap_urls", "probe_sitemap", "canonical_targets", "mode", "page_first", "max_pages", "max_assets",
+    "rendering","render_timeout","render_wait","render_max_requests","render_data_urls",
 })
 
 
@@ -53,6 +54,12 @@ def _report_parts(report: dict, label: str) -> tuple[dict[str, dict], list[dict]
 
 
 def _valid_profile_value(key: str, value: Any) -> bool:
+    if key=="rendering":
+        return value in {"static","javascript"} if isinstance(value,str) else False
+    if key in {"render_timeout","render_wait"}:
+        return type(value) in {int,float} and math.isfinite(value) and value>=0
+    if key=="render_max_requests":
+        return type(value) is int and 0<=value<=100
     if key in {"max_pages","max_assets"}:
         return value is None or (type(value) is int and value>0)
     if key == "mode":
@@ -68,14 +75,15 @@ def _valid_profile_value(key: str, value: Any) -> bool:
             isinstance(value, (int, float)) and not isinstance(value, bool)
             and math.isfinite(value) and (value > 0 if key == "lease_seconds" else value >= 0)
         )
-    if key in {"entry_urls", "sitemap_urls"}:
+    if key in {"entry_urls", "sitemap_urls","render_data_urls"}:
         return isinstance(value, list) and all(isinstance(url, str) for url in value)
     return value is not None
 
 
 def _profile_comparison(before: dict, after: dict) -> dict:
     defaults = {"resources": False, "sitemap_urls": [], "probe_sitemap": False, "canonical_targets": False,
-                "mode": "spider", "page_first": False,"max_pages":None,"max_assets":None}
+                "mode": "spider", "page_first": False,"max_pages":None,"max_assets":None,
+                "rendering":"static","render_timeout":60.0,"render_wait":1.0,"render_max_requests":40,"render_data_urls":[]}
     left = {**defaults, **before["profile"]} if isinstance(before.get("profile"), dict) else {}
     right = {**defaults, **after["profile"]} if isinstance(after.get("profile"), dict) else {}
     keys = _PROFILE_FIELDS | set(left) | set(right)
@@ -206,7 +214,7 @@ def _page_fields(task: dict, outgoing: list[dict]) -> dict:
         canonical = _string_list(observation["canonical"])
         if canonical is not _UNKNOWN:
             canonical = sorted(set(canonical))
-    elif observed and task.get("reason") == "html":
+    elif has_complete_html(task):
         # Legacy reports kept all canonical edges; newer reports deduplicate targets.
         canonical = sorted({edge["target"] for edge in outgoing if edge["relation"] == "canonical"})
     else:
@@ -244,8 +252,9 @@ def _page_fields(task: dict, outgoing: list[dict]) -> dict:
     robots = saved.get("robots_evidence")
     agent_values = robots.get("noindex_by_agent", {}) if isinstance(robots, dict) else {}
     agent_values = agent_values if isinstance(agent_values, dict) else {}
-    agents = {"noindex_" + agent: agent_values[agent] if isinstance(agent_values.get(agent), bool) else _UNKNOWN
-              for agent in ("googlebot", "bingbot", "yandex", "yandexbot")}
+    agents = {"noindex_" + agent: agent_values[agent]
+              if isinstance(agent_values.get(agent),bool) and (has_complete_html(task) or agent_values[agent] is True)
+              else _UNKNOWN for agent in ("googlebot","bingbot","yandex","yandexbot")}
     return {
         **agents,
         "http_status": status,

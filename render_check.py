@@ -7,6 +7,7 @@ The extended mode discovers typed dependencies over repeated offline replays.
 from __future__ import annotations
 
 import base64
+from contextlib import contextmanager, nullcontext
 import importlib.util
 import json
 import math
@@ -396,7 +397,7 @@ def _asset_url_reason(page_url, url, resource_type, declared_images=frozenset())
     return ""
 
 
-def _render_with_assets(payload, policy, budget, declared_images=frozenset()):
+def _render_with_assets(payload, policy, budget, declared_images=frozenset(), *, browser_call=None):
     """Discover offline, fetch through the parent, then start a fresh replay.
 
     No request from the worker is forwarded; worker output is merely a list
@@ -409,7 +410,7 @@ def _render_with_assets(payload, policy, budget, declared_images=frozenset()):
     browser_result = None
     for pass_number in range(1, MAX_REPLAY_PASSES + 1):
         payload["assets"] = assets
-        browser_result, error = _run_browser(payload, budget.remaining())
+        browser_result, error = (browser_call or _run_browser)(payload, budget.remaining())
         if error:
             return None, error, discoveries, denied, truncated, pass_number
         if not isinstance(browser_result, dict) or browser_result.get("error"):
@@ -439,7 +440,10 @@ def _render_with_assets(payload, policy, budget, declared_images=frozenset()):
                 truncated = True
                 # Do not fetch candidates we cannot describe in the report.
                 continue
-            reason = _asset_url_reason(payload["document"]["url"], raw_url, resource_type, declared_images)
+            data_request = (payload.get("full_crawl") is True and resource_type in {"fetch","xhr"}
+                            and url in set(payload.get("data_urls",[])))
+            reason = ("" if data_request and origin(raw_url)==origin(payload["document"]["url"])
+                      else _asset_url_reason(payload["document"]["url"], raw_url, resource_type, declared_images))
             if not reason and not policy.can_fetch(raw_url):
                 reason = "robots"
             if not reason and resource_type == "image" and urlsplit(raw_url).path == "/_next/image":
@@ -454,7 +458,8 @@ def _render_with_assets(payload, policy, budget, declared_images=frozenset()):
                 reason = "asset_bytes_limit"
             if not reason:
                 attempts += 1
-                response, transport_error = budget.get("asset", raw_url)
+                kind=("render_data" if data_request else "render_asset") if payload.get("full_crawl") else "asset"
+                response, transport_error = budget.get(kind, raw_url)
                 if response is None or transport_error:
                     reason = transport_error or "fetch_error"
                 elif response.status != 200:
@@ -464,7 +469,9 @@ def _render_with_assets(payload, policy, budget, declared_images=frozenset()):
                     reason = "response_too_large"
                 elif total_bytes + len(response.body) > MAX_ASSET_BYTES_PER_PAGE:
                     reason = "asset_bytes_limit"
-                elif response.header("content-type").split(";", 1)[0].strip().lower() not in _ASSET_TYPES[resource_type][1]:
+                elif data_request and response.header("content-type").split(";",1)[0].strip().lower() not in {"application/json","application/ld+json"}:
+                    reason = "data_content_type"
+                elif not data_request and response.header("content-type").split(";", 1)[0].strip().lower() not in _ASSET_TYPES[resource_type][1]:
                     reason = "asset_content_type"
                 else:
                     entry = _entry(raw_url, response)
@@ -661,6 +668,27 @@ _INIT_BROWSER_SCRIPT = _INIT_SCRIPT + r"""(() => {
   addEventListener('submit', event => { event.preventDefault(); report('form.submit', event.target.action); }, true);
 })();"""
 
+# Keep non-network side effects disabled. Fetch/XHR are left to the
+# offline route interceptor only in explicitly configured full-crawl replay.
+_INIT_CRAWL_SCRIPT = _INIT_SCRIPT + r"""(() => {
+  const report = (name, url = '') => console.debug('__seo_blocked__' + JSON.stringify(
+    {type: name, url: String(url).slice(0,512)}));
+  for (const name of ['EventSource']) {
+    try { Object.defineProperty(globalThis,name,{configurable:false,writable:false,
+      value:function(url){report(name,url);throw new DOMException('Blocked','SecurityError');}}); } catch (_) {}
+  }
+  try { Object.defineProperty(navigator,'sendBeacon',{configurable:false,writable:false,
+    value:(url)=>{report('sendBeacon',url);return false;}}); } catch (_) {}
+  try { Object.defineProperty(globalThis,'open',{configurable:false,writable:false,
+    value:(url)=>{report('window.open',url);return null;}}); } catch (_) {}
+  for (const name of ['submit','requestSubmit']) {
+    try { Object.defineProperty(HTMLFormElement.prototype,name,{configurable:false,writable:false,
+      value:function(){report('form.'+name,this.action);}}); } catch (_) {}
+  }
+  addEventListener('submit',event=>{event.preventDefault();report('form.submit',event.target.action);},true);
+})();"""
+
+
 _EXTRACT_SCRIPT = r"""extended => {
   let truncated = false;
   const clean = value => {
@@ -730,28 +758,9 @@ def _snapshot(raw, page_url):
     return result
 
 
-def _worker(payload):
-    # Lazy import keeps the static crawler usable without Playwright installed.
-    try:
-        from playwright.sync_api import sync_playwright
-    except ImportError:
-        return {"error": "playwright_not_installed"}
-
-    document = payload["document"]
-    scripts = {row["url"]: row for row in payload["scripts"]}
-    extended = payload.get("mode") == "browser"
-    assets = {(row["url"], row["type"]): row for row in payload.get("assets", [])}
-    blocked, errors, discovered = [], [], []
-    discovered_keys = set()
-    truncated = [False]
-    accessibility_result = None
-
-    def record(bucket, item):
-        if len(blocked) + len(errors) < MAX_EVENTS:
-            bucket.append(item)
-        else:
-            truncated[0] = True
-
+@contextmanager
+def _browser_session(payload):
+    from playwright.sync_api import sync_playwright
     # Reserve a port without listening. Chromium's proxy has nowhere to connect;
     # <-loopback> removes Chromium's implicit local-address proxy bypass.
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as dead_proxy:
@@ -768,112 +777,157 @@ def _worker(payload):
                       "--host-resolver-rules=MAP * ~NOTFOUND",
                       "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"],
             )
-            snapshots = []
             try:
-                for enabled in (False, True):
-                    phase = "rendered" if enabled else "static"
-                    context = browser.new_context(java_script_enabled=enabled, offline=True,
-                                                  service_workers="block", accept_downloads=False,
-                                                  user_agent=payload["user_agent"])
-                    try:
-                        context.add_init_script(_INIT_BROWSER_SCRIPT if extended else _INIT_SCRIPT)
-
-                        def on_websocket(ws):
-                            record(blocked, {"phase": phase, "url": ws.url[:4096], "type": "websocket",
-                                             "reason": "network_disabled"})
-                            ws.close()
-
-                        context.route_web_socket("**/*", on_websocket)
-                        page = context.new_page()
-                        served_document = [False]
-
-                        def intercept(route):
-                            request = route.request
-                            url = _wire_url(request.url)
-                            if (request.method == "GET" and request.is_navigation_request()
-                                    and request.frame == page.main_frame and not served_document[0]
-                                    and url == document["url"]):
-                                served_document[0] = True
-                                route.fulfill(status=200, headers=document["headers"],
-                                              body=base64.b64decode(document["body"]))
-                            elif (request.method == "GET" and request.resource_type == "script"
-                                  and not extended and url in scripts):
-                                entry = scripts[url]
-                                route.fulfill(status=200, headers=entry["headers"],
-                                              body=base64.b64decode(entry["body"]))
-                            elif (extended and request.method == "GET" and not request.is_navigation_request()
-                                  and (url, request.resource_type) in assets):
-                                entry = assets[(url, request.resource_type)]
-                                route.fulfill(status=200, headers=entry["headers"],
-                                              body=base64.b64decode(entry["body"]))
-                            else:
-                                if (extended and request.method == "GET" and not request.is_navigation_request()
-                                        and request.resource_type in _ASSET_TYPES):
-                                    key = (url, request.resource_type)
-                                    if len(request.url) > 4096:
-                                        truncated[0] = True
-                                    elif key not in discovered_keys:
-                                        discovered_keys.add(key)
-                                        if len(discovered) < MAX_EVENTS:
-                                            discovered.append({"phase": phase, "url": request.url[:4096],
-                                                               "type": request.resource_type})
-                                        else:
-                                            truncated[0] = True
-                                record(blocked, {"phase": phase, "url": request.url[:4096],
-                                                 "type": request.resource_type,
-                                                 "method": request.method, "reason": "network_disabled"})
-                                route.abort("blockedbyclient")
-
-                        def on_console(message):
-                            text = message.text
-                            if text.startswith("__seo_blocked__"):
-                                try:
-                                    item = json.loads(text[len("__seo_blocked__"):])
-                                    record(blocked, {"phase": phase, "type": item.get("type", "api"),
-                                                     "url": str(item.get("url", ""))[:4096],
-                                                     "reason": "network_disabled"})
-                                except ValueError:
-                                    pass
-                            elif message.type == "error":
-                                # DevTools emits this diagnostic for our route.abort. Keep
-                                # it in blocked_resources, but do not mislabel it as a JS
-                                # error. A matching console.error from page code stays.
-                                location = message.location
-                                resource_error = text in {
-                                    "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT",
-                                    "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT.Inspector",
-                                }
-                                is_blocked_resource = (location.get("line", 0) == 0
-                                    and location.get("column", 0) == 0
-                                    and any(item.get("phase") == phase and item.get("url") == location.get("url")
-                                            for item in blocked))
-                                if not (resource_error and is_blocked_resource):
-                                    record(errors, {"phase": phase, "type": "console", "message": text[:512]})
-
-                        context.route("**/*", intercept)
-                        page.on("console", on_console)
-                        page.on("pageerror", lambda error: record(
-                            errors, {"phase": phase, "type": "javascript", "message": str(error)[:512]}))
-                        page.goto(document["url"], wait_until="domcontentloaded", timeout=30_000)
-                        if enabled and payload["wait_seconds"]:
-                            page.wait_for_timeout(payload["wait_seconds"] * 1000)
-                        raw = page.evaluate(_EXTRACT_SCRIPT, extended)
-                        truncated[0] = truncated[0] or bool(raw["truncated"])
-                        snapshots.append(_snapshot(raw, document["url"]))
-                        if enabled and payload.get("accessibility"):
-                            try:
-                                from web_quality import audit_accessibility
-                                html = page.content()
-                                accessibility_result = audit_accessibility(html, source="isolated_rendered_dom")
-                            except Exception as exc:
-                                accessibility_result = {"status": "failed", "reason":
-                                                        "accessibility_error:" + type(exc).__name__}
-                    finally:
-                        context.close()
+                yield browser
             finally:
                 browser.close()
-    result = {"static": snapshots[0], "rendered": snapshots[1], "blocked_resources": blocked,
-              "errors": errors, "events_truncated": truncated[0]}
+
+
+def _worker(payload, shared_browser=None):
+    # Lazy import keeps the static crawler usable without Playwright installed.
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError:
+        return {"error": "playwright_not_installed"}
+
+    document = payload["document"]
+    scripts = {row["url"]: row for row in payload["scripts"]}
+    extended = payload.get("mode") == "browser"
+    full_crawl = payload.get("full_crawl") is True
+    allowed_data = set(payload.get("data_urls",[])) if full_crawl else set()
+    rendered_html = None
+    assets = {(row["url"], row["type"]): row for row in payload.get("assets", [])}
+    blocked, errors, discovered = [], [], []
+    discovered_keys = set()
+    truncated = [False]
+    accessibility_result = None
+
+    def record(bucket, item):
+        if len(blocked) + len(errors) < MAX_EVENTS:
+            bucket.append(item)
+        else:
+            truncated[0] = True
+
+    with (nullcontext(shared_browser) if shared_browser is not None else _browser_session(payload)) as browser:
+        snapshots = []
+        for enabled in ((True,) if full_crawl else (False, True)):
+            phase = "rendered" if enabled else "static"
+            context = browser.new_context(java_script_enabled=enabled, offline=True,
+                                          service_workers="block", accept_downloads=False,
+                                          user_agent=payload["user_agent"])
+            try:
+                context.add_init_script(_INIT_CRAWL_SCRIPT if full_crawl else _INIT_BROWSER_SCRIPT if extended else _INIT_SCRIPT)
+
+                def on_websocket(ws):
+                    record(blocked, {"phase": phase, "url": ws.url[:4096], "type": "websocket",
+                                     "reason": "network_disabled"})
+                    ws.close()
+
+                context.route_web_socket("**/*", on_websocket)
+                page = context.new_page()
+                served_document = [False]
+
+                def intercept(route):
+                    request = route.request
+                    url = _wire_url(request.url)
+                    if (request.method == "GET" and request.is_navigation_request()
+                            and request.frame == page.main_frame and not served_document[0]
+                            and url == document["url"]):
+                        served_document[0] = True
+                        route.fulfill(status=200, headers=document["headers"],
+                                      body=base64.b64decode(document["body"]))
+                    elif (request.method == "GET" and request.resource_type == "script"
+                          and not extended and url in scripts):
+                        entry = scripts[url]
+                        route.fulfill(status=200, headers=entry["headers"],
+                                      body=base64.b64decode(entry["body"]))
+                    elif (extended and request.method == "GET" and not request.is_navigation_request()
+                          and (url, request.resource_type) in assets
+                          and (request.resource_type not in {"fetch","xhr"} or url in allowed_data)):
+                        entry = assets[(url, request.resource_type)]
+                        route.fulfill(status=200, headers=entry["headers"],
+                                      body=base64.b64decode(entry["body"]))
+                    else:
+                        if (extended and request.method == "GET" and not request.is_navigation_request()
+                                and (request.resource_type in _ASSET_TYPES
+                                     or (full_crawl and request.resource_type in {"fetch","xhr"} and url in allowed_data))):
+                            key = (url, request.resource_type)
+                            if len(request.url) > 4096:
+                                truncated[0] = True
+                            elif key not in discovered_keys:
+                                discovered_keys.add(key)
+                                if len(discovered) < MAX_EVENTS:
+                                    discovered.append({"phase": phase, "url": request.url[:4096],
+                                                       "type": request.resource_type})
+                                else:
+                                    truncated[0] = True
+                        record(blocked, {"phase": phase, "url": request.url[:4096],
+                                         "type": request.resource_type,
+                                         "method": request.method, "reason": "network_disabled"})
+                        route.abort("blockedbyclient")
+
+                def on_console(message):
+                    text = message.text
+                    if text.startswith("__seo_blocked__"):
+                        try:
+                            item = json.loads(text[len("__seo_blocked__"):])
+                            record(blocked, {"phase": phase, "type": item.get("type", "api"),
+                                             "url": str(item.get("url", ""))[:4096],
+                                             "reason": "network_disabled"})
+                        except ValueError:
+                            pass
+                    elif message.type == "error":
+                        # DevTools emits this diagnostic for our route.abort. Keep
+                        # it in blocked_resources, but do not mislabel it as a JS
+                        # error. A matching console.error from page code stays.
+                        location = message.location
+                        resource_error = text in {
+                            "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT",
+                            "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT.Inspector",
+                        }
+                        is_blocked_resource = (location.get("line", 0) == 0
+                            and location.get("column", 0) == 0
+                            and any(item.get("phase") == phase and item.get("url") == location.get("url")
+                                    for item in blocked))
+                        if not (resource_error and is_blocked_resource):
+                            record(errors, {"phase": phase, "type": "console", "message": text[:512]})
+
+                context.route("**/*", intercept)
+                page.on("console", on_console)
+                page.on("pageerror", lambda error: record(
+                    errors, {"phase": phase, "type": "javascript", "message": str(error)[:512]}))
+                page.goto(document["url"], wait_until="domcontentloaded", timeout=30_000)
+                if enabled and payload["wait_seconds"]:
+                    page.wait_for_timeout(payload["wait_seconds"] * 1000)
+                if full_crawl:
+                    # Serialize the real DOM only within the document bound.
+                    # Python validates UTF-8 bytes again before analysis.
+                    rendered_html = page.evaluate("""limit => {
+                        const html = document.documentElement?.outerHTML || '';
+                        return html.length <= limit ? html : null;
+                    }""",MAX_DOCUMENT_BYTES)
+                    if rendered_html is None or page.url != document["url"]:
+                        truncated[0] = True
+                        rendered_html = None
+                else:
+                    raw = page.evaluate(_EXTRACT_SCRIPT, extended)
+                    truncated[0] = truncated[0] or bool(raw["truncated"])
+                    snapshots.append(_snapshot(raw, document["url"]))
+                if enabled and payload.get("accessibility"):
+                    try:
+                        from web_quality import audit_accessibility
+                        html = page.content()
+                        accessibility_result = audit_accessibility(html, source="isolated_rendered_dom")
+                    except Exception as exc:
+                        accessibility_result = {"status": "failed", "reason":
+                                                "accessibility_error:" + type(exc).__name__}
+            finally:
+                context.close()
+    result = {"blocked_resources": blocked,"errors":errors,"events_truncated":truncated[0]}
+    if full_crawl:
+        result["rendered_html"]=rendered_html
+    else:
+        result.update(static=snapshots[0],rendered=snapshots[1])
     if extended:
         result["discovered_resources"] = discovered
     if payload.get("accessibility"):
@@ -891,5 +945,42 @@ def _worker_main():
     sys.stdout.write(json.dumps(result, ensure_ascii=True, allow_nan=False))
 
 
+# JSON-lines protocol, used only by the local parent process. One bounded
+# payload/result at a time, fresh browser context on every replay.
+_STREAM_LIMIT = 32*1024*1024
+
+
+def _crawl_worker_main():
+    try:
+        first=sys.stdin.buffer.readline(_STREAM_LIMIT+1)
+        if not first or len(first)>_STREAM_LIMIT:
+            return
+        payload=json.loads(first)
+        if payload.get("full_crawl") is not True:
+            return
+        with _browser_session(payload) as browser:
+            for _ in range(64):
+                if payload.get("full_crawl") is not True:
+                    return
+                result=_worker(payload,shared_browser=browser)
+                data=json.dumps(result,ensure_ascii=True,allow_nan=False).encode("utf-8")
+                if len(data)>=_STREAM_LIMIT:
+                    data=b'{"error":"browser_output_limit"}'
+                sys.stdout.buffer.write(data+b"\n")
+                sys.stdout.buffer.flush()
+                raw=sys.stdin.buffer.readline(_STREAM_LIMIT+1)
+                if not raw or len(raw)>_STREAM_LIMIT:
+                    return
+                payload=json.loads(raw)
+    except Exception as exc:
+        try:
+            sys.stdout.write(json.dumps({"error":"browser_error:"+type(exc).__name__})+"\n")
+            sys.stdout.flush()
+        except Exception:
+            pass
+
+
 if __name__ == "__main__" and sys.argv[1:] == ["--worker"]:
     _worker_main()
+elif __name__ == "__main__" and sys.argv[1:] == ["--crawl-worker"]:
+    _crawl_worker_main()

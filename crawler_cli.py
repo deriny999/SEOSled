@@ -20,7 +20,7 @@ from crawl_status import read_progress, read_tasks
 from url_resolution import normalize_retrieval_url
 
 
-VERSION = "0.2.0-dev.4"
+VERSION = "0.2.0-rc.1"
 PRODUCT_TOKEN = "SeoAuditCrawler"
 DEFAULT_ASSET_BYTES = 8 * 1024 * 1024
 
@@ -121,10 +121,17 @@ def run_live(args: argparse.Namespace) -> int:
         notes = json.loads(dom_report.read_text(encoding="utf-8-sig"))
         extra_entries.extend(dom_entries(notes, args.seed, args.dom_entry_limit))
     max_asset_bytes = getattr(args, "max_asset_bytes", DEFAULT_ASSET_BYTES)
+    rendering=getattr(args,"rendering","static")
+    render_timeout=getattr(args,"render_timeout",60.0)
+    from url_resolution import resolve_reference
+    approved=getattr(args,"render_data_url",[])
+    if any(not url.strip() or "#" in url or "\\" in url or len(url)>4096 for url in approved):
+        raise ValueError("invalid exact JSON URL")
+    data_urls=tuple(dict.fromkeys(resolve_reference(args.seed,url) for url in approved))
     profile = Profile(
         seed=args.seed,
         product_token=PRODUCT_TOKEN,
-        lease_seconds=max(30, args.timeout + 15),
+        lease_seconds=max(30,args.timeout+15+(render_timeout if rendering=="javascript" else 0)),
         request_interval=args.interval,
         max_attempts=args.max_attempts,
         max_discovered=args.max_discovered,
@@ -136,6 +143,8 @@ def run_live(args: argparse.Namespace) -> int:
         mode=getattr(args, "mode", "spider"),
         page_first=not getattr(args, "resources_first", False),
         max_pages=getattr(args,"max_pages",None),max_assets=getattr(args,"max_assets",None),
+        rendering=rendering,render_timeout=render_timeout,render_wait=getattr(args,"render_wait",1.0),
+        render_max_requests=getattr(args,"render_max_requests",40),render_data_urls=data_urls,
     )
     args.db.parent.mkdir(parents=True, exist_ok=True)
     started_at = datetime.now(timezone.utc).isoformat()
@@ -336,6 +345,11 @@ def main() -> int:
     crawl.add_argument("--output", type=Path)
     crawl.add_argument("--entry", action="append", default=[], help="Same-origin priority URL or path.")
     crawl.add_argument("--mode", choices=("spider", "list"), default="spider")
+    crawl.add_argument("--rendering",choices=("static","javascript"),default="static")
+    crawl.add_argument("--render-timeout",type=float,default=60.0,help="Per-page isolated browser deadline (seconds).")
+    crawl.add_argument("--render-wait",type=float,default=1.0,help="DOM stabilization wait (seconds).")
+    crawl.add_argument("--render-max-requests",type=int,default=40,help="Maximum dependency requests per rendered page.")
+    crawl.add_argument("--render-data-url",action="append",default=[],help="Explicit exact same-origin JSON GET URL; repeatable.")
     crawl.add_argument("--url-file", action="append", type=Path, default=[], help="UTF-8 TXT or CSV with URL/Address column.")
     crawl.add_argument("--resources-first", action="store_true", help="Use resource-first queue ordering.")
     crawl.add_argument("--adjust-run-limits", action="store_true", help="Explicitly increase discovery budget or adjust pacing/lease/order when no task is leased.")
