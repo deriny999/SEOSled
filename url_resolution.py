@@ -1,0 +1,163 @@
+#!/usr/bin/env python3
+"""Conservative HTTP(S) URI resolution helpers for audit crawlers.
+
+The resolver follows RFC 3986 section 5 reference resolution for hierarchical
+URLs and deliberately preserves empty path segments (for example ``/a//b``).
+Only generic-safe normalization is applied: scheme/host case and fragment
+removal. Path case, repeated separators and query strings are not collapsed.
+Malformed authorities are preserved instead of being silently rewritten into
+a different valid URL.
+"""
+from __future__ import annotations
+
+import urllib.parse
+
+import idna
+
+
+def normalize_retrieval_url(url: str) -> str:
+    if not url:
+        return ""
+    raw = str(url).strip()
+    try:
+        parts = urllib.parse.urlsplit(raw)
+    except ValueError:
+        return raw.split("#", 1)[0]
+
+    scheme = parts.scheme.lower()
+    netloc = parts.netloc
+    if parts.hostname:
+        prefix = netloc.rsplit("@", 1)[0] + "@" if "@" in netloc else ""
+        host = parts.hostname.lower()
+        if not host.isascii():
+            try:
+                host = idna.encode(host).decode("ascii")
+            except idna.IDNAError:
+                return raw.split("#", 1)[0]
+        if ":" in host and not host.startswith("["):
+            host = f"[{host}]"
+        try:
+            parsed_port = parts.port
+        except ValueError:
+            # Invalid port syntax is evidence. Do not turn it into another URL.
+            return raw.split("#", 1)[0]
+        port = f":{parsed_port}" if parsed_port is not None else ""
+        netloc = f"{prefix}{host}{port}"
+
+    path = parts.path
+    if scheme in {"http", "https"} and netloc and path == "":
+        path = "/"
+    normalized = urllib.parse.urlunsplit((scheme, netloc, path, parts.query, ""))
+    return normalized + "?" if not parts.query and "?" in raw.split("#", 1)[0] else normalized
+
+
+def _remove_last_segment(path: str) -> str:
+    index = path.rfind("/")
+    if index < 0:
+        return ""
+    return path[:index]
+
+
+def remove_dot_segments(path: str) -> str:
+    """RFC 3986 section 5.2.4 without collapsing empty path segments."""
+    input_buffer = path
+    output = ""
+    while input_buffer:
+        if input_buffer.startswith("../"):
+            input_buffer = input_buffer[3:]
+        elif input_buffer.startswith("./"):
+            input_buffer = input_buffer[2:]
+        elif input_buffer.startswith("/./"):
+            input_buffer = "/" + input_buffer[3:]
+        elif input_buffer == "/.":
+            input_buffer = "/"
+        elif input_buffer.startswith("/../"):
+            input_buffer = "/" + input_buffer[4:]
+            output = _remove_last_segment(output)
+        elif input_buffer == "/..":
+            input_buffer = "/"
+            output = _remove_last_segment(output)
+        elif input_buffer in {".", ".."}:
+            input_buffer = ""
+        else:
+            if input_buffer.startswith("/"):
+                next_slash = input_buffer.find("/", 1)
+            else:
+                next_slash = input_buffer.find("/")
+            if next_slash < 0:
+                output += input_buffer
+                input_buffer = ""
+            else:
+                output += input_buffer[:next_slash]
+                input_buffer = input_buffer[next_slash:]
+    return output
+
+
+def _merge_paths(base: urllib.parse.SplitResult, ref_path: str) -> str:
+    if base.netloc and base.path == "":
+        return "/" + ref_path
+    index = base.path.rfind("/")
+    if index < 0:
+        return ref_path
+    return base.path[: index + 1] + ref_path
+
+
+def resolve_reference(base_url: str, reference: str) -> str:
+    """Resolve a URI reference according to RFC 3986 section 5.2.
+
+    Unlike ``urllib.parse.urljoin`` in some empty-segment cases, this helper
+    preserves repeated path separators. The fragment is removed because it does
+    not alter the HTTP representation retrieved by this crawler.
+    """
+    base_raw = normalize_retrieval_url(base_url)
+    ref_raw = str(reference or "").strip()
+    try:
+        base = urllib.parse.urlsplit(base_raw)
+        ref = urllib.parse.urlsplit(ref_raw)
+    except ValueError:
+        return ref_raw.split("#", 1)[0]
+
+    ref_without_fragment = ref_raw.split("#", 1)[0]
+    ref_has_query = "?" in ref_without_fragment
+    target_has_query = ref_has_query
+
+    if ref.scheme:
+        target = urllib.parse.SplitResult(
+            ref.scheme,
+            ref.netloc,
+            remove_dot_segments(ref.path),
+            ref.query,
+            "",
+        )
+    elif ref.netloc:
+        target = urllib.parse.SplitResult(
+            base.scheme,
+            ref.netloc,
+            remove_dot_segments(ref.path),
+            ref.query,
+            "",
+        )
+    else:
+        if ref.path == "":
+            target_path = base.path
+            target_query = ref.query if ref_has_query else base.query
+            target_has_query = ref_has_query or "?" in base_raw
+        else:
+            target_path = (
+                remove_dot_segments(ref.path)
+                if ref.path.startswith("/")
+                else remove_dot_segments(_merge_paths(base, ref.path))
+            )
+            target_query = ref.query
+        target = urllib.parse.SplitResult(
+            base.scheme,
+            base.netloc,
+            target_path,
+            target_query,
+            "",
+        )
+
+    resolved = urllib.parse.urlunsplit(target)
+    if target_has_query and not target.query:
+        resolved += "?"
+    return normalize_retrieval_url(resolved)

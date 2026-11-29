@@ -1,0 +1,895 @@
+"""Bounded, opt-in comparison of initial HTML and a JavaScript-rendered DOM.
+
+All HTTP requests are made by the supplied, independently configured transport.
+The browser gets only previously fetched snapshots and never a network route.
+The extended mode discovers typed dependencies over repeated offline replays.
+"""
+from __future__ import annotations
+
+import base64
+import importlib.util
+import json
+import math
+import os
+import signal
+import socket
+import subprocess
+import sys
+import time
+from html.parser import HTMLParser
+from pathlib import Path
+from urllib.parse import parse_qsl, urlsplit
+
+import httpx
+
+from crawler import Claim, MAX_DOCUMENT_BYTES, REDIRECTS, decode_document, inspect_response, origin, retry_delay
+from robots_rfc9309 import RobotsPolicy
+from url_resolution import normalize_retrieval_url, resolve_reference
+
+
+MAX_PAGES = 10
+MAX_REQUESTS = 100
+MAX_SCRIPTS_PER_PAGE = 16
+MAX_ASSETS_PER_PAGE = 40
+MAX_ASSET_BYTES_PER_PAGE = 8 * 1024 * 1024
+MAX_REPLAY_PASSES = 6
+MAX_EVENTS = 100
+PRODUCT_TOKEN = "SeoAuditCrawler"
+
+# Check both the requested resource type and the response Content-Type. These
+# extensions intentionally exclude API endpoints and extensionless scripts.
+_ASSET_TYPES = {
+    "script": ({".js", ".mjs"}, {"application/javascript", "text/javascript",
+                                 "application/ecmascript", "text/ecmascript",
+                                 "application/x-javascript"}),
+    "stylesheet": ({".css"}, {"text/css"}),
+    "image": ({".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".svg", ".ico"},
+              {"image/png", "image/jpeg", "image/gif", "image/webp", "image/avif",
+               "image/svg+xml", "image/x-icon", "image/vnd.microsoft.icon"}),
+    "font": ({".woff", ".woff2", ".ttf", ".otf"},
+             {"font/woff", "font/woff2", "font/ttf", "font/otf", "application/font-woff",
+              "application/x-font-woff", "application/x-font-ttf", "application/vnd.ms-opentype"}),
+}
+
+
+def select_sample(seed: str, paths=None, crawl_report=None, limit: int = 3) -> list[str]:
+    """Choose explicit paths, or lexically sorted observed HTML pages, deterministically."""
+    if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= MAX_PAGES:
+        raise ValueError(f"limit must be between 1 and {MAX_PAGES}")
+    seed = normalize_retrieval_url(seed)
+    scope = origin(seed)
+    if scope is None:
+        raise ValueError("seed must be a single HTTP(S) origin without credentials")
+    if paths:
+        candidates = [resolve_reference(seed, path) for path in paths]
+    elif crawl_report is not None:
+        if not isinstance(crawl_report, dict) or not isinstance(crawl_report.get("tasks"), list):
+            raise ValueError("crawl report must contain tasks")
+        report_seed = crawl_report.get("profile", {}).get("seed", "")
+        if origin(report_seed) != scope:
+            raise ValueError("crawl report origin differs from seed")
+        candidates = sorted({normalize_retrieval_url(row.get("url", ""))
+                             for row in crawl_report["tasks"] if isinstance(row, dict)
+                             and row.get("kind") == "page" and row.get("state") == "done"
+                             and row.get("reason") == "html"})
+    else:
+        candidates = [seed]
+    selected = []
+    for url in candidates:
+        if origin(url) != scope:
+            raise ValueError("every selected URL must have the seed origin")
+        if url not in selected:
+            selected.append(url)
+    return selected[:limit]
+
+
+class _SourceScripts(HTMLParser):
+    """Only script tags present in the original document can cause a fetch."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.base = None
+        self.scripts = []
+        self.inactive = []
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag in {"template", "noscript", "svg", "math"}:
+            self.inactive.append(tag)
+        if self.inactive:
+            return
+        if tag == "base" and self.base is None and "href" in attrs:
+            self.base = attrs.get("href") or ""
+        if tag != "script" or not attrs.get("src"):
+            return
+        script_type = (attrs.get("type") or "").strip().lower().split(";", 1)[0]
+        if script_type in {"", "module", "text/javascript", "application/javascript",
+                           "text/ecmascript", "application/ecmascript", "text/jscript",
+                           "application/x-javascript"}:
+            self.scripts.append(attrs["src"])
+
+    def handle_endtag(self, tag):
+        if self.inactive and tag == self.inactive[-1]:
+            self.inactive.pop()
+
+
+def _wire_url(url: str) -> str:
+    """Match Chromium's percent-encoded wire URLs without folding query variants."""
+    try:
+        return str(httpx.URL(normalize_retrieval_url(url)))
+    except (httpx.InvalidURL, ValueError):
+        return ""
+
+
+def _headers(response) -> dict:
+    # The transport already decoded the body. Do not replay content-length,
+    # encoding, cookies, redirects, or other ambient state into the browser.
+    names = ("content-type", "content-security-policy", "x-content-type-options")
+    return {name: response.header(name) for name in names if response.header(name)}
+
+
+def _entry(url: str, response) -> dict:
+    return {"url": _wire_url(url), "body": base64.b64encode(response.body).decode("ascii"),
+            "headers": _headers(response)}
+
+
+class _Budget:
+    def __init__(self, fetch, max_requests, interval, max_seconds):
+        self.fetch = fetch
+        self.max_requests = max_requests
+        self.interval = interval
+        self.deadline = time.monotonic() + max_seconds
+        self.next_start = 0.0
+        self.requests = []
+
+    def remaining(self):
+        return max(0.0, self.deadline - time.monotonic())
+
+    def get(self, kind, url):
+        if len(self.requests) >= self.max_requests:
+            return None, "request_budget"
+        delay = max(0.0, self.next_start - time.monotonic())
+        if delay >= self.remaining():
+            return None, "time_budget"
+        if delay:
+            time.sleep(delay)
+        remaining = self.remaining()
+        if remaining <= 0:
+            return None, "time_budget"
+        claim = Claim(len(self.requests) + 1, kind, url, 1, "render-check")
+        started = time.monotonic()
+        self.next_start = started + self.interval
+        try:
+            response = self.fetch(claim, deadline_seconds=remaining)
+        except Exception as exc:
+            self.requests.append({"kind": kind, "url": url, "status": None,
+                                  "error": "transport_exception:" + type(exc).__name__})
+            return None, "transport_exception"
+        self.requests.append({"kind": kind, "url": url, "status": response.status,
+                              "error": response.error})
+        if response.status in {429, 503}:
+            retry_after = response.header("retry-after")
+            if retry_after:
+                self.next_start = max(self.next_start,
+                                      time.monotonic() + retry_delay(retry_after, time.time(), 1))
+        return response, response.error
+
+
+def _robots(seed, budget, product_token):
+    current = resolve_reference(seed, "/robots.txt")
+    seen = set()
+    for _ in range(6):
+        if current in seen:
+            return None, {"status": "failed", "reason": "robots_redirect_loop", "url": current}
+        seen.add(current)
+        response, error = budget.get("robots", current)
+        if response is None or error:
+            return None, {"status": "failed", "reason": error or "robots_unavailable", "url": current}
+        if response.status in REDIRECTS:
+            target = resolve_reference(current, response.header("location"))
+            if not response.header("location").strip() or origin(target) != origin(seed):
+                return None, {"status": "failed", "reason": "robots_redirect_out_of_scope", "url": current}
+            current = target
+            continue
+        observation = inspect_response(Claim(0, "robots", current, 1, ""), response)
+        if observation.state != "done":
+            return None, {"status": "failed", "reason": observation.reason, "url": current,
+                          "http_status": response.status}
+        policy = RobotsPolicy.parse(observation.data["robots"], product_token)
+        return policy, {"status": "ok", "reason": observation.reason, "url": current,
+                        "http_status": response.status}
+    return None, {"status": "failed", "reason": "robots_redirect_limit", "url": current}
+
+
+def _prepare_scripts(page_url, response, policy, budget):
+    parser = _SourceScripts()
+    parser.feed(decode_document(response.body, response.header("content-type")))
+    parser.close()
+    base = resolve_reference(page_url, parser.base) if parser.base is not None else page_url
+    if origin(base) is None:
+        base = page_url
+    scripts, blocked, seen = [], [], set()
+    attempts = 0
+    for raw in parser.scripts:
+        url = resolve_reference(base, raw)
+        wire_url = _wire_url(url)
+        if wire_url in seen:
+            continue
+        seen.add(wire_url)
+        if origin(url) != origin(page_url):
+            blocked.append({"url": url, "type": "script", "reason": "out_of_scope"})
+        elif not urlsplit(url).path.lower().endswith((".js", ".mjs")):
+            blocked.append({"url": url, "type": "script", "reason": "script_extension"})
+        elif not policy.can_fetch(url):
+            blocked.append({"url": url, "type": "script", "reason": "robots"})
+        elif attempts >= MAX_SCRIPTS_PER_PAGE:
+            blocked.append({"url": url, "type": "script", "reason": "script_limit"})
+        else:
+            attempts += 1
+            script_response, error = budget.get("script", url)
+            if script_response is None or error:
+                blocked.append({"url": url, "type": "script", "reason": error or "fetch_error"})
+            elif script_response.status != 200:
+                blocked.append({"url": url, "type": "script", "reason": "http_status",
+                                "http_status": script_response.status})
+            elif len(script_response.body) > MAX_DOCUMENT_BYTES:
+                blocked.append({"url": url, "type": "script", "reason": "response_too_large"})
+            else:
+                scripts.append(_entry(url, script_response))
+    return scripts, blocked[:MAX_EVENTS], len(blocked) > MAX_EVENTS
+
+
+def _windows_job(process):
+    """Kill every browser descendant when the handle is closed, including on timeout."""
+    import ctypes
+    from ctypes import wintypes
+
+    class Basic(ctypes.Structure):
+        _fields_ = [("PerProcessUserTimeLimit", ctypes.c_int64), ("PerJobUserTimeLimit", ctypes.c_int64),
+                    ("LimitFlags", wintypes.DWORD), ("MinimumWorkingSetSize", ctypes.c_size_t),
+                    ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", wintypes.DWORD),
+                    ("Affinity", ctypes.c_size_t), ("PriorityClass", wintypes.DWORD),
+                    ("SchedulingClass", wintypes.DWORD)]
+
+    class IoCounters(ctypes.Structure):
+        _fields_ = [(name, ctypes.c_uint64) for name in
+                    ("ReadOperationCount", "WriteOperationCount", "OtherOperationCount",
+                     "ReadTransferCount", "WriteTransferCount", "OtherTransferCount")]
+
+    class Extended(ctypes.Structure):
+        _fields_ = [("BasicLimitInformation", Basic), ("IoInfo", IoCounters),
+                    ("ProcessMemoryLimit", ctypes.c_size_t), ("JobMemoryLimit", ctypes.c_size_t),
+                    ("PeakProcessMemoryUsed", ctypes.c_size_t), ("PeakJobMemoryUsed", ctypes.c_size_t)]
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+    kernel.CreateJobObjectW.restype = wintypes.HANDLE
+    kernel.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+    kernel.SetInformationJobObject.restype = wintypes.BOOL
+    kernel.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+    kernel.AssignProcessToJobObject.restype = wintypes.BOOL
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel.CloseHandle.restype = wintypes.BOOL
+    job = kernel.CreateJobObjectW(None, None)
+    if not job:
+        raise OSError(ctypes.get_last_error(), "CreateJobObjectW")
+    info = Extended()
+    info.BasicLimitInformation.LimitFlags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    if (not kernel.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info))
+            or not kernel.AssignProcessToJobObject(job, wintypes.HANDLE(int(process._handle)))):
+        error = ctypes.get_last_error()
+        kernel.CloseHandle(job)
+        raise OSError(error, "Unable to contain browser process")
+    closed = [False]
+
+    def close():
+        if not closed[0]:
+            closed[0] = True
+            kernel.CloseHandle(job)
+
+    return close
+
+
+def _run_browser(payload, timeout):
+    if timeout <= 0:
+        return None, "time_budget"
+    options = {"stdin": subprocess.PIPE, "stdout": subprocess.PIPE, "stderr": subprocess.PIPE}
+    if os.name != "nt":
+        options["start_new_session"] = True
+    process = subprocess.Popen([sys.executable, "-B", str(Path(__file__).resolve()), "--worker"], **options)
+    try:
+        if os.name == "nt":
+            try:
+                close_tree = _windows_job(process)
+            except Exception:
+                process.kill()
+                process.communicate()
+                return None, "browser_process_isolation_unavailable"
+        else:
+            def close_tree():
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+        try:
+            data = json.dumps(payload, ensure_ascii=True).encode("utf-8")
+            stdout, _stderr = process.communicate(data, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            close_tree()
+            process.communicate()
+            return None, "browser_timeout"
+        finally:
+            close_tree()
+        if process.returncode:
+            return None, "browser_worker_failed"
+        try:
+            return json.loads(stdout.decode("utf-8")), ""
+        except (ValueError, UnicodeError):
+            return None, "browser_worker_invalid_output"
+    except BaseException:
+        if process.poll() is None:
+            process.kill()
+            process.communicate()
+        raise
+
+
+def _declared_image_urls(page_url, response):
+    """Collect exact image declarations using the document's effective base."""
+    from resource_audit import extract_html_resources
+
+    html = decode_document(response.body, response.header("content-type"))
+    parser = _SourceScripts()
+    parser.feed(html)
+    parser.close()
+    base = resolve_reference(page_url, parser.base) if parser.base is not None else page_url
+    if origin(base) is None:
+        base = page_url
+    found, truncated = extract_html_resources(html, base)
+    images = {_wire_url(target) for _, target, context in found
+              if context.get("resource_role") == "image" and context.get("html_tag") in {"img", "source"}
+              and context.get("attribute") in {"src", "srcset"} and len(target) <= 4096}
+    return images, truncated
+
+
+def _next_image_source(url):
+    """Accept only the common local Next image-optimizer shape, without remote URLs."""
+    try:
+        parts = urlsplit(url)
+        if parts.path != "/_next/image" or parts.fragment:
+            return ""
+        pairs = parse_qsl(parts.query, keep_blank_values=True, strict_parsing=True, max_num_fields=3)
+        if len(pairs) != 3 or {key for key, _ in pairs} != {"url", "w", "q"}:
+            return ""
+        params = dict(pairs)
+        if (not params["w"].isascii() or not params["w"].isdecimal() or len(params["w"]) > 4
+                or not 1 <= int(params["w"]) <= 4096 or not params["q"].isascii()
+                or not params["q"].isdecimal() or len(params["q"]) > 3
+                or not 1 <= int(params["q"]) <= 100):
+            return ""
+        source = params["url"]
+        if (not source.startswith("/") or source.startswith("//") or any(c in source for c in "\\%?#")
+                or any(ord(c) < 32 or ord(c) == 127 for c in source)
+                or any(part in {".", ".."} for part in source.split("/"))):
+            return ""
+        extensions = _ASSET_TYPES["image"][0]
+        if not any(source.lower().endswith(extension) for extension in extensions):
+            return ""
+        return source
+    except (ValueError, UnicodeError):
+        return ""
+
+
+def _asset_url_reason(page_url, url, resource_type, declared_images=frozenset()):
+    if resource_type not in _ASSET_TYPES:
+        return "asset_type"
+    if not isinstance(url, str) or not url or len(url) > 4096 or not _wire_url(url):
+        return "invalid_asset_url"
+    if origin(url) != origin(page_url):
+        return "out_of_scope"
+    extensions, _ = _ASSET_TYPES[resource_type]
+    if resource_type == "image" and urlsplit(url).path == "/_next/image":
+        if _wire_url(url) not in declared_images:
+            return "optimizer_not_declared"
+        return "" if _next_image_source(url) else "optimizer_parameters"
+    if not any(urlsplit(url).path.lower().endswith(extension) for extension in extensions):
+        return "asset_extension"
+    return ""
+
+
+def _render_with_assets(payload, policy, budget, declared_images=frozenset()):
+    """Discover offline, fetch through the parent, then start a fresh replay.
+
+    No request from the worker is forwarded; worker output is merely a list
+    of candidate URLs and types, all of which are checked again here.
+    """
+    assets, seen, discoveries, denied = [], set(), [], []
+    total_bytes = 0
+    attempts = 0
+    truncated = False
+    browser_result = None
+    for pass_number in range(1, MAX_REPLAY_PASSES + 1):
+        payload["assets"] = assets
+        browser_result, error = _run_browser(payload, budget.remaining())
+        if error:
+            return None, error, discoveries, denied, truncated, pass_number
+        if not isinstance(browser_result, dict) or browser_result.get("error"):
+            error = (browser_result.get("error", "browser_worker_invalid_output")
+                     if isinstance(browser_result, dict) else "browser_worker_invalid_output")
+            return None, error, discoveries, denied, truncated, pass_number
+        truncated = truncated or bool(browser_result.get("events_truncated"))
+        added = 0
+        for item in browser_result.get("discovered_resources", []):
+            if not isinstance(item, dict):
+                truncated = True
+                continue
+            raw_url, resource_type = item.get("url"), item.get("type")
+            if not isinstance(raw_url, str) or not isinstance(resource_type, str):
+                truncated = True
+                continue
+            url = _wire_url(raw_url)
+            key = (url or raw_url, resource_type)
+            if key in seen:
+                continue
+            seen.add(key)
+            row = {"url": raw_url[:4096], "type": resource_type, "first_seen_pass": pass_number,
+                   "phase": item.get("phase", ""), "status": "blocked", "reason": ""}
+            if len(discoveries) < MAX_EVENTS:
+                discoveries.append(row)
+            else:
+                truncated = True
+                # Do not fetch candidates we cannot describe in the report.
+                continue
+            reason = _asset_url_reason(payload["document"]["url"], raw_url, resource_type, declared_images)
+            if not reason and not policy.can_fetch(raw_url):
+                reason = "robots"
+            if not reason and resource_type == "image" and urlsplit(raw_url).path == "/_next/image":
+                source = _next_image_source(raw_url)
+                if not policy.can_fetch(resolve_reference(payload["document"]["url"], source)):
+                    reason = "robots"
+            if not reason and attempts >= MAX_ASSETS_PER_PAGE:
+                reason = "asset_limit"
+            if not reason and pass_number == MAX_REPLAY_PASSES:
+                reason = "replay_limit"
+            if not reason and total_bytes >= MAX_ASSET_BYTES_PER_PAGE:
+                reason = "asset_bytes_limit"
+            if not reason:
+                attempts += 1
+                response, transport_error = budget.get("asset", raw_url)
+                if response is None or transport_error:
+                    reason = transport_error or "fetch_error"
+                elif response.status != 200:
+                    reason = "http_status"
+                    row["http_status"] = response.status
+                elif len(response.body) > MAX_ASSET_BYTES_PER_PAGE:
+                    reason = "response_too_large"
+                elif total_bytes + len(response.body) > MAX_ASSET_BYTES_PER_PAGE:
+                    reason = "asset_bytes_limit"
+                elif response.header("content-type").split(";", 1)[0].strip().lower() not in _ASSET_TYPES[resource_type][1]:
+                    reason = "asset_content_type"
+                else:
+                    entry = _entry(raw_url, response)
+                    entry["type"] = resource_type
+                    assets.append(entry)
+                    total_bytes += len(response.body)
+                    row.update(status="fetched", reason="", bytes=len(response.body))
+                    added += 1
+            if reason:
+                row["reason"] = reason
+                denied.append({"url": row["url"], "type": resource_type, "reason": reason})
+        if not added:
+            return browser_result, "", discoveries, denied, truncated, pass_number
+    return browser_result, "", discoveries, denied, truncated, MAX_REPLAY_PASSES
+
+
+def render_check(seed: str, urls, fetch, *, max_requests=40, interval=1.05,
+                 max_seconds=120.0, wait_seconds=1.0, browser_executable=None,
+                 product_token=PRODUCT_TOKEN, mode="scripts", accessibility=False) -> dict:
+    """Compare a small, selected sample; the trusted fetcher enforces direct routing.
+
+    ``fetch`` must implement HttpTransport's Claim/deadline_seconds contract.
+    Each transport call and the complete browser subprocess share a total budget.
+    """
+    seed = normalize_retrieval_url(seed)
+    scope = origin(seed)
+    if scope is None:
+        raise ValueError("invalid seed")
+    if (not isinstance(max_requests, int) or isinstance(max_requests, bool)
+            or not 1 <= max_requests <= MAX_REQUESTS):
+        raise ValueError(f"max_requests must be between 1 and {MAX_REQUESTS}")
+    if (not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+                for v in (interval, max_seconds, wait_seconds))
+            or interval <= 0 or not 0 < max_seconds <= 600 or not 0 <= wait_seconds <= 10):
+        raise ValueError("invalid time limits")
+    if not isinstance(product_token, str) or not product_token:
+        raise ValueError("product_token is required")
+    if mode not in {"scripts", "browser"}:
+        raise ValueError("mode must be scripts or browser")
+    if not isinstance(accessibility, bool):
+        raise ValueError("accessibility must be a boolean")
+    urls = list(urls)
+    if not urls or len(urls) > MAX_PAGES or len(set(urls)) != len(urls):
+        raise ValueError(f"select between 1 and {MAX_PAGES} unique URLs")
+    if any(origin(url) != scope for url in urls):
+        raise ValueError("selected URL is outside the seed origin")
+    budget = _Budget(fetch, max_requests, interval, max_seconds)
+    if importlib.util.find_spec("playwright") is None:
+        policy, robots = None, {"status": "skipped", "reason": "playwright_not_installed"}
+    else:
+        policy, robots = _robots(seed, budget, product_token)
+    result = {"kind": "javascript_comparison", "scope": seed, "status": "failed", "complete": False,
+              "mode": mode,
+              "selection": {"urls": urls, "count": len(urls)},
+              "limits": {"max_requests": max_requests, "interval_seconds": interval,
+                         "max_seconds": max_seconds, "wait_seconds": wait_seconds,
+                         "max_scripts_per_page": MAX_SCRIPTS_PER_PAGE},
+              "robots": robots, "requests": budget.requests, "pages": [],
+              "limitations": ["Coverage applies only to the selected URLs, not the whole site.",
+                              "Only scripts in the original HTML with .js or .mjs paths are fetched.",
+                              "Other resources and browser network APIs are blocked; dynamic modules may be missing.",
+                              "SEO fields are read from the document DOM, excluding shadow roots."]}
+    if mode == "browser":
+        result["limits"].update(max_assets_per_page=MAX_ASSETS_PER_PAGE,
+                                max_asset_bytes_per_page=MAX_ASSET_BYTES_PER_PAGE,
+                                max_replay_passes=MAX_REPLAY_PASSES)
+        result["limitations"] = [
+            "Coverage applies only to the selected URLs, not the whole site.",
+            "Offline replay fetches only typed same-origin script, stylesheet, image and font URLs allowed by robots.txt; redirects, extensionless resources and other types are blocked, except narrowly validated Next image URLs declared in the original HTML.",
+            "A GET for a typed asset can still have server-side effects; this mode does not prove that asset URLs are side-effect-free.",
+            "Fetch/XHR, API calls, frames, navigation, service workers and sockets are blocked; many applications need them to render.",
+            "Dynamic assets are discovered by bounded replays, so delayed, conditional or interaction-dependent resources may be missed.",
+            "SEO fields are read from the document DOM, excluding shadow roots; DOM-only links are suggestions and are not automatically crawled.",
+            "Body text length and the non-cryptographic FNV-1a fingerprint use normalized visible innerText; the fingerprint is capped at 1,000,000 UTF-16 code units.",
+        ]
+    for url in urls:
+        page = {"url": url, "status": "error", "reason": "", "static": None, "rendered": None,
+                "changes": [], "blocked_resources": [], "errors": []}
+        result["pages"].append(page)
+        if policy is None:
+            page["reason"] = ("playwright_not_installed" if robots["status"] == "skipped"
+                              else "robots_unavailable")
+            continue
+        if not policy.can_fetch(url):
+            page["reason"] = "robots"
+            continue
+        response, error = budget.get("page", url)
+        if response is None or error:
+            page["reason"] = error or "fetch_error"
+            continue
+        if response.status != 200:
+            page["reason"] = "http_status"
+            page["http_status"] = response.status
+            continue
+        content_type = response.header("content-type").split(";", 1)[0].strip().lower()
+        if content_type not in {"text/html", "application/xhtml+xml"}:
+            page["reason"] = "non_html"
+            continue
+        if len(response.body) > MAX_DOCUMENT_BYTES:
+            page["reason"] = "response_too_large"
+            continue
+        if mode == "scripts":
+            scripts, blocked, truncated = _prepare_scripts(url, response, policy, budget)
+        else:
+            scripts, blocked, truncated = [], [], False
+        page["blocked_resources"] = blocked
+        page["events_truncated"] = truncated
+        payload = {"document": _entry(url, response), "scripts": scripts,
+                   "wait_seconds": wait_seconds, "browser_executable": browser_executable,
+                   "user_agent": getattr(fetch, "user_agent", "SeoAuditCrawler"),
+                   "mode": mode, "accessibility": accessibility}
+        if mode == "browser":
+            declared_images, references_truncated = _declared_image_urls(url, response)
+            page["events_truncated"] = page["events_truncated"] or references_truncated
+            browser_result, browser_error, discoveries, denied, more_truncated, passes = _render_with_assets(
+                payload, policy, budget, declared_images)
+            page["asset_discoveries"] = discoveries
+            page["replay_passes"] = passes
+            page["blocked_resources"].extend(denied)
+            page["events_truncated"] = page["events_truncated"] or more_truncated
+        else:
+            browser_result, browser_error = _run_browser(payload, budget.remaining())
+        if browser_error:
+            page["reason"] = browser_error
+            continue
+        page["blocked_resources"].extend(browser_result.get("blocked_resources", []))
+        page["errors"] = browser_result.get("errors", [])
+        page["events_truncated"] = page["events_truncated"] or browser_result.get("events_truncated", False)
+        if browser_result.get("error"):
+            page["reason"] = browser_result["error"]
+            continue
+        page["static"] = browser_result["static"]
+        page["rendered"] = browser_result["rendered"]
+        if mode == "browser":
+            page["dom_only_links"] = sorted(set(page["rendered"]["same_origin_links"])
+                                           - set(page["static"]["same_origin_links"]))
+        if accessibility:
+            page["accessibility"] = browser_result.get("accessibility", {
+                "status": "failed", "reason": "accessibility_result_missing"})
+            if (not isinstance(page["accessibility"], dict)
+                    or page["accessibility"].get("status") != "complete"):
+                page["errors"].append({"phase": "rendered", "type": "accessibility",
+                                       "message": "accessibility_check_incomplete"})
+        fields = ("title", "descriptions", "h1", "canonical", "meta_robots", "same_origin_links")
+        if mode == "browser":
+            fields += ("h2", "image_count", "body_text_length", "body_text_fnv1a32")
+        for key in fields:
+            if page["static"].get(key) != page["rendered"].get(key):
+                page["changes"].append({"field": key, "static": page["static"].get(key),
+                                        "rendered": page["rendered"].get(key)})
+        if page["blocked_resources"] or page["errors"] or page["events_truncated"]:
+            page["status"], page["reason"] = "partial", "blocked_resources_or_errors"
+        else:
+            page["status"], page["reason"] = "ok", "compared"
+    compared = sum(page["static"] is not None and page["rendered"] is not None for page in result["pages"])
+    if compared:
+        result["status"] = "complete" if all(page["status"] == "ok" for page in result["pages"]) else "partial"
+    result["complete"] = result["status"] == "complete"
+    return result
+
+
+_INIT_SCRIPT = r"""(() => {
+  const report = console.debug.bind(console);
+  const disable = name => {
+    try {
+      Object.defineProperty(globalThis, name, {configurable: false, writable: false,
+        value: function (...args) {
+          report('__seo_blocked__' + JSON.stringify({type: name, url: String(args[0] || '').slice(0, 512)}));
+          throw new DOMException('Blocked by the SEO comparison', 'SecurityError');
+        }});
+    } catch (_) {}
+  };
+  for (const name of ['WebSocket', 'WebTransport', 'RTCPeerConnection',
+    'webkitRTCPeerConnection', 'Worker', 'SharedWorker']) disable(name);
+})();"""
+
+_INIT_BROWSER_SCRIPT = _INIT_SCRIPT + r"""(() => {
+  const report = (name, url = '') => console.debug('__seo_blocked__' + JSON.stringify(
+    {type: name, url: String(url).slice(0, 512)}));
+  try { Object.defineProperty(globalThis, 'fetch', {configurable: false, writable: false,
+    value: (url) => { report('fetch', url); return Promise.reject(new DOMException('Blocked', 'SecurityError')); }}); } catch (_) {}
+  for (const name of ['XMLHttpRequest', 'EventSource']) {
+    try { Object.defineProperty(globalThis, name, {configurable: false, writable: false,
+      value: function (url) { report(name, url); throw new DOMException('Blocked', 'SecurityError'); }}); } catch (_) {}
+  }
+  try { Object.defineProperty(navigator, 'sendBeacon', {configurable: false, writable: false,
+    value: (url) => { report('sendBeacon', url); return false; }}); } catch (_) {}
+  try { Object.defineProperty(globalThis, 'open', {configurable: false, writable: false,
+    value: (url) => { report('window.open', url); return null; }}); } catch (_) {}
+  for (const name of ['submit', 'requestSubmit']) {
+    try { Object.defineProperty(HTMLFormElement.prototype, name, {configurable: false, writable: false,
+      value: function () { report('form.' + name, this.action); }}); } catch (_) {}
+  }
+  addEventListener('submit', event => { event.preventDefault(); report('form.submit', event.target.action); }, true);
+})();"""
+
+_EXTRACT_SCRIPT = r"""extended => {
+  let truncated = false;
+  const clean = value => {
+    value = String(value || '').replace(/\s+/g, ' ').trim();
+    if (value.length > 4096) truncated = true;
+    return value.slice(0, 4096);
+  };
+  const take = nodes => { if (nodes.length > 1000) truncated = true; return nodes.slice(0, 1000); };
+  const named = name => take(Array.from(document.querySelectorAll('meta')).filter(
+      node => (node.getAttribute('name') || '').trim().toLowerCase() === name))
+      .filter(node => node.hasAttribute('content')).map(node => clean(node.getAttribute('content')));
+  const canonicals = take(Array.from(document.querySelectorAll('link[href]')).filter(node =>
+      (node.getAttribute('rel') || '').toLowerCase().split(/\s+/).includes('canonical')))
+      .map(node => clean(node.href)).filter(Boolean);
+  const links = take(Array.from(document.querySelectorAll('a[href]'))).map(node => clean(node.href)).filter(Boolean);
+  const headings = take(Array.from(document.querySelectorAll('h1'))).map(node => clean(node.textContent));
+  const title = clean(document.title);
+  if (document.title.length > 4096 || headings.some(x => x.length === 4096) ||
+      canonicals.some(x => x.length > 4096) || links.some(x => x.length > 4096)) truncated = true;
+  const result = {title, descriptions: named('description'), h1: headings, canonical: canonicals,
+                  meta_robots: named('robots'), links, truncated};
+  if (extended) {
+    result.h2 = take(Array.from(document.querySelectorAll('h2'))).map(node => clean(node.textContent));
+    result.image_count = document.querySelectorAll('img').length;
+    const body = String(document.body?.innerText || '').replace(/\s+/g, ' ').trim();
+    result.body_text_length = body.length;
+    // FNV-1a is a compact comparison fingerprint, not a cryptographic hash.
+    let hash = 2166136261;
+    const maxText = 1000000;
+    if (body.length > maxText) truncated = true;
+    for (let i = 0; i < Math.min(body.length, maxText); i++) {
+      hash ^= body.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
+    }
+    result.body_text_fnv1a32 = (hash >>> 0).toString(16).padStart(8, '0');
+    result.truncated = truncated;
+  }
+  return result;
+}"""
+
+
+def _browser_executable(value):
+    if value:
+        return str(value)
+    if os.name == "nt":
+        for path in (r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+                     r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+                     r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"):
+            if Path(path).is_file():
+                return path
+    return None  # An installed Playwright Chromium may be available on other systems.
+
+
+def _snapshot(raw, page_url):
+    scope = origin(page_url)
+    canonical = []
+    for url in raw["canonical"]:
+        url = normalize_retrieval_url(url)
+        if origin(url) is not None and url not in canonical:
+            canonical.append(url)
+    links = sorted({normalize_retrieval_url(url) for url in raw["links"] if origin(url) == scope})
+    result = {"title": raw["title"], "descriptions": raw["descriptions"], "h1": raw["h1"],
+              "canonical": canonical, "meta_robots": raw["meta_robots"], "same_origin_links": links}
+    for key in ("h2", "image_count", "body_text_length", "body_text_fnv1a32"):
+        if key in raw:
+            result[key] = raw[key]
+    return result
+
+
+def _worker(payload):
+    # Lazy import keeps the static crawler usable without Playwright installed.
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError:
+        return {"error": "playwright_not_installed"}
+
+    document = payload["document"]
+    scripts = {row["url"]: row for row in payload["scripts"]}
+    extended = payload.get("mode") == "browser"
+    assets = {(row["url"], row["type"]): row for row in payload.get("assets", [])}
+    blocked, errors, discovered = [], [], []
+    discovered_keys = set()
+    truncated = [False]
+    accessibility_result = None
+
+    def record(bucket, item):
+        if len(blocked) + len(errors) < MAX_EVENTS:
+            bucket.append(item)
+        else:
+            truncated[0] = True
+
+    # Reserve a port without listening. Chromium's proxy has nowhere to connect;
+    # <-loopback> removes Chromium's implicit local-address proxy bypass.
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as dead_proxy:
+        dead_proxy.bind(("127.0.0.1", 0))
+        proxy = f"http://127.0.0.1:{dead_proxy.getsockname()[1]}"
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(
+                headless=True, chromium_sandbox=True,
+                executable_path=_browser_executable(payload.get("browser_executable")),
+                proxy={"server": proxy, "bypass": "<-loopback>"},
+                args=["--disable-background-networking", "--disable-component-update",
+                      "--disable-domain-reliability", "--disable-features=WebTransport,OptimizationHints,MediaRouter",
+                      "--disable-quic", "--disable-sync", "--no-pings", "--no-first-run",
+                      "--host-resolver-rules=MAP * ~NOTFOUND",
+                      "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"],
+            )
+            snapshots = []
+            try:
+                for enabled in (False, True):
+                    phase = "rendered" if enabled else "static"
+                    context = browser.new_context(java_script_enabled=enabled, offline=True,
+                                                  service_workers="block", accept_downloads=False,
+                                                  user_agent=payload["user_agent"])
+                    try:
+                        context.add_init_script(_INIT_BROWSER_SCRIPT if extended else _INIT_SCRIPT)
+
+                        def on_websocket(ws):
+                            record(blocked, {"phase": phase, "url": ws.url[:4096], "type": "websocket",
+                                             "reason": "network_disabled"})
+                            ws.close()
+
+                        context.route_web_socket("**/*", on_websocket)
+                        page = context.new_page()
+                        served_document = [False]
+
+                        def intercept(route):
+                            request = route.request
+                            url = _wire_url(request.url)
+                            if (request.method == "GET" and request.is_navigation_request()
+                                    and request.frame == page.main_frame and not served_document[0]
+                                    and url == document["url"]):
+                                served_document[0] = True
+                                route.fulfill(status=200, headers=document["headers"],
+                                              body=base64.b64decode(document["body"]))
+                            elif (request.method == "GET" and request.resource_type == "script"
+                                  and not extended and url in scripts):
+                                entry = scripts[url]
+                                route.fulfill(status=200, headers=entry["headers"],
+                                              body=base64.b64decode(entry["body"]))
+                            elif (extended and request.method == "GET" and not request.is_navigation_request()
+                                  and (url, request.resource_type) in assets):
+                                entry = assets[(url, request.resource_type)]
+                                route.fulfill(status=200, headers=entry["headers"],
+                                              body=base64.b64decode(entry["body"]))
+                            else:
+                                if (extended and request.method == "GET" and not request.is_navigation_request()
+                                        and request.resource_type in _ASSET_TYPES):
+                                    key = (url, request.resource_type)
+                                    if len(request.url) > 4096:
+                                        truncated[0] = True
+                                    elif key not in discovered_keys:
+                                        discovered_keys.add(key)
+                                        if len(discovered) < MAX_EVENTS:
+                                            discovered.append({"phase": phase, "url": request.url[:4096],
+                                                               "type": request.resource_type})
+                                        else:
+                                            truncated[0] = True
+                                record(blocked, {"phase": phase, "url": request.url[:4096],
+                                                 "type": request.resource_type,
+                                                 "method": request.method, "reason": "network_disabled"})
+                                route.abort("blockedbyclient")
+
+                        def on_console(message):
+                            text = message.text
+                            if text.startswith("__seo_blocked__"):
+                                try:
+                                    item = json.loads(text[len("__seo_blocked__"):])
+                                    record(blocked, {"phase": phase, "type": item.get("type", "api"),
+                                                     "url": str(item.get("url", ""))[:4096],
+                                                     "reason": "network_disabled"})
+                                except ValueError:
+                                    pass
+                            elif message.type == "error":
+                                # DevTools emits this diagnostic for our route.abort. Keep
+                                # it in blocked_resources, but do not mislabel it as a JS
+                                # error. A matching console.error from page code stays.
+                                location = message.location
+                                resource_error = text in {
+                                    "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT",
+                                    "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT.Inspector",
+                                }
+                                is_blocked_resource = (location.get("line", 0) == 0
+                                    and location.get("column", 0) == 0
+                                    and any(item.get("phase") == phase and item.get("url") == location.get("url")
+                                            for item in blocked))
+                                if not (resource_error and is_blocked_resource):
+                                    record(errors, {"phase": phase, "type": "console", "message": text[:512]})
+
+                        context.route("**/*", intercept)
+                        page.on("console", on_console)
+                        page.on("pageerror", lambda error: record(
+                            errors, {"phase": phase, "type": "javascript", "message": str(error)[:512]}))
+                        page.goto(document["url"], wait_until="domcontentloaded", timeout=30_000)
+                        if enabled and payload["wait_seconds"]:
+                            page.wait_for_timeout(payload["wait_seconds"] * 1000)
+                        raw = page.evaluate(_EXTRACT_SCRIPT, extended)
+                        truncated[0] = truncated[0] or bool(raw["truncated"])
+                        snapshots.append(_snapshot(raw, document["url"]))
+                        if enabled and payload.get("accessibility"):
+                            try:
+                                from web_quality import audit_accessibility
+                                html = page.content()
+                                accessibility_result = audit_accessibility(html, source="isolated_rendered_dom")
+                            except Exception as exc:
+                                accessibility_result = {"status": "failed", "reason":
+                                                        "accessibility_error:" + type(exc).__name__}
+                    finally:
+                        context.close()
+            finally:
+                browser.close()
+    result = {"static": snapshots[0], "rendered": snapshots[1], "blocked_resources": blocked,
+              "errors": errors, "events_truncated": truncated[0]}
+    if extended:
+        result["discovered_resources"] = discovered
+    if payload.get("accessibility"):
+        result["accessibility"] = accessibility_result
+    return result
+
+
+def _worker_main():
+    try:
+        payload = json.loads(sys.stdin.buffer.read().decode("utf-8"))
+        result = _worker(payload)
+    except Exception as exc:
+        # Avoid leaking browser environment, paths, or URL query parameters.
+        result = {"error": "browser_error:" + type(exc).__name__}
+    sys.stdout.write(json.dumps(result, ensure_ascii=True, allow_nan=False))
+
+
+if __name__ == "__main__" and sys.argv[1:] == ["--worker"]:
+    _worker_main()

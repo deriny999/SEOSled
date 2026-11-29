@@ -1,0 +1,280 @@
+"""Analyse a saved crawler report without making HTTP requests.
+
+Findings represent observed responses and inlinks in the saved snapshot, not
+site-wide availability, search index status, or the rendered JavaScript DOM.
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from typing import Any
+
+from compare import _coverage, _observed, _report_parts
+from crawler import REDIRECTS, origin
+
+
+def _redirect_observed(task: dict | None) -> bool:
+    if not task:
+        return False
+    status = task.get("http_status")
+    # Location validation can fail after receiving an actual 3xx response.
+    return _observed(task) or (
+        task.get("state") == "failed" and isinstance(status, int) and not isinstance(status, bool) and status in REDIRECTS
+        and (task.get("reason") == "invalid_redirect" or str(task.get("reason", "")).startswith("redirect_"))
+    )
+
+
+def _redirect_chain(start: str, pages: dict[str, dict], redirects: dict[str, list[dict]]) -> dict:
+    chain, visited = [], set()
+    current = start
+    result: dict[str, Any] = {
+        "chain": chain, "outcome": None, "final_url": None, "final_http_status": None,
+    }
+    while True:
+        if current in visited:
+            result.update(outcome="loop", loop_at=current)
+            return result
+        task = pages.get(current)
+        if not _redirect_observed(task):
+            result.update(outcome="unobserved", unobserved_url=current)
+            if task:
+                result["unobserved_state"] = task.get("state")
+                result["unobserved_reason"] = task.get("reason")
+            return result
+        visited.add(current)
+        status = task["http_status"]
+        step: dict[str, Any] = {"url": current, "http_status": status}
+        chain.append(step)
+        if status not in REDIRECTS:
+            result.update(outcome="final_http", final_url=current, final_http_status=status)
+            return result
+        edges = redirects.get(current, [])
+        if len(edges) != 1:
+            observation = task.get("observation")
+            if isinstance(observation, dict) and isinstance(observation.get("location"), str):
+                step["location"] = observation["location"]
+            if edges:
+                result["outcome"] = "ambiguous_location"
+            elif task.get("reason") in {"invalid_redirect", "redirect_invalid_location"}:
+                result["outcome"] = "invalid_location"
+            else:
+                result["outcome"] = "unobserved_location"
+            return result
+        edge = edges[0]
+        step["location"] = edge.get("raw") if isinstance(edge.get("raw"), str) else None
+        step["redirect_target"] = edge["target"]
+        current = edge["target"]
+
+
+def _locator(context: dict) -> dict | None:
+    try:
+        line, column = int(context.get("html_line", "")), int(context.get("html_column", ""))
+    except (TypeError, ValueError):
+        return None
+    if line < 1 or column < 1:
+        return None
+    return {"line": line, "column": column}
+
+
+def _link_findings(pages: dict[str, dict], links: list[dict]) -> dict:
+    html_sources = {url for url, task in pages.items() if _observed(task) and task.get("reason") == "html"}
+    redirects: dict[str, list[dict]] = defaultdict(list)
+    for edge in links:
+        if edge.get("source_kind", "page") == "page" and edge["relation"] == "redirect":
+            redirects[edge["source"]].append(edge)
+
+    groups: dict[tuple, dict] = {}
+    for edge in links:
+        source, target = edge["source"], edge["target"]
+        if edge.get("source_kind", "page") != "page" or edge["relation"] != "link" or source not in html_sources:
+            continue
+        task = pages.get(target)
+        if not task or not _redirect_observed(task):
+            continue
+        status = task.get("http_status")
+        if status != 404 and status not in REDIRECTS:
+            continue
+        context = edge.get("context") if isinstance(edge.get("context"), dict) else {}
+        region, container, anchor = (context.get(key) for key in ("region", "container", "anchor"))
+        has_context = (
+            isinstance(region, str) and bool(region) and isinstance(container, str) and bool(container)
+            and isinstance(anchor, str) and "…" not in container
+        )
+        flags = context.get("flags") if isinstance(context.get("flags"), str) else ""
+        html_tag = context.get("html_tag") if isinstance(context.get("html_tag"), str) else None
+        if html_tag and "…" in html_tag:
+            has_context = False
+        if has_context:
+            location = {"region": region, "container": container, "anchor": anchor, "flags": flags, "html_tag": html_tag}
+            key = (target, status, "context", region, container, anchor, flags, html_tag or "")
+        else:
+            location = {"region": None, "container": None, "anchor": None, "flags": "", "html_tag": None}
+            # A legacy source without usable context is not assumed to share a template.
+            key = (target, status, "source", source)
+        group = groups.setdefault(key, {
+            "target": target, "http_status": status, "grouping": "context" if has_context else "source",
+            "location": location, "occurrences": [], "_sources": set(),
+        })
+        group["_sources"].add(source)
+        group["occurrences"].append({
+            "source": source,
+            "href": edge.get("raw") if isinstance(edge.get("raw"), str) else None,
+            "anchor": anchor if isinstance(anchor, str) else None,
+            "html_locator": _locator(context),
+        })
+
+    result = {"broken_404": [], "redirects": []}
+    chain_cache: dict[str, dict] = {}
+    for group in groups.values():
+        group["source_pages_count"] = len(group.pop("_sources"))
+        group["occurrences_count"] = len(group["occurrences"])
+        if group["http_status"] in REDIRECTS:
+            target = group["target"]
+            if target not in chain_cache:
+                chain_cache[target] = _redirect_chain(target, pages, redirects)
+            group["redirect"] = chain_cache[target]
+            result["redirects"].append(group)
+        else:
+            result["broken_404"].append(group)
+    for findings in result.values():
+        findings.sort(key=lambda item: (
+            item["target"], item["http_status"], item["location"]["region"] or "",
+            item["location"]["container"] or "", item["location"]["anchor"] or "",
+            item["location"]["flags"], item["location"]["html_tag"] or "",
+            item["occurrences"][0]["source"],
+        ))
+        for group in findings:
+            group["occurrences"].sort(key=lambda item: (
+                item["source"], item["html_locator"]["line"] if item["html_locator"] else 0,
+                item["html_locator"]["column"] if item["html_locator"] else 0, item["href"] or "",
+            ))
+    return result
+
+
+def _array(value: Any) -> list[str] | None:
+    return value if isinstance(value, list) and all(isinstance(item, str) for item in value) else None
+
+
+def _check_array(name: str, values: list[str], issues: list[str]) -> None:
+    if not values:
+        issues.append(name + "_missing")
+    else:
+        if any(not value.strip() for value in values):
+            issues.append(name + "_empty")
+        if len(values) > 1:
+            issues.append(name + "_multiple")
+
+
+def _seo_findings(pages: dict[str, dict], links: list[dict]) -> dict:
+    canonical_edges: dict[str, list[dict]] = defaultdict(list)
+    for edge in links:
+        if edge.get("source_kind", "page") == "page" and edge["relation"] == "canonical":
+            canonical_edges[edge["source"]].append(edge)
+    entries, unknown = [], []
+    duplicate_values: dict[str, dict[str, list[str]]] = {
+        "title": defaultdict(list), "description": defaultdict(list),
+    }
+    for url, task in sorted(pages.items()):
+        if not _observed(task) or task.get("reason") != "html":
+            continue
+        data = task.get("observation") if isinstance(task.get("observation"), dict) else {}
+        title = data.get("title") if isinstance(data.get("title"), str) else None
+        titles, descriptions, h1 = (_array(data.get(key)) for key in ("titles", "descriptions", "h1"))
+        issues, unavailable, notes = [], [], []
+        if titles is None:
+            unavailable.append("titles")
+            if title is None:
+                unavailable.append("title")
+            elif not title.strip():
+                issues.append("title_empty_or_missing")
+        else:
+            _check_array("title", titles, issues)
+        for name, values in (("description", descriptions), ("h1", h1)):
+            if values is None:
+                unavailable.append("descriptions" if name == "description" else name)
+            else:
+                _check_array(name, values, issues)
+
+        edges = canonical_edges[url]
+        stored = _array(data.get("canonical"))
+        # The legacy crawler retained every canonical edge for parsed HTML.
+        # A malformed field without an edge is unknown, not evidence of absence.
+        if edges:
+            canonical = list(dict.fromkeys(edge["target"] for edge in edges))
+            if stored is not None and set(stored) != set(canonical):
+                notes.append("canonical_evidence_inconsistent")
+        elif "canonical" in data and stored is None:
+            canonical = None
+            unavailable.append("canonical")
+        else:
+            canonical = stored if stored is not None else []
+        if edges:
+            canonical_count = len(edges)
+        elif canonical == []:
+            canonical_count = 0
+        else:
+            canonical_count = None
+            unavailable.append("canonical_tag_count")
+        if canonical == [] and not edges:
+            issues.append("canonical_missing")
+        if canonical_count is not None and canonical_count > 1:
+            issues.append("canonical_multiple")
+        if any(isinstance(edge.get("raw"), str) and not edge["raw"].strip() for edge in edges):
+            issues.append("canonical_empty_href")
+        if canonical is not None and any(origin(target) is None for target in canonical):
+            issues.append("canonical_invalid_target")
+        if canonical is not None and any(target != url for target in canonical):
+            notes.append("canonical_points_to_another_url")
+
+        entries.append({
+            "url": url, "title": title, "titles": titles, "descriptions": descriptions, "h1": h1,
+            "canonical": canonical, "canonical_tag_count": canonical_count,
+            "issues": issues, "notes": notes,
+        })
+        if unavailable:
+            unknown.append({"url": url, "fields": unavailable})
+        if title and title.strip():
+            duplicate_values["title"][" ".join(title.split())].append(url)
+        if descriptions is not None and len(descriptions) == 1 and descriptions[0].strip():
+            duplicate_values["description"][" ".join(descriptions[0].split())].append(url)
+
+    duplicates = {
+        name: [{"value": value, "urls": urls, "pages_count": len(urls)}
+               for value, urls in sorted(values.items()) if len(urls) > 1]
+        for name, values in duplicate_values.items()
+    }
+    return {"pages": entries, "unknown": unknown, "duplicates": duplicates}
+
+
+def audit_report(report: dict) -> dict:
+    """Group observed 404s/redirects by fix location and check saved SEO fields."""
+    from content_audit import audit_content
+    from markup_audit import audit_markup
+    from resource_audit import audit_resources
+    from site_audit import audit_site
+    from url_audit import audit_urls
+
+    pages, links = _report_parts(report, "report")
+    coverage = _coverage(report, pages)
+    coverage["observed_html_sources_count"] = sum(
+        _observed(task) and task.get("reason") == "html" for task in pages.values()
+    )
+    return {
+        "schema_version": 1,
+        "interpretation": {
+            "links": "Только реальные ссылки из сохранённого HTML на адреса с наблюдавшимся ответом; группы с одинаковым контекстом могут относиться к общему шаблону и требуют проверки.",
+            "locator": "Строка и столбец указывают начало тега a в декодированном исходном HTML, индексация с единицы. href — разобранное значение; старые отчёты могут не содержать координат.",
+            "redirect": "Цепочки собраны только по сохранённым ответам; loop и unobserved не означают конечный HTTP-ответ.",
+            "seo": "Проверен только статический HTML наблюдавшихся страниц. Multiple, отсутствующие и пустые поля требуют смысловой проверки; canonical другого URL может быть намеренным.",
+            "duplicates": "Повторы учитываются только среди сохранённых HTML-страниц; сравнение с учётом регистра и нормализацией пробелов.",
+        },
+        "coverage": coverage,
+        "limitations": ["saved_snapshot_only", "static_html_only", "not_search_index_status", "unknown_fields_not_errors"],
+        "links": _link_findings(pages, links),
+        "seo": _seo_findings(pages, links),
+        "site": audit_site(report, pages, links, coverage),
+        "content": audit_content(pages),
+        "markup": audit_markup(pages, links),
+        "urls": audit_urls(pages, links),
+        "resources": audit_resources(report),
+    }
