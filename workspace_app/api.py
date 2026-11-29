@@ -163,15 +163,20 @@ def create_app(workspace: Workspace, token: str, port: int, *, start_scheduler=T
 
     @app.get("/api/analyses/{identifier}/findings")
     def findings(identifier:str,status:str="FAIL",rule_id:str|None=None,severity:str|None=None,
-                 query:str="",after_id:str="",limit:int=100,group_id:str|None=None):
+                 query:str="",after_id:str="",limit:int=100,group_id:str|None=None,workflow_state:str|None=None,category:str|None=None):
         from .findings_store import results
         return results(workspace,identifier,status=status,rule_id=rule_id,severity=severity,query=query,
-                       after_id=after_id,limit=limit,group_id=group_id)
+                       after_id=after_id,limit=limit,group_id=group_id,workflow_state=workflow_state,category=category)
+
+    @app.get("/api/analyses/{identifier}/issues/overview")
+    def issue_overview(identifier:str):
+        from .findings_store import issue_overview
+        return issue_overview(workspace,identifier)
 
     @app.get("/api/analyses/{identifier}/groups")
-    def groups(identifier:str,rule_id:str|None=None,after_id:str="",limit:int=100):
+    def groups(identifier:str,rule_id:str|None=None,after_id:str="",limit:int=100,category:str|None=None):
         from .findings_store import groups
-        return groups(workspace,identifier,rule_id=rule_id,after_id=after_id,limit=limit)
+        return groups(workspace,identifier,rule_id=rule_id,after_id=after_id,limit=limit,category=category)
 
     @app.post("/api/analyses/{identifier}/findings/{finding_id}/decision")
     def decide(identifier:str,finding_id:str,body:FindingDecision):

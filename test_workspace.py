@@ -363,6 +363,14 @@ class ApiTests(unittest.TestCase):
                 detail=client.get("/api/runs/"+run["id"],headers=auth).json()
                 self.assertEqual(detail["state"],"finished")
                 analysis=detail["analyses"][0]
+                issue_path="/api/analyses/"+analysis["id"]+"/issues/overview"
+                self.assertEqual(client.get(issue_path).status_code,401)
+                overview=client.get(issue_path,headers=auth)
+                self.assertEqual(overview.status_code,200,overview.text)
+                self.assertEqual(overview.json()["total_fail"],analysis["summary"]["findings"]["counts"]["FAIL"])
+                issue_rows=client.get("/api/analyses/"+analysis["id"]+"/findings?category=links&workflow_state=open",headers=auth)
+                self.assertEqual(issue_rows.status_code,200,issue_rows.text)
+                self.assertTrue(any(r["rule_id"]=="link.target" for r in issue_rows.json()["items"]))
                 path="/api/runs/"+run["id"]+"/tasks"
                 missing=client.get(path+"?http=404",headers=auth).json()["tasks"]
                 self.assertEqual([r["url"] for r in missing],[SEED+"missing"])

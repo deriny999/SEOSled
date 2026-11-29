@@ -103,6 +103,11 @@ class WorkspaceBrowserTests(unittest.TestCase):
                     page.get_by_label("Комментарий",exact=True).fill("Synthetic workflow note")
                     page.get_by_role("button",name="Сохранить решение",exact=True).click()
                     expect(page.get_by_role("cell",name="В работе",exact=True)).to_be_visible()
+                    expect(page.locator(".nexus-issue-hero")).to_contain_text("Требуют решения")
+                    page.get_by_label("Рабочий статус",exact=True).select_option("in_progress")
+                    expect(page.locator(".nexus-issue-center tbody").last).to_contain_text("В работе")
+                    expect(page.get_by_label("Рабочий статус",exact=True)).to_have_value("in_progress")
+                    page.get_by_label("Рабочий статус",exact=True).select_option("")
                     # Actual browser download, not merely an API status.
                     with page.expect_download() as download_event:
                         page.get_by_role("button",name="JSON · обезличенный",exact=True).click()
@@ -110,6 +115,8 @@ class WorkspaceBrowserTests(unittest.TestCase):
                     saved=Path(folder)/"share.json"
                     downloaded.save_as(saved)
                     self.assertNotIn("fixture.test",saved.read_text(encoding="utf-8"))
+                    page.get_by_role("button",name="Проблемная внутренняя ссылка",exact=True).click()
+                    expect(page.get_by_role("heading",name="Доказательство и задача")).to_be_visible()
                     page.get_by_role("button",name="Закрыть",exact=True).click()
                     expect(page.get_by_role("button",name="https://fixture.test/item",exact=True)).to_be_visible()
                     page.get_by_role("button",name="https://fixture.test/item",exact=True).click()

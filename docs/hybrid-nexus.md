@@ -86,3 +86,7 @@ candidate automatically. Use code-first review at key screen milestones.
 
 - dev.4: [Site Explorer and bounded observed neighborhood](adr-004-site-explorer.md).
   URL Inspector remains the evidence view; no global graph coverage is implied.
+
+- dev.5: Issue Center: bounded SQL workflow projection, category/workflow filters,
+  actionable queue, evidence summaries and explicit full-crawl recheck requirements.
+  Decisions never modify technical outcomes or historical snapshots.

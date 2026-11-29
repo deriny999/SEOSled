@@ -16,7 +16,7 @@ from findings import RULES,PASS,FAIL,UNKNOWN,NA,NOT_RUN,collect,compare_findings
 from professional_exports import public_summary,safe_cell
 from workspace_app.backup import create_backup,restore_backup
 from workspace_app.catalog import Workspace,sha256
-from workspace_app.findings_store import results,groups,decision,recheck,delta_page,index_path,open_index
+from workspace_app.findings_store import results,groups,decision,recheck,delta_page,index_path,open_index,issue_overview
 from workspace_app.worker import process_one
 from test_workspace import factory,SEED,HTML,OPTIONS
 
@@ -175,6 +175,51 @@ class AnalyticsWorkspaceTests(unittest.TestCase):
         self.assertTrue(any(r["id"]==broken["id"] for r in delta_page(self.ws,c["id"],status="regression")["items"]))
         self.assertEqual(sha256(self.ws.snapshot(old)),checksum)
         self.assertEqual(results(self.ws,a3["id"],rule_id="link.target")["items"][0]["workflow"]["state"],"excluded")
+
+    def test_issue_overview_workflow_filter_and_version_isolation(self):
+        run,a=self.run_site()
+        index=self.ws.analysis_dir(a)/"findings.sqlite"
+        index_hash=sha256(index)
+        snapshot_hash=sha256(self.ws.snapshot(run))
+        first=issue_overview(self.ws,a["id"])
+        total=a["summary"]["findings"]["counts"]["FAIL"]
+        self.assertGreater(total,0)
+        self.assertEqual(first["total_fail"],total)
+        self.assertEqual(first["counts"],{"open":total,"in_progress":0,"accepted":0,"excluded":0})
+        broken=next(r for r in results(self.ws,a["id"],rule_id="link.target")["items"]
+                    if r["target"]==SEED+"missing")
+        self.assertEqual(broken["status"],FAIL)
+        decision(self.ws,a["id"],broken["id"],"in_progress","fixture work")
+        current=issue_overview(self.ws,a["id"])
+        self.assertEqual(current["counts"]["in_progress"],1)
+        self.assertEqual(current["actionable"],total)
+        decision(self.ws,a["id"],broken["id"],"excluded","fixture exception")
+        current=issue_overview(self.ws,a["id"])
+        self.assertEqual(current["counts"]["excluded"],1)
+        self.assertEqual(current["actionable"],total-1)
+        self.assertEqual(current["total_fail"],total)
+        rows=results(self.ws,a["id"],category="links",workflow_state="excluded")["items"]
+        self.assertEqual([r["id"] for r in rows],[broken["id"]])
+        self.assertEqual(rows[0]["status"],FAIL)
+        self.assertEqual(rows[0]["workflow"]["note"],"fixture exception")
+        self.assertFalse(results(self.ws,a["id"],rule_id="link.target",workflow_state="open")["items"])
+        self.assertTrue(all(r["rule_id"].startswith("link.") for r in groups(self.ws,a["id"],category="links")["items"]))
+        with self.assertRaises(ValueError):
+            results(self.ws,a["id"],status="UNKNOWN",workflow_state="open")
+        with self.assertRaises(ValueError):
+            results(self.ws,a["id"],category="bad")
+        with self.assertRaises(ValueError):
+            groups(self.ws,a["id"],category="bad")
+        other=self.ws.create_site(self.project["id"],"Other fixture",SEED,OPTIONS)
+        with self.ws.write() as db:
+            db.execute("UPDATE finding_workflow SET rule_version=rule_version+1 WHERE site_id=? AND finding_id=?",
+                       (self.site["id"],broken["id"]))
+            db.execute("INSERT INTO finding_workflow VALUES(?,?,?,?,?,?)",
+                       (other["id"],broken["id"],broken["rule_version"],"accepted","other site",0))
+        self.assertEqual(issue_overview(self.ws,a["id"])["counts"]["open"],total)
+        self.assertEqual(results(self.ws,a["id"],rule_id="link.target")["items"][0]["workflow"]["state"],"open")
+        self.assertEqual(sha256(index),index_hash)
+        self.assertEqual(sha256(self.ws.snapshot(run)),snapshot_hash)
 
     def test_exports_redaction_backup_and_catalog_migration(self):
         row,a=self.run_site(0)

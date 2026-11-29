@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased — Hybrid Engine / Nexus (0.3.0-dev.5)
+
+- Compare SQLite with optional columnar analytics candidates; retain SQLite as
+  the authoritative and only mandatory backend.
+- Add opt-in bounded concurrent HTTP scheduling, atomic completion/claim
+  batches, and up to two isolated Chromium workers with a common budget.
+- Introduce Mission Control, URL Inspector, and paginated Site Explorer with
+  bounded observed internal URL neighborhoods. No inferred global coverage.
+- Introduce Issue Center with live site-specific workflow counts over the
+  selected immutable analysis, category and workflow filters, prioritization
+  by stored severity, and a structured evidence preview.
+- Join the read-only catalog to the read-only findings index on site, finding
+  identity and rule version. Do not materialize all site decisions for each
+  results page. Bound query work cooperatively; retain legacy index support.
+- Distinguish technical FAIL from accepted/excluded decisions. Targeted recheck
+  selection is capped at 500; rules requiring sitemap/graph coverage are not
+  offered for List recheck. Preserve existing exports, decision history,
+  immutable evidence and comparison semantics.
+- Still experimental: default one lane; no publication, no RC2 migration,
+  no live-site performance claim. Larger durable and external comparative
+  acceptance, SEO Health and Compare Studio UI remain to be completed.
+
 ## 0.2.0-rc.2 — timeout isolation
 
 - Separate HTTP response wait, connection, body and local budget failures; record failure stage in attempt evidence.
