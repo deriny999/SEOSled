@@ -47,6 +47,7 @@ class _AttemptTimings:
             ("dns", "redirect_dns", "tcp", "tls", "response", "body", "total")
         )
         self._starts: dict[str, float] = {}
+        self.stage = "dns"
 
     @staticmethod
     def _elapsed(started: float) -> float:
@@ -64,6 +65,7 @@ class _AttemptTimings:
         # HTTPX 0.27.2 passes this callback to httpcore 1.0.9.  The transport
         # uses HTTP/1.1; TCP/TLS phases remain None when no new connection is made.
         if event in ("connection.connect_tcp.started", "connection.start_tls.started"):
+            self.stage = "connect" if "connect_tcp" in event else "tls"
             self._starts[event.removesuffix(".started")] = time.monotonic()
         elif event in ("connection.connect_tcp.complete", "connection.connect_tcp.failed",
                        "connection.start_tls.complete", "connection.start_tls.failed"):
@@ -72,9 +74,13 @@ class _AttemptTimings:
             if started is not None:
                 name = "tcp" if phase == "connection.connect_tcp" else "tls"
                 self.values[name] = (self.values[name] or 0) + self._elapsed(started)
+        elif event == "http11.send_request_headers.started":
+            self.stage = "request_write"
         elif event == "http11.send_request_body.complete":
+            self.stage = "response_wait"
             self._starts["response"] = time.monotonic()
         elif event == "http11.receive_response_headers.complete":
+            self.stage = "response_body"
             started = self._starts.pop("response", None)
             if started is not None:
                 self.values["response"] = self._elapsed(started)
@@ -227,6 +233,7 @@ class HttpTransport:
         user_agent: str = "SeoAuditPrototype/1.0",
         timeout_seconds: float = 5.0,
         total_deadline_seconds: float = 10.0,
+        connect_timeout_seconds: float | None = None,
         max_response_bytes: int = 2 * 1024 * 1024,
         max_asset_bytes: int | None = None,
         max_sitemap_bytes: int = MAX_SITEMAP_BYTES,
@@ -239,7 +246,8 @@ class HttpTransport:
         self.scope = origin(normalize_retrieval_url(seed))
         if self.scope is None:
             raise ValueError("A single HTTP(S) origin without credentials is required")
-        if (not all(math.isfinite(v) and v > 0 for v in (timeout_seconds, total_deadline_seconds))
+        connect_timeout_seconds = timeout_seconds if connect_timeout_seconds is None else connect_timeout_seconds
+        if (not all(math.isfinite(v) and v > 0 for v in (timeout_seconds, total_deadline_seconds, connect_timeout_seconds))
                 or type(max_response_bytes) is not int or max_response_bytes < 1
                 or type(max_sitemap_bytes) is not int or not 1 <= max_sitemap_bytes <= MAX_SITEMAP_BYTES
                 or (max_asset_bytes is not None and (type(max_asset_bytes) is not int or max_asset_bytes < 1))):
@@ -253,6 +261,7 @@ class HttpTransport:
             raise ValueError("A concrete unicast local address is required")
         self.user_agent = user_agent
         self.timeout_seconds = timeout_seconds
+        self.connect_timeout_seconds = connect_timeout_seconds
         self.total_deadline_seconds = total_deadline_seconds
         self.max_response_bytes = max_response_bytes
         self.max_asset_bytes = max_response_bytes if max_asset_bytes is None else max_asset_bytes
@@ -479,7 +488,7 @@ class HttpTransport:
             if deadline_seconds <= 0:
                 timings.finish()
                 return Response(None, error="deadline_exceeded", retryable=True,
-                                timings=timings.values)
+                                timings=timings.values, failure_stage="budget")
         duration = (self.total_deadline_seconds if deadline_seconds is None
                     else min(self.total_deadline_seconds, deadline_seconds))
         deadline_token = _DEADLINE.set(time.monotonic() + duration)
@@ -500,6 +509,7 @@ class HttpTransport:
             addresses = checked.addresses[:4]
             for index, address in enumerate(addresses):
                 try:
+                    timings.stage = "connect"
                     target = checked.url.copy_with(host=str(address))
                     if target.raw_path != checked.url.raw_path:
                         raise _Failure("unsafe_url")
@@ -512,12 +522,13 @@ class HttpTransport:
                                      "Accept-Encoding": "identity"},
                             extensions={"sni_hostname": checked.url.raw_host.decode("ascii"),
                                         "trace": timings.trace},
-                            follow_redirects=False, timeout=httpx.Timeout(min(self.timeout_seconds, _remaining()), connect=min(self.timeout_seconds, _remaining() / (len(addresses) - index))),
+                            follow_redirects=False, timeout=httpx.Timeout(min(self.timeout_seconds, _remaining()), connect=min(self.connect_timeout_seconds, _remaining() / (len(addresses) - index))),
                         ) as result:
-                            _remaining()
                             status = result.status_code
+                            timings.stage = "response_body"
                             headers = _safe_headers(result.headers)
                             header_lines = {name: tuple(result.headers.get_list(name)) for name in ("x-robots-tag", "link") if name in result.headers}
+                            _remaining()
                             if status in REDIRECTS:
                                 locations = result.headers.get_list("location")
                                 if len(locations) != 1 or not locations[0].strip():
@@ -557,16 +568,24 @@ class HttpTransport:
         except _Failure as exc:
             self._clear_cache()
             return Response(status, headers=headers, error=exc.code, retryable=exc.retryable,
-                            timings=timings.values, header_lines=header_lines)
-        except httpx.TimeoutException:
+                            timings=timings.values, header_lines=header_lines, failure_stage=timings.stage)
+        except httpx.TimeoutException as exc:
             self._clear_cache()
             code = "deadline_exceeded" if time.monotonic() >= _DEADLINE.get() else "request_timeout"
+            stage = timings.stage
+            if isinstance(exc,httpx.ReadTimeout):
+                stage = "response_body" if status is not None else "response_wait"
+            elif isinstance(exc,httpx.PoolTimeout):
+                stage = "local_pool"
             return Response(status, headers=headers, error=code, retryable=True,
-                            timings=timings.values, header_lines=header_lines)
-        except httpx.HTTPError:
+                            timings=timings.values, header_lines=header_lines, failure_stage=stage)
+        except httpx.HTTPError as exc:
             self._clear_cache()
+            stage=timings.stage
+            if isinstance(exc,(httpx.ReadError,httpx.RemoteProtocolError)):
+                stage="response_body" if status is not None else "response_wait"
             return Response(status, headers=headers, error="http_failure", retryable=True,
-                            timings=timings.values, header_lines=header_lines)
+                            timings=timings.values, header_lines=header_lines, failure_stage=stage)
         finally:
             if status != 200 and reused is None:
                 self._clear_cache()

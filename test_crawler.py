@@ -185,7 +185,12 @@ class CrawlTests(unittest.TestCase):
             other, _ = crawler.claim(8)
             self.assertEqual((other.url, other.attempt), (SITE + "/b.xml", 1))
             crawler.finish(other, Response(200, sitemap("urlset", [])), now=8)
-            retry, _ = crawler.claim(9)
+            # Retry-After remains origin-wide. After the bounded sitemap
+            # burst, an eligible page gets a turn before retrying the map.
+            page, _ = crawler.claim(9)
+            self.assertEqual((page.url,page.kind), (SITE + "/","page"))
+            crawler.finish(page,Response(404),now=9)
+            retry, _ = crawler.claim(10)
             self.assertEqual((retry.url, retry.attempt), (SITE + "/a.xml", 2))
 
     def test_robots_fetch_failure_keeps_report_incomplete(self):

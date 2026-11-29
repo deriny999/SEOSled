@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0-rc.2 — timeout isolation
+
+- Separate HTTP response wait, connection, body and local budget failures; record failure stage in attempt evidence.
+- Keep ordinary endpoint-local timeouts out of host-wide outage recovery; retain bounded retries, fail-closed robots, Retry-After and durable recovery for connection failures.
+- Give eligible page/resource work a turn after two sitemap claims. Apply the configured read timeout instead of the implicit five-second cap.
+- Show observed transport failure, recovery probe and earliest retry in the workspace. Existing paused crawl DBs migrate forward without discarding attempts or tasks.
+
 ## 0.2.0-rc.1 — release candidate
 
 - Add isolated whole-queue JavaScript mode with DOM link discovery, initial/rendered observations, explicit partial/fallback coverage, bounded shared request accounting and persistent browser process recovery.

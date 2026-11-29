@@ -52,9 +52,17 @@ def progress_from_db(db: sqlite3.Connection) -> dict:
                         if "discovery_lost" in keys else {})
     deferred = sum(deferred_by_kind.values())
     active=db.execute("SELECT kind,url,attempts,lease_until FROM task WHERE state='leased' LIMIT 1").fetchone()
+    stage="a.failure_stage" if "failure_stage" in columns else "NULL AS failure_stage"
+    last_error=db.execute(f"""SELECT t.url,t.kind,a.error,{stage},a.number
+        FROM attempt a JOIN task t ON t.id=a.task_id WHERE a.error!=''
+        ORDER BY a.rowid DESC LIMIT 1""").fetchone()
+    probe=(db.execute("SELECT kind,url FROM task WHERE id=?",(run["recovery_task_id"],)).fetchone()
+           if "recovery_task_id" in keys and run["recovery_task_id"] is not None else None)
     return {
         "schema_version": 1, "profile": json.loads(run["profile"]),
         "active_task":dict(active) if active else None,
+        "last_transport_error":dict(last_error) if last_error else None,
+        "recovery_probe":dict(probe) if probe else None,
         "counts": counts, "by_kind": groups, "known_tasks": sum(counts.values()),
         "terminal_tasks": sum(counts[state] for state in ("done", "skipped", "failed")),
         "pending_tasks": counts["pending"] + counts["leased"],
