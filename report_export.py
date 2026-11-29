@@ -28,12 +28,15 @@ COLUMNS = {
 }
 
 
-def _rows(report: dict, table: str) -> Iterable[dict]:
-    pages, edges = _report_parts(report, "report")
+def _rows(report: dict, table: str, *, audit: dict | None = None, parts=None) -> Iterable[dict]:
+    pages, edges = parts if parts is not None else _report_parts(report, "report")
     if table == "resources":
         from resource_audit import audit_resources
 
-        for item in audit_resources(report)["resources"]:
+        analysis = audit_resources(report) if audit is None else audit.get("resources")
+        if analysis is None:
+            raise ValueError("resource analysis not run")
+        for item in analysis["resources"]:
             metadata = item["metadata"] or {}
             dimensions = metadata.get("dimensions") or {}
             yield {
@@ -49,7 +52,7 @@ def _rows(report: dict, table: str) -> Iterable[dict]:
             details = ("region", "container", "anchor", "html_line", "html_column", "rel", "target_attribute")
             yield {**edge, **{key: context.get(key) for key in details if isinstance(context, dict)}}
     elif table == "link-issues":
-        for groups in _link_findings(pages, edges).values():
+        for groups in (audit["links"] if audit is not None else _link_findings(pages, edges)).values():
             for group in groups:
                 for source in group["occurrences"]:
                     location = source["html_locator"] or {}
@@ -62,7 +65,7 @@ def _rows(report: dict, table: str) -> Iterable[dict]:
                         "final_url": redirect.get("final_url"), "final_http_status": redirect.get("final_http_status"),
                     }
     else:
-        site = audit_site(report, pages, edges, _coverage(report, pages))
+        site = audit["site"] if audit is not None else audit_site(report, pages, edges, _coverage(report, pages))
         if table == "sitemap":
             for entry in site["sitemaps"]["entries"]:
                 yield {**entry, "indexability": entry["indexability"]["status"],
@@ -89,7 +92,7 @@ def _cell(value):
     return value
 
 
-def write_table(stream: TextIO, report: dict, table: str) -> int:
+def write_table(stream: TextIO, report: dict, table: str, *, audit: dict | None = None, parts=None) -> int:
     """Write UTF-8-ready CSV and neutralise spreadsheet formulas from fetched content."""
     if table not in COLUMNS:
         raise ValueError(f"unknown export table: {table}")
@@ -97,7 +100,7 @@ def write_table(stream: TextIO, report: dict, table: str) -> int:
     writer = csv.writer(stream, lineterminator="\r\n")
     writer.writerow(columns)
     count = 0
-    for row in _rows(report, table):
+    for row in _rows(report, table, audit=audit, parts=parts):
         writer.writerow(_cell(row.get(column)) for column in columns)
         count += 1
     return count

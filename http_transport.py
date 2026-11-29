@@ -15,8 +15,9 @@ import socket
 import threading
 import time
 import zlib
+from collections import OrderedDict
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Iterator, Protocol
 from urllib.parse import quote, urlsplit
 
@@ -61,7 +62,7 @@ class _AttemptTimings:
 
     def trace(self, event: str, _info: dict) -> None:
         # HTTPX 0.27.2 passes this callback to httpcore 1.0.9.  The transport
-        # uses HTTP/1.1, with retries and connection reuse disabled.
+        # uses HTTP/1.1; TCP/TLS phases remain None when no new connection is made.
         if event in ("connection.connect_tcp.started", "connection.start_tls.started"):
             self._starts[event.removesuffix(".started")] = time.monotonic()
         elif event in ("connection.connect_tcp.complete", "connection.connect_tcp.failed",
@@ -232,6 +233,8 @@ class HttpTransport:
         resolver: DnsResolver | None = None,
         transport: httpx.BaseTransport | None = None,
         local_address: str | None = None,
+        reuse_connections: bool = True,
+        reuse_responses: bool = False,
     ):
         self.scope = origin(normalize_retrieval_url(seed))
         if self.scope is None:
@@ -256,16 +259,122 @@ class HttpTransport:
         self.max_sitemap_bytes = max_sitemap_bytes
         self.resolver = resolver or SocketDnsResolver()
         self.test_transport = transport
+        self.reuse_connections = reuse_connections
+        self.reuse_responses = reuse_responses
+        self._active = False
+        self._client = None
+        self._cache = OrderedDict()
+        self._cache_bytes = 0
 
     def __enter__(self):
+        self._active = True
         return self
 
     def __exit__(self, *_):
         self.close()
 
+    def _clear_cache(self):
+        self._cache.clear()
+        self._cache_bytes = 0
+
     def close(self):
-        # A fresh client per request prevents cookie and connection reuse.
-        pass
+        if self._client is not None:
+            self._client.close()
+            self._client = None
+        self._clear_cache()
+        self._active = False
+
+    def _new_client(self, *, pooled: bool):
+        if self.test_transport is None:
+            transport = httpx.HTTPTransport(
+                verify=True, trust_env=False, retries=0,
+                local_address=str(self.local_address) if self.local_address is not None else None,
+                limits=httpx.Limits(max_connections=4, max_keepalive_connections=4 if pooled else 0,
+                                    keepalive_expiry=10.0),
+            )
+            # Same bounded backend for both cold and reused socket operations.
+            transport._pool._network_backend = _DeadlineBackend()
+        else:
+            transport = self.test_transport
+        return httpx.Client(transport=transport, follow_redirects=False, trust_env=False)
+
+    @contextmanager
+    def _client_context(self):
+        # Only an explicitly entered transport owns a persistent connection pool.
+        # The instance is scoped to one origin and is used by one runner.
+        pooled = self._active and self.reuse_connections and self.test_transport is None
+        if pooled:
+            if self._client is None:
+                self._client = self._new_client(pooled=True)
+            client = self._client
+        else:
+            client = self._new_client(pooled=False)
+        client.cookies.clear()
+        try:
+            yield client
+        finally:
+            client.cookies.clear()
+            if not pooled:
+                client.close()
+
+    @staticmethod
+    def _wire_key(checked):
+        # Validation has already compared raw_path with the intended target.
+        # Host/SNI and path/query must be identical, not merely similar URLs.
+        return (checked.url.raw_scheme, checked.url.raw_host, checked.url.netloc, checked.url.raw_path)
+
+    def _cache_get(self, checked, claim, timings):
+        if not self._active or not self.reuse_responses or claim.kind not in {"page", "asset"}:
+            return None
+        key = self._wire_key(checked)
+        item = self._cache.get(key)
+        if item is None:
+            return None
+        source, address, saved, expiry, size = item
+        if time.monotonic() >= expiry or address not in checked.addresses:
+            self._cache_bytes -= size
+            del self._cache[key]
+            return None
+        if source.kind == claim.kind and source.url == claim.url:
+            return None
+        # The original role's response must fit both roles' body/wire limits.
+        limit = self.max_asset_bytes if claim.kind == "asset" else self.max_response_bytes
+        if len(saved.body) > limit or saved.wire_body_bytes is None or saved.wire_body_bytes > limit:
+            return None
+        self._cache.move_to_end(key)
+        return replace(saved, timings=dict(timings.values), reused_from=source.url,
+                       reused_kind=source.kind, observed_at=saved.observed_at)
+
+    def _cache_put(self, checked, claim, address, response, headers):
+        if (not self._active or not self.reuse_responses or claim.kind not in {"page", "asset"}
+                or response.status != 200 or response.error or response.wire_body_bytes is None):
+            return
+        directives = {item.strip().lower().partition("=")[0]: item.strip().partition("=")[2].strip('"')
+                      for item in headers.get("cache-control", "").split(",") if item.strip()}
+        vary = {item.strip().lower() for item in headers.get("vary", "").split(",")}
+        if ("set-cookie" in headers or vary & {"*", "cookie", "authorization"}
+                or directives.keys() & {"no-store", "no-cache", "private", "must-revalidate"}):
+            return
+        ttl = 30.0
+        if "max-age" in directives:
+            try:
+                ttl = min(ttl, float(int(directives["max-age"])) - int(headers.get("age", "0")))
+            except (ValueError, OverflowError):
+                return
+        if ttl <= 0:
+            return
+        size = len(response.body) + sum(len(k) + len(v) for k, v in response.headers.items())
+        if size > 2 * 1024 * 1024:
+            return
+        key = self._wire_key(checked)
+        old = self._cache.pop(key, None)
+        if old:
+            self._cache_bytes -= old[4]
+        while self._cache and (len(self._cache) >= 256 or self._cache_bytes + size > 16 * 1024 * 1024):
+            _, item = self._cache.popitem(last=False)
+            self._cache_bytes -= item[4]
+        self._cache[key] = (claim, address, response, time.monotonic() + ttl, size)
+        self._cache_bytes += size
 
     def _validate(self, raw_url: str, timings: _AttemptTimings, dns_phase: str) -> _CheckedUrl:
         _remaining()
@@ -364,25 +473,24 @@ class HttpTransport:
         status = None
         headers: dict[str, str] = {}
         header_lines: dict[str, tuple[str, ...]] = {}
+        reused = None
         try:
             checked = self._validate(claim.url, timings, "dns")
+            reused = self._cache_get(checked, claim, timings)
+            if reused is not None:
+                return replace(reused, timings=timings.values)
+            # A real new request supersedes any old evidence for this identity,
+            # even if the new response is uncacheable.
+            old = self._cache.pop(self._wire_key(checked), None)
+            if old:
+                self._cache_bytes -= old[4]
             addresses = checked.addresses[:4]
             for index, address in enumerate(addresses):
                 try:
                     target = checked.url.copy_with(host=str(address))
                     if target.raw_path != checked.url.raw_path:
                         raise _Failure("unsafe_url")
-                    if self.test_transport is None:
-                        transport = httpx.HTTPTransport(
-                            verify=True, trust_env=False, retries=0,
-                            local_address=str(self.local_address) if self.local_address is not None else None,
-                        )
-                        # httpx 0.27.2 / httpcore 1.0.9: add an absolute deadline at
-                        # the socket boundary as httpx's ordinary timeout is per phase.
-                        transport._pool._network_backend = _DeadlineBackend()
-                    else:
-                        transport = self.test_transport
-                    with httpx.Client(transport=transport, follow_redirects=False, trust_env=False) as client:
+                    with self._client_context() as client:
                         with client.stream(
                             "GET", target,
                             headers={"Host": checked.url.netloc.decode("ascii"),
@@ -420,8 +528,13 @@ class HttpTransport:
                                           self.max_sitemap_bytes if claim.kind == "sitemap" else self.max_response_bytes)
                             with timings.phase("body"):
                                 body, raw_count = self._body(result, body_limit)
-                            return Response(status, body, headers, timings=timings.values, wire_body_bytes=raw_count, header_lines=header_lines)
+                            response = Response(status, body, headers, timings=timings.values,
+                                                wire_body_bytes=raw_count, header_lines=header_lines,
+                                                observed_at=time.time())
+                            self._cache_put(checked, claim, address, response, result.headers)
+                            return response
                 except (httpx.ConnectError, httpx.ConnectTimeout):
+                    self._clear_cache()
                     if status is not None or index + 1 == len(addresses):
                         raise
                     _remaining()
@@ -429,15 +542,20 @@ class HttpTransport:
                     continue
             raise _Failure("http_failure", True)
         except _Failure as exc:
+            self._clear_cache()
             return Response(status, headers=headers, error=exc.code, retryable=exc.retryable,
                             timings=timings.values, header_lines=header_lines)
         except httpx.TimeoutException:
+            self._clear_cache()
             code = "deadline_exceeded" if time.monotonic() >= _DEADLINE.get() else "request_timeout"
             return Response(status, headers=headers, error=code, retryable=True,
                             timings=timings.values, header_lines=header_lines)
         except httpx.HTTPError:
+            self._clear_cache()
             return Response(status, headers=headers, error="http_failure", retryable=True,
                             timings=timings.values, header_lines=header_lines)
         finally:
+            if status != 200 and reused is None:
+                self._clear_cache()
             _DEADLINE.reset(deadline_token)
             timings.finish()

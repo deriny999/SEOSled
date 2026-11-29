@@ -35,6 +35,7 @@ MAX_SITEMAP_ENTRIES = 50_000
 APPLICATION_ID = 0x53454F31
 MAX_ROBOTS_REDIRECTS = 5
 ROBOTS_MAX_AGE_SECONDS = 24 * 60 * 60
+MAX_DEFERRED_TASKS = 50_000
 
 
 class LostLease(RuntimeError):
@@ -51,6 +52,9 @@ class Response:
     timings: Mapping[str, float | None] = field(default_factory=dict)
     wire_body_bytes: int | None = None
     header_lines: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    reused_from: str | None = None
+    reused_kind: str | None = None
+    observed_at: float | None = None
 
     def header(self, name: str) -> str:
         return next((value for key, value in self.headers.items() if key.lower() == name), "")
@@ -99,6 +103,8 @@ class Profile:
     sitemap_urls: tuple[str, ...] = ()
     probe_sitemap: bool = False
     canonical_targets: bool = False
+    mode: str = "spider"
+    page_first: bool = True
 
 
 def origin(url: str) -> tuple[str, str, int] | None:
@@ -603,6 +609,8 @@ def retry_delay(value: str, now: float, attempt: int) -> float:
 def summarize_timings(attempts: list[dict]) -> dict:
     samples = defaultdict(list)
     for attempt in attempts:
+        if attempt.get("reused_from") is not None:
+            continue
         for phase, value in (attempt["timings_ms"] or {}).items():
             if value is not None:
                 samples[phase].append(value)
@@ -627,8 +635,9 @@ class Crawl:
     _FIRST_PROBE_DELAY = 30.0
     _MAX_PROBE_DELAY = 300.0
 
-    def __init__(self, path: Path, profile: Profile) -> None:
+    def __init__(self, path: Path, profile: Profile, *, allow_operational_changes: bool = False) -> None:
         self.profile = profile
+        self.allow_operational_changes = allow_operational_changes
         self.seed = resolve_reference(profile.seed, profile.seed)
         self.origin = origin(self.seed)
         if self.origin is None:
@@ -639,16 +648,22 @@ class Crawl:
         self.sitemaps = tuple(dict.fromkeys(resolve_reference(self.seed, url) for url in profile.sitemap_urls))
         if any(origin(url) != self.origin for url in self.sitemaps):
             raise ValueError("sitemap URLs must be on the seed origin")
+        if profile.mode not in {"spider", "list"}:
+            raise ValueError("invalid crawl mode")
+        if profile.mode == "list" and (not self.entries or self.sitemaps or profile.probe_sitemap):
+            raise ValueError("list mode requires entry URLs and does not discover sitemaps")
         if (
             profile.max_attempts < 1
             or profile.max_discovered < MAX_ROBOTS_REDIRECTS + 2
             or not math.isfinite(profile.lease_seconds) or profile.lease_seconds <= 0
             or not math.isfinite(profile.request_interval) or profile.request_interval < 0
-            or not all(isinstance(value, bool) for value in (profile.resources, profile.probe_sitemap, profile.canonical_targets))
+            or not all(isinstance(value, bool) for value in (profile.resources, profile.probe_sitemap, profile.canonical_targets, profile.page_first))
         ):
             raise ValueError("invalid crawl timings or retry limit")
         self._robots_policy: RobotsPolicy | None = None
         self._robots_generation: int | None = None
+        self._container_ids: dict[str, int] = {}
+        self._scope_cache: dict[str, bool] = {}
         self.db = sqlite3.connect(path, isolation_level=None)
         self.db.row_factory = sqlite3.Row
         try:
@@ -736,10 +751,19 @@ class Crawl:
                 "CREATE INDEX IF NOT EXISTS pending_kind_time ON task(kind, ready_at, id) WHERE state = 'pending'"
             )
             self.db.execute("CREATE INDEX IF NOT EXISTS pending_time ON task(ready_at) WHERE state = 'pending'")
-            for table, column in (("attempt", "timings_ms"), ("edge", "context")):
+            for table, column in (("attempt", "timings_ms"), ("attempt", "reused_from"),
+                                  ("attempt", "reused_kind"), ("edge", "context")):
                 columns = {row["name"] for row in self.db.execute(f"PRAGMA table_info({table})")}
                 if column not in columns:
                     self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT")
+            self.db.execute(
+                """CREATE TABLE IF NOT EXISTS link_container (
+                       id INTEGER PRIMARY KEY, value TEXT NOT NULL UNIQUE
+                   )"""
+            )
+            edge_columns = {row["name"] for row in self.db.execute("PRAGMA table_info(edge)")}
+            if "container_id" not in edge_columns:
+                self.db.execute("ALTER TABLE edge ADD COLUMN container_id INTEGER REFERENCES link_container(id)")
             run_columns = {column["name"] for column in self.db.execute("PRAGMA table_info(run)")}
             if "task_count" not in run_columns:
                 self.db.execute("ALTER TABLE run ADD COLUMN task_count INTEGER NOT NULL DEFAULT 0")
@@ -755,9 +779,26 @@ class Crawl:
                 ("robots_generation", "INTEGER NOT NULL DEFAULT 0"),
                 ("robots_task_id", "INTEGER"),
                 ("robots_checked_at", "REAL"),
+                ("profile_revision", "INTEGER NOT NULL DEFAULT 0"),
+                ("discovery_lost", "INTEGER NOT NULL DEFAULT 0"),
             ):
                 if name not in run_columns:
                     self.db.execute(f"ALTER TABLE run ADD COLUMN {name} {definition}")
+            if "discovery_lost" not in run_columns:
+                # Older capped runs did not retain all rejected candidates.
+                self.db.execute("UPDATE run SET discovery_lost = discovery_limited")
+            self.db.execute(
+                """CREATE TABLE IF NOT EXISTS deferred_task (
+                       id INTEGER PRIMARY KEY, kind TEXT NOT NULL, url TEXT NOT NULL,
+                       UNIQUE(kind, url)
+                   )"""
+            )
+            self.db.execute(
+                """CREATE TABLE IF NOT EXISTS profile_change (
+                       revision INTEGER PRIMARY KEY, previous TEXT NOT NULL, current TEXT NOT NULL
+                   )"""
+            )
+            self.db.execute("CREATE INDEX IF NOT EXISTS task_kind_state ON task(kind, state)")
             task_columns = {column["name"] for column in self.db.execute("PRAGMA table_info(task)")}
             if "robots_generation" not in task_columns:
                 self.db.execute("ALTER TABLE task ADD COLUMN robots_generation INTEGER NOT NULL DEFAULT 0")
@@ -813,17 +854,38 @@ class Crawl:
                 old_profile.setdefault("sitemap_urls", [])
                 old_profile.setdefault("probe_sitemap", False)
                 old_profile.setdefault("canonical_targets", False)
-                if old_profile != json.loads(profile_data):
-                    raise ValueError("crawl database belongs to a different profile")
+                old_profile.setdefault("mode", "spider")
+                old_profile.setdefault("page_first", True)
+                current = json.loads(profile_data)
+                if old_profile != current:
+                    mutable = {"max_discovered", "request_interval", "lease_seconds", "page_first"}
+                    changed = {key for key in set(old_profile) | set(current)
+                               if old_profile.get(key) != current.get(key)}
+                    if (not self.allow_operational_changes or not changed <= mutable
+                            or current["max_discovered"] < old_profile["max_discovered"]):
+                        raise ValueError("crawl database belongs to a different profile")
+                    if self.db.execute("SELECT 1 FROM task WHERE state = 'leased' LIMIT 1").fetchone():
+                        raise ValueError("cannot change operational settings while a task is leased")
+                    # Never shorten an existing pacing or Retry-After deadline.
+                    delay = max(0, current["request_interval"] - old_profile["request_interval"])
+                    self.db.execute(
+                        """UPDATE run SET profile_revision = profile_revision + 1,
+                               ready_at = CASE WHEN ready_at > 0 THEN ready_at + ? ELSE ready_at END
+                           WHERE id = 1""", (delay,)
+                    )
+                    revision = self.db.execute("SELECT profile_revision FROM run WHERE id = 1").fetchone()[0]
+                    self.db.execute("INSERT INTO profile_change VALUES (?, ?, ?)",
+                                    (revision, json.dumps(old_profile, sort_keys=True), profile_data))
+                    self._promote_deferred()
                 self.db.execute("UPDATE run SET profile = ? WHERE id = 1", (profile_data,))
             if existing is None:
                 self.db.execute("INSERT INTO run(id, profile, ready_at) VALUES (1, ?, 0)", (profile_data,))
-                self._enqueue("robots", resolve_reference(self.seed, "/robots.txt"))
-                self._enqueue("page", self.seed)
-                for entry in self.entries:
-                    self._enqueue("page", entry)
-                for sitemap in self.sitemaps:
-                    self._enqueue("sitemap", sitemap)
+                initial = [("robots", resolve_reference(self.seed, "/robots.txt"))]
+                if self.profile.mode == "spider":
+                    initial.append(("page", self.seed))
+                initial.extend(("page", entry) for entry in self.entries)
+                initial.extend(("sitemap", sitemap) for sitemap in self.sitemaps)
+                self._enqueue_many(initial)
             elif migrated_recovery:
                 # A legacy run may have exhausted robots or its last URL
                 # before the circuit existed.  Keep one proven transient
@@ -862,17 +924,68 @@ class Crawl:
                     checked = json.loads(previous["observation"]).get("fetch_evidence", {}).get("observed_at")
                     if isinstance(checked, (int, float)):
                         self.db.execute("UPDATE run SET robots_checked_at = ? WHERE id = 1", (checked,))
+            self._profile_revision = self.db.execute("SELECT profile_revision FROM run WHERE id = 1").fetchone()[0]
         self.db.execute("PRAGMA journal_mode = WAL")
 
+    def _assert_revision(self) -> None:
+        if self.db.execute("SELECT profile_revision FROM run WHERE id = 1").fetchone()[0] != self._profile_revision:
+            raise ValueError("operational settings changed; reopen the crawl")
+
     def _enqueue(self, kind: str, url: str) -> None:
-        count = self.db.execute("SELECT task_count FROM run WHERE id = 1").fetchone()[0]
-        if count >= self.profile.max_discovered:
-            if not self.db.execute("SELECT 1 FROM task WHERE kind = ? AND url = ?", (kind, url)).fetchone():
-                self.db.execute("UPDATE run SET discovery_limited = 1 WHERE id = 1 AND discovery_limited = 0")
+        self._enqueue_many([(kind, url)])
+
+    def _enqueue_many(self, candidates) -> None:
+        # Preserve first discovery order; avoid repeated inserts and run counter
+        # updates for common navigation links. Caller owns the write transaction.
+        unique = list(dict.fromkeys(candidates))
+        if not unique:
             return
-        result = self.db.execute("INSERT OR IGNORE INTO task(kind, url) VALUES (?, ?)", (kind, url))
-        if result.rowcount:
-            self.db.execute("UPDATE run SET task_count = task_count + 1 WHERE id = 1")
+        count = self.db.execute("SELECT task_count FROM run WHERE id = 1").fetchone()[0]
+        added = 0
+        pos = 0
+        while pos < len(unique) and count + added < self.profile.max_discovered:
+            length = min(len(unique) - pos, self.profile.max_discovered - count - added)
+            inserted = self.db.executemany("INSERT OR IGNORE INTO task(kind, url) VALUES (?, ?)",
+                                           unique[pos:pos + length]).rowcount
+            added += inserted
+            pos += length
+        if added:
+            self.db.execute("UPDATE run SET task_count = task_count + ? WHERE id = 1", (added,))
+        if pos == len(unique):
+            return
+        # Retain bounded excess discoveries for an explicit later budget increase.
+        # Older or over-cap discarded discoveries remain a disclosed coverage gap.
+        deferred = self.db.execute("SELECT COUNT(*) FROM deferred_task").fetchone()[0]
+        lost = False
+        for kind, url in unique[pos:]:
+            if self.db.execute("SELECT 1 FROM task WHERE kind = ? AND url = ?", (kind, url)).fetchone():
+                continue
+            if deferred < MAX_DEFERRED_TASKS:
+                deferred += self.db.execute("INSERT OR IGNORE INTO deferred_task(kind, url) VALUES (?, ?)",
+                                            (kind, url)).rowcount
+            elif not self.db.execute("SELECT 1 FROM deferred_task WHERE kind = ? AND url = ?", (kind, url)).fetchone():
+                lost = True
+        if deferred or lost:
+            self.db.execute("UPDATE run SET discovery_limited = 1, discovery_lost = MAX(discovery_lost, ?) WHERE id = 1",
+                            (int(lost),))
+
+    def _promote_deferred(self) -> None:
+        count = self.db.execute("SELECT task_count FROM run WHERE id = 1").fetchone()[0]
+        capacity = max(0, self.profile.max_discovered - count)
+        while capacity:
+            rows = self.db.execute("SELECT id, kind, url FROM deferred_task ORDER BY id LIMIT ?",
+                                   (min(capacity, 1000),)).fetchall()
+            if not rows:
+                break
+            added = self.db.executemany("INSERT OR IGNORE INTO task(kind, url) VALUES (?, ?)",
+                                        [(r["kind"], r["url"]) for r in rows]).rowcount
+            self.db.executemany("DELETE FROM deferred_task WHERE id = ?", [(r["id"],) for r in rows])
+            self.db.execute("UPDATE run SET task_count = task_count + ? WHERE id = 1", (added,))
+            capacity -= added
+        self.db.execute(
+            """UPDATE run SET discovery_limited = CASE WHEN discovery_lost OR
+                   EXISTS(SELECT 1 FROM deferred_task) THEN 1 ELSE 0 END WHERE id = 1"""
+        )
 
     def _activate_robots_task(self, url: str, generation: int) -> None:
         """Reuse only an older-generation task; preserve its attempt numbering."""
@@ -920,6 +1033,7 @@ class Crawl:
     def claim(self, now: float) -> tuple[Claim | None, float | None]:
         """Reserve one request, or return its earliest next poll time."""
         with self._write():
+            self._assert_revision()
             self.db.execute(
                 """UPDATE task SET state = 'pending', token = NULL, lease_until = NULL
                    WHERE state = 'leased' AND lease_until <= ?""",
@@ -961,7 +1075,9 @@ class Crawl:
                 self._robots_generation = None
             policy = self._robots_policy
             host_ready = run["ready_at"]
-            kinds = (("sitemap", "asset", "page") if self.profile.resources else ("sitemap", "page")) if policy is not None else ("robots",)
+            kinds = (("sitemap", "page", "asset") if self.profile.page_first else ("sitemap", "asset", "page")) if self.profile.resources else ("sitemap", "page")
+            if policy is None:
+                kinds = ("robots",)
             while True:
                 if run["recovery_state"] == "paused":
                     row = self.db.execute(
@@ -1006,7 +1122,12 @@ class Crawl:
         retryable = response.retryable and (response.status in RETRYABLE or bool(response.error))
         host_pause = response.status in {429, 503}
         transient = response.status is None and response.retryable and response.error in self._TRANSIENT_ERRORS
+        parsed = None
+        containers = {}
+        if not retryable and not response.error and response.status is not None:
+            parsed = inspect_response(claim, response, self.profile.resources)
         with self._write():
+            self._assert_revision()
             task = self.db.execute(
                 """SELECT * FROM task WHERE id = ? AND kind = ? AND url = ?
                    AND state = 'leased' AND token = ? AND lease_until > ?""",
@@ -1066,7 +1187,8 @@ class Crawl:
                 observation = Observation("failed", "transport_error")
             else:
                 retry_number = normal_attempts + 1
-                observation = inspect_response(claim, response, self.profile.resources)
+                observation = parsed
+                assert observation is not None
             ready = now + retry_delay(response.header("retry-after"), now, retry_number) if retryable or host_pause else 0.0
             if recovery_state != "normal":
                 pause_until = max(pause_until, ready, run["ready_at"])
@@ -1100,7 +1222,7 @@ class Crawl:
                         Reference("redirect", observation.references[0].raw, target, None),
                     ))
                 elif prior is None and run["task_count"] >= self.profile.max_discovered:
-                    self.db.execute("UPDATE run SET discovery_limited = 1 WHERE id = 1")
+                    self.db.execute("UPDATE run SET discovery_limited = 1, discovery_lost = 1 WHERE id = 1")
                     observation = Observation("failed", "robots_redirect_discovery_limit", references=(
                         Reference("redirect", observation.references[0].raw, target, None),
                     ))
@@ -1115,7 +1237,10 @@ class Crawl:
                 "body_status": ("not_requested" if response.status in REDIRECTS or response.status in RETRYABLE - {None}
                                 else "unavailable" if response.error or response.status is None else "received"),
                 "html_status": "parsed" if observation.state == "done" and observation.reason == "html" else "not_parsed",
-                "transport_error": response.error or None, "observed_at": now,
+                "transport_error": response.error or None,
+                "observed_at": response.observed_at if response.observed_at is not None else now,
+                "network_request": response.reused_from is None,
+                "reused_from": response.reused_from, "reused_kind": response.reused_kind,
             }
             observation = Observation(observation.state, observation.reason,
                                       {**observation.data, "fetch_evidence": fetch_evidence}, observation.references)
@@ -1138,11 +1263,12 @@ class Crawl:
             if claim.kind == "robots" and observation.state == "done" and observation.reason in {"robots_loaded", "robots_absent"}:
                 self.db.execute("UPDATE run SET robots_checked_at = ? WHERE id = 1", (now,))
             self.db.execute(
-                """INSERT INTO attempt(task_id, number, http_status, reason, error, timings_ms)
-                   VALUES (?, ?, ?, ?, ?, ?)""",
+                """INSERT INTO attempt(task_id, number, http_status, reason, error, timings_ms, reused_from, reused_kind)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     claim.task_id, claim.attempt, response.status, observation.reason, response.error,
                     json.dumps(dict(response.timings), allow_nan=False) if response.timings else None,
+                    response.reused_from, response.reused_kind,
                 ),
             )
             self.db.execute(
@@ -1150,7 +1276,7 @@ class Crawl:
                        recovery_probes = ?, recovery_task_id = ? WHERE id = 1""",
                 (recovery_state, streak, pause_until, probes, probe_id),
             )
-            if response.status is not None:
+            if response.status is not None and response.reused_from is None:
                 # An HTTP response proves the origin is reachable, even for a
                 # 4xx/5xx response.  Requeue only eligible transport failures;
                 # per-task recovery is bounded and the HTTP budget is retained.
@@ -1164,28 +1290,62 @@ class Crawl:
                 self.db.execute("UPDATE run SET ready_at = MAX(ready_at, ?) WHERE id = 1", (ready,))
             if claim.attempt > 1:
                 self.db.execute("DELETE FROM edge WHERE source_id = ?", (claim.task_id,))
+            candidates = []
+            edges = []
+            # Scope is a property of the target, not of its repeated occurrences.
+            origins = {}
             for position, item in enumerate(observation.references):
-                in_scope = origin(item.target) == self.origin
-                self.db.execute(
-                    """INSERT INTO edge(source_id, position, relation, raw, target, in_scope, context)
-                       VALUES (?, ?, ?, ?, ?, ?, ?)""",
-                    (
-                        claim.task_id, position, item.relation, item.raw, item.target, in_scope,
-                        json.dumps(item.context, ensure_ascii=False) if item.context is not None else None,
-                    ),
-                )
-                if in_scope and item.task_kind:
-                    if item.task_kind == "robots":
-                        self._activate_robots_task(item.target, run["robots_generation"])
+                if item.target not in origins:
+                    if item.target in self._scope_cache:
+                        origins[item.target] = self._scope_cache[item.target]
                     else:
-                        self._enqueue(item.task_kind, item.target)
-                elif in_scope and item.relation == "canonical" and self.profile.canonical_targets:
-                    self._enqueue("page", item.target)
+                        origins[item.target] = origin(item.target) == self.origin
+                        if len(item.target) <= 512:
+                            if len(self._scope_cache) >= 8192:
+                                self._scope_cache.clear()
+                            self._scope_cache[item.target] = origins[item.target]
+                in_scope = origins[item.target]
+                context = item.context
+                container_id = None
+                if isinstance(context, dict) and isinstance(context.get("container"), str):
+                    value = context["container"]
+                    if value in self._container_ids:
+                        container_id = self._container_ids[value]
+                    else:
+                        if value not in containers:
+                            self.db.execute("INSERT OR IGNORE INTO link_container(value) VALUES (?)", (value,))
+                            containers[value] = self.db.execute("SELECT id FROM link_container WHERE value = ?", (value,)).fetchone()[0]
+                        container_id = containers[value]
+                    context = {key: val for key, val in context.items() if key != "container"}
+                edges.append((claim.task_id, position, item.relation, item.raw, item.target, in_scope,
+                              json.dumps(context, ensure_ascii=False) if context is not None else None,
+                              container_id))
+                if not in_scope:
+                    continue
+                if item.task_kind == "robots":
+                    self._activate_robots_task(item.target, run["robots_generation"])
+                elif item.task_kind and (self.profile.mode == "spider" or
+                                         item.relation == "redirect" or item.task_kind == "asset"):
+                    candidates.append((item.task_kind, item.target))
+                elif item.relation == "canonical" and self.profile.canonical_targets:
+                    candidates.append(("page", item.target))
+            self.db.executemany(
+                """INSERT INTO edge(source_id, position, relation, raw, target, in_scope, context, container_id)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""", edges
+            )
+            self._enqueue_many(candidates)
             if (claim.kind == "robots" and observation.state == "done"
                     and observation.reason in {"robots_loaded", "robots_absent"}
-                    and self.profile.probe_sitemap and not self.sitemaps
+                    and self.profile.mode == "spider" and self.profile.probe_sitemap and not self.sitemaps
                     and not any(ref.relation == "declared_sitemap" for ref in observation.references)):
                 self._enqueue("sitemap", resolve_reference(self.seed, "/sitemap.xml"))
+        # Only cache dictionary IDs after a successful commit. A rollback
+        # must not leave stale foreign keys in the in-memory lookup.
+        if len(self._container_ids) + len(containers) > 4096:
+            self._container_ids.clear()
+        for value, identifier in containers.items():
+            if len(value) <= 1024 and len(self._container_ids) < 4096:
+                self._container_ids[value] = identifier
 
     def report(self) -> dict:
         self.db.execute("BEGIN")
@@ -1197,23 +1357,29 @@ class Crawl:
                        FROM task ORDER BY kind, url"""
                 )
             ]
-            links = [
-                {
-                    **dict(row), "in_scope": bool(row["in_scope"]),
-                    "context": json.loads(row["context"]) if row["context"] is not None else None,
-                }
-                for row in self.db.execute(
-                    """SELECT task.url AS source, task.kind AS source_kind,
-                              edge.relation, edge.raw, edge.target, edge.in_scope, edge.context
-                       FROM edge JOIN task ON task.id = edge.source_id
-                       ORDER BY task.kind, task.url, edge.position"""
-                )
-            ]
+            links = []
+            for row in self.db.execute(
+                """SELECT task.url AS source, task.kind AS source_kind,
+                          edge.relation, edge.raw, edge.target, edge.in_scope, edge.context,
+                          link_container.value AS stored_container
+                   FROM edge JOIN task ON task.id = edge.source_id
+                   LEFT JOIN link_container ON link_container.id = edge.container_id
+                   ORDER BY task.kind, task.url, edge.position"""
+            ):
+                entry = dict(row)
+                container = entry.pop("stored_container")
+                entry["in_scope"] = bool(entry["in_scope"])
+                context = json.loads(entry["context"]) if entry["context"] is not None else None
+                if container is not None:
+                    context = dict(context or {})
+                    context["container"] = container
+                entry["context"] = context
+                links.append(entry)
             attempts = [
                 {**dict(row), "timings_ms": json.loads(row["timings_ms"]) if row["timings_ms"] is not None else None}
                 for row in self.db.execute(
                     """SELECT task.kind, task.url, attempt.number, attempt.http_status,
-                              attempt.reason, attempt.error, attempt.timings_ms
+                              attempt.reason, attempt.error, attempt.timings_ms, attempt.reused_from, attempt.reused_kind
                        FROM attempt JOIN task ON task.id = attempt.task_id
                        ORDER BY task.kind, task.url, attempt.number"""
                 )
@@ -1222,8 +1388,13 @@ class Crawl:
                 {**dict(row), "observation": json.loads(row["observation"])}
                 for row in self.db.execute("SELECT * FROM robots_policy_history ORDER BY generation")
             ]
+            profile_changes = [
+                {"revision": row["revision"], "previous": json.loads(row["previous"]), "current": json.loads(row["current"])}
+                for row in self.db.execute("SELECT * FROM profile_change ORDER BY revision")
+            ]
             run_meta = self.db.execute(
-                """SELECT profile, discovery_limited, recovery_state, recovery_streak,
+                """SELECT profile, discovery_limited, discovery_lost, recovery_state, recovery_streak,
+                          (SELECT COUNT(*) FROM deferred_task) AS deferred_count,
                           recovery_pause_until, recovery_probes, robots_generation, robots_checked_at,
                           (SELECT url FROM task WHERE id = run.recovery_task_id) AS recovery_probe_url,
                           (SELECT COUNT(*) FROM task WHERE state = 'failed' AND recovery_eligible = 1
@@ -1233,7 +1404,7 @@ class Crawl:
             ).fetchone()
         finally:
             self.db.rollback()
-        sitemap_gaps = self._sitemap_gaps(tasks, links)
+        sitemap_gaps = self._sitemap_gaps(tasks, links) if self.profile.mode == "spider" else []
         counts = {state: sum(row["state"] == state for row in tasks) for state in ("pending", "leased", "done", "skipped", "failed")}
         limits = ["discovery_budget"] if run_meta["discovery_limited"] else []
         if any(len(edge["raw"]) > MAX_RETRIEVAL_URL_CHARS or len(edge["target"]) > MAX_RETRIEVAL_URL_CHARS
@@ -1252,7 +1423,9 @@ class Crawl:
         return dict(
             complete=complete, ready_for_analysis=complete and html_pages > 0, html_pages=html_pages,
             profile=json.loads(run_meta["profile"]),
-            coverage={"limited": bool(limits), "reasons": limits},
+            coverage={"limited": bool(limits), "reasons": limits, "scope_mode": self.profile.mode,
+                      "deferred_tasks": run_meta["deferred_count"], "discovery_lost": bool(run_meta["discovery_lost"])},
+            profile_changes=profile_changes,
             recovery={
                 "state": run_meta["recovery_state"],
                 "consecutive_errors": run_meta["recovery_streak"],

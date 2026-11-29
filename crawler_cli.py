@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import math
 import os
@@ -14,10 +15,12 @@ from pathlib import Path
 from time import monotonic, sleep, time
 
 from crawler import Crawl, MAX_DOCUMENT_BYTES, Profile, origin
+from crawl_runner import run_crawl
+from crawl_status import read_progress, read_tasks
 from url_resolution import normalize_retrieval_url
 
 
-VERSION = "0.2.0-dev"
+VERSION = "0.2.0-dev.2"
 PRODUCT_TOKEN = "SeoAuditCrawler"
 DEFAULT_ASSET_BYTES = 8 * 1024 * 1024
 
@@ -83,6 +86,20 @@ def dom_entries(report: dict, seed: str, limit: int) -> list[str]:
     return sorted(entries)[:limit]
 
 
+def load_entries(path: Path) -> list[str]:
+    if path.stat().st_size > 8 * 1024 * 1024:
+        raise ValueError("URL list exceeds 8 MiB")
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        if path.suffix.lower() == ".csv":
+            rows = csv.DictReader(stream)
+            names = {name.strip().lower(): name for name in rows.fieldnames or []}
+            column = names.get("url") or names.get("address")
+            if not column:
+                raise ValueError("CSV needs a URL or Address column")
+            return [row[column].strip() for row in rows if row.get(column) and row[column].strip()]
+        return [line.strip() for line in stream if line.strip() and not line.lstrip().startswith("#")]
+
+
 def run_live(args: argparse.Namespace) -> int:
     from http_transport import HttpTransport
 
@@ -92,12 +109,17 @@ def run_live(args: argparse.Namespace) -> int:
         if args.output.resolve() in {path.resolve() for path in state_paths}:
             raise ValueError("crawl output must be separate from SQLite state")
     extra_entries = []
+    for path in getattr(args, "url_file", []):
+        if path.resolve() == args.db.resolve() or (args.output is not None and path.resolve() == args.output.resolve()):
+            raise ValueError("URL input must be separate from database and output")
+        extra_entries.extend(load_entries(path))
+    imported_from_files = len(extra_entries)
     dom_report = getattr(args, "dom_report", None)
     if dom_report is not None:
         if args.output is not None and args.output.resolve() == dom_report.resolve():
             raise ValueError("crawl output must be separate from the DOM report")
         notes = json.loads(dom_report.read_text(encoding="utf-8-sig"))
-        extra_entries = dom_entries(notes, args.seed, args.dom_entry_limit)
+        extra_entries.extend(dom_entries(notes, args.seed, args.dom_entry_limit))
     max_asset_bytes = getattr(args, "max_asset_bytes", DEFAULT_ASSET_BYTES)
     profile = Profile(
         seed=args.seed,
@@ -111,13 +133,13 @@ def run_live(args: argparse.Namespace) -> int:
         sitemap_urls=tuple(getattr(args, "sitemap", [])),
         probe_sitemap=getattr(args, "probe_sitemap", False),
         canonical_targets=getattr(args, "check_canonical_targets", False),
+        mode=getattr(args, "mode", "spider"),
+        page_first=not getattr(args, "resources_first", False),
     )
     args.db.parent.mkdir(parents=True, exist_ok=True)
     started_at = datetime.now(timezone.utc).isoformat()
     deadline = monotonic() + args.max_seconds
-    attempts = 0
-    stop_reason = None
-    with Crawl(args.db, profile) as crawl, HttpTransport(
+    with Crawl(args.db, profile, allow_operational_changes=getattr(args, "adjust_run_limits", False)) as crawl, HttpTransport(
         crawl.seed,
         user_agent=f"{PRODUCT_TOKEN}/{VERSION}",
         timeout_seconds=min(5, args.timeout),
@@ -125,35 +147,23 @@ def run_live(args: argparse.Namespace) -> int:
         max_response_bytes=MAX_DOCUMENT_BYTES,
         max_asset_bytes=max_asset_bytes,
         local_address=bind_address,
+        reuse_connections=not getattr(args, "fresh_connections", False),
+        reuse_responses=not getattr(args, "no_response_reuse", False),
     ) as fetch:
         if getattr(args, "resume_after_outage", False):
             crawl.resume_after_outage()
-        try:
-            while attempts < args.max_requests:
-                remaining = deadline - monotonic()
-                if remaining <= 0:
-                    stop_reason = "time_budget"
-                    break
-                now = time()
-                claim, next_poll = crawl.claim(now)
-                if claim is not None:
-                    remaining = max(0.001, deadline - monotonic())
-                    crawl.finish(claim, fetch(claim, deadline_seconds=remaining), time())
-                    attempts += 1
-                elif next_poll is None:
-                    break
-                elif next_poll - now >= remaining:
-                    stop_reason = "time_budget"
-                    break
-                else:
-                    sleep(max(0, next_poll - time()))
-            else:
-                stop_reason = "request_budget"
-        except KeyboardInterrupt:
-            stop_reason = "interrupted"
+        def publish(progress):
+            print(json.dumps(progress, ensure_ascii=True), file=sys.stderr, flush=True)
+        result = run_crawl(crawl, fetch, max_requests=args.max_requests, deadline=deadline,
+                           wall_clock=time, monotonic_clock=monotonic, wait=sleep,
+                           on_progress=publish if getattr(args, "progress_json", False) else None)
         report = crawl.report()
+    attempts = result.network_attempts
+    stop_reason = result.stop_reason
     coverage = report["coverage"]
     coverage["invocation_requests"] = attempts
+    coverage["invocation_reused_observations"] = result.reused_observations
+    coverage["invocation_processed_tasks"] = result.processed_tasks
     coverage["request_budget"] = args.max_requests
     if report["recovery"]["state"] == "exhausted":
         stop_reason = "outage_probe_budget"
@@ -167,7 +177,10 @@ def run_live(args: argparse.Namespace) -> int:
         "timeout_seconds": args.timeout, "max_seconds": args.max_seconds,
         "routing": "source_bound" if bind_address else "os_default",
         "max_asset_bytes": max_asset_bytes if profile.resources else None,
-        "dom_entries_imported": len(extra_entries),
+        "dom_entries_imported": len(extra_entries) - imported_from_files,
+        "file_entries_imported": imported_from_files,
+        "connection_reuse": not getattr(args, "fresh_connections", False),
+        "response_reuse": not getattr(args, "no_response_reuse", False),
     }
     write_json(args.output, report)
     if args.output is not None:
@@ -209,7 +222,7 @@ def run_audit(args: argparse.Namespace) -> int:
     if args.output is not None and args.output.resolve() == args.report.resolve():
         raise ValueError("audit output must be separate from the input report")
     report = json.loads(args.report.read_text(encoding="utf-8-sig"))
-    result = audit_report(report)
+    result = audit_report(report, profile=getattr(args, "analysis_profile", "deep"))
     write_json(args.output, result)
     return 0
 
@@ -276,7 +289,7 @@ def run_dashboard(args: argparse.Namespace) -> int:
         raise ValueError("dashboard output must be separate from the input report")
     report = json.loads(args.report.read_text(encoding="utf-8-sig"))
     with atomic_text_output(args.output) as stream:
-        stream.write(build_dashboard(report, audit_report(report)))
+        stream.write(build_dashboard(report, audit_report(report, profile=getattr(args, "analysis_profile", "deep"))))
     return 0
 
 
@@ -293,6 +306,23 @@ def run_sitemap(args: argparse.Namespace) -> int:
     return 0
 
 
+def run_bundle(args: argparse.Namespace) -> int:
+    from report_bundle import build_bundle
+    manifest = build_bundle(args.report, args.directory, profile=args.analysis_profile, engine_version=VERSION)
+    write_json(None, manifest)
+    return 0
+
+
+def run_status(args: argparse.Namespace) -> int:
+    write_json(None, read_progress(args.db))
+    return 0
+
+
+def run_tasks(args: argparse.Namespace) -> int:
+    write_json(None, read_tasks(args.db, after_id=args.after_id, limit=args.limit, kind=args.kind))
+    return 0
+
+
 def main() -> int:
     from report_export import COLUMNS
 
@@ -304,6 +334,13 @@ def main() -> int:
     crawl.add_argument("--db", type=Path, required=True)
     crawl.add_argument("--output", type=Path)
     crawl.add_argument("--entry", action="append", default=[], help="Same-origin priority URL or path.")
+    crawl.add_argument("--mode", choices=("spider", "list"), default="spider")
+    crawl.add_argument("--url-file", action="append", type=Path, default=[], help="UTF-8 TXT or CSV with URL/Address column.")
+    crawl.add_argument("--resources-first", action="store_true", help="Use resource-first queue ordering.")
+    crawl.add_argument("--adjust-run-limits", action="store_true", help="Explicitly increase discovery budget or adjust pacing/lease/order when no task is leased.")
+    crawl.add_argument("--fresh-connections", action="store_true", help="Disable persistent HTTP connections.")
+    crawl.add_argument("--no-response-reuse", action="store_true", help="Disable bounded same-wire response reuse.")
+    crawl.add_argument("--progress-json", action="store_true", help="Emit periodic progress JSON to stderr.")
     crawl.add_argument("--max-requests", type=positive_int, default=200, help="Request budget for this invocation.")
     crawl.add_argument("--max-seconds", type=positive_seconds, default=600)
     crawl.add_argument("--interval", type=positive_seconds, default=1.05)
@@ -320,6 +357,15 @@ def main() -> int:
     crawl.add_argument("--dom-entry-limit", type=positive_int, default=200)
     crawl.add_argument("--resume-after-outage", action="store_true", help="Reset the exhausted outage probe budget.")
     crawl.set_defaults(handler=run_live)
+    status = commands.add_parser("status", help="Read lightweight crawl progress from SQLite without migration.")
+    status.add_argument("--db", type=Path, required=True)
+    status.set_defaults(handler=run_status)
+    tasks = commands.add_parser("tasks", help="Read one bounded page of tasks from SQLite.")
+    tasks.add_argument("--db", type=Path, required=True)
+    tasks.add_argument("--after-id", type=int, default=0)
+    tasks.add_argument("--limit", type=positive_int, default=200)
+    tasks.add_argument("--kind", choices=("page", "asset", "robots", "sitemap"))
+    tasks.set_defaults(handler=run_tasks)
     compare = commands.add_parser("compare", help="Compare two JSON crawl reports.")
     compare.add_argument("before", type=Path)
     compare.add_argument("after", type=Path)
@@ -328,6 +374,7 @@ def main() -> int:
     audit = commands.add_parser("audit", help="Group link and SEO findings from a saved crawl report.")
     audit.add_argument("report", type=Path)
     audit.add_argument("--output", type=Path)
+    audit.add_argument("--analysis-profile", choices=("quick", "standard", "deep"), default="deep")
     audit.set_defaults(handler=run_audit)
     export = commands.add_parser("export", help="Export a table from a saved crawl report as CSV.")
     export.add_argument("report", type=Path)
@@ -337,7 +384,13 @@ def main() -> int:
     dashboard = commands.add_parser("dashboard", help="Build an offline HTML summary from a saved crawl report.")
     dashboard.add_argument("report", type=Path)
     dashboard.add_argument("--output", type=Path, required=True)
+    dashboard.add_argument("--analysis-profile", choices=("quick", "standard", "deep"), default="deep")
     dashboard.set_defaults(handler=run_dashboard)
+    bundle = commands.add_parser("bundle", help="Calculate analysis once and build JSON, HTML and CSV exports.")
+    bundle.add_argument("report", type=Path)
+    bundle.add_argument("--directory", type=Path, required=True)
+    bundle.add_argument("--analysis-profile", choices=("quick", "standard", "deep"), default="deep")
+    bundle.set_defaults(handler=run_bundle)
     sitemap = commands.add_parser("sitemap", help="Generate a local sitemap from eligible HTML in a saved crawl.")
     sitemap.add_argument("report", type=Path)
     sitemap.add_argument("--output", type=Path, required=True)

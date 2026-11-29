@@ -501,7 +501,7 @@ def _estimate_similarity(left: list[str], right: list[str]) -> tuple[float, int]
     return sum(value in a and value in b for value in union_sample) / len(union_sample), len(union_sample)
 
 
-def audit_content(pages: dict[str, dict]) -> dict:
+def audit_content(pages: dict[str, dict], *, compare_similarity: bool = True) -> dict:
     """Summarize saved content, including unknown legacy and bounded comparisons.
 
     Only completed, observed HTML tasks participate. Similarity is a candidate
@@ -555,8 +555,9 @@ def audit_content(pages: dict[str, dict]) -> dict:
                    "pages_count": len(items), "word_count": items[0][1]["word_count"],
                    "sources": [item[1]["source"] for item in items]}
                   for digest, items in sorted(exact.items()) if len(items) > 1]
-    candidates.sort(key=lambda item: (hashlib.sha256(item[0].encode("utf-8")).digest(), item[0]))
-    selected = candidates[:MAX_SIMILARITY_PAGES]
+    if compare_similarity:
+        candidates.sort(key=lambda item: (hashlib.sha256(item[0].encode("utf-8")).digest(), item[0]))
+    selected = candidates[:MAX_SIMILARITY_PAGES] if compare_similarity else []
     selected.sort(key=lambda item: item[0])
     similar = []
     for index, (left_url, left_digest, left_sig) in enumerate(selected):
@@ -570,8 +571,9 @@ def audit_content(pages: dict[str, dict]) -> dict:
     return {"pages": entries, "unknown": unknown, "exact_duplicates": duplicates,
             "exact_duplicate_coverage": {"eligible_pages": sum(len(items) for items in exact.values()),
                 "minimum_words": MIN_EXACT_DUPLICATE_WORDS, "normalization": "nfkc_casefold_whitespace_v1"},
-            "similarity_candidates": similar,
-            "similarity_coverage": {"eligible_pages": len(candidates), "compared_pages": len(selected),
+            "similarity_candidates": similar if compare_similarity else None,
+            "similarity_coverage": {"status": "calculated" if compare_similarity else "not_run",
+                "eligible_pages": len(candidates), "compared_pages": len(selected),
                 "page_limit": MAX_SIMILARITY_PAGES, "partial": len(candidates) > len(selected),
                 "selection": "sha256_url_order", "method": SIMILARITY_METHOD,
                 "threshold": SIMILARITY_THRESHOLD, "minimum_words": MIN_SIMILARITY_WORDS,

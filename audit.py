@@ -277,8 +277,10 @@ def _seo_findings(pages: dict[str, dict], links: list[dict]) -> dict:
     return {"pages": entries, "unknown": unknown, "duplicates": duplicates}
 
 
-def audit_report(report: dict) -> dict:
-    """Group observed 404s/redirects by fix location and check saved SEO fields."""
+def audit_report(report: dict, *, profile: str = "deep") -> dict:
+    """Calculate selected analysis modules from a saved snapshot, without HTTP."""
+    if profile not in {"quick", "standard", "deep"}:
+        raise ValueError("unknown analysis profile")
     from content_audit import audit_content
     from markup_audit import audit_markup
     from resource_audit import audit_resources
@@ -290,8 +292,15 @@ def audit_report(report: dict) -> dict:
     coverage["observed_html_sources_count"] = sum(
         _observed(task) and task.get("reason") == "html" for task in pages.values()
     )
+    extended = profile != "quick"
     return {
         "schema_version": 2,
+        "analysis_profile": profile,
+        "modules": {name: ("calculated" if enabled else "not_run")
+                    for name, enabled in (("links", True), ("seo", True), ("site", True),
+                                          ("internal_rank", extended), ("content", extended),
+                                          ("similarity", profile == "deep"), ("markup", extended),
+                                          ("urls", extended), ("resources", extended))},
         "interpretation": {
             "links": "Только реальные ссылки из сохранённого HTML на адреса с наблюдавшимся ответом; группы с одинаковым контекстом могут относиться к общему шаблону и требуют проверки.",
             "locator": "Строка и столбец указывают начало тега a в декодированном исходном HTML, индексация с единицы. href — разобранное значение; старые отчёты могут не содержать координат.",
@@ -303,9 +312,9 @@ def audit_report(report: dict) -> dict:
         "limitations": ["saved_snapshot_only", "static_html_only", "not_search_index_status", "unknown_fields_not_errors"],
         "links": _link_findings(pages, links),
         "seo": _seo_findings(pages, links),
-        "site": audit_site(report, pages, links, coverage),
-        "content": audit_content(pages),
-        "markup": audit_markup(pages, links),
-        "urls": audit_urls(pages, links),
-        "resources": audit_resources(report),
+        "site": audit_site(report, pages, links, coverage, calculate_rank=extended),
+        "content": audit_content(pages, compare_similarity=profile == "deep") if extended else None,
+        "markup": audit_markup(pages, links) if extended else None,
+        "urls": audit_urls(pages, links) if extended else None,
+        "resources": audit_resources(report) if extended else None,
     }

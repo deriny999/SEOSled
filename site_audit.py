@@ -77,7 +77,7 @@ def _internal_rank(html_sources: set[str], outgoing: dict[str, Counter]) -> dict
     return {url: round(score * 100, 6) for url, score in scores.items()}
 
 
-def audit_site(report: dict, pages: dict[str, dict], links: list[dict], coverage: dict) -> dict:
+def audit_site(report: dict, pages: dict[str, dict], links: list[dict], coverage: dict, *, calculate_rank: bool = True) -> dict:
     """Describe the observed graph and compare listed sitemap URLs with responses."""
     profile = report.get("profile")
     seed = profile.get("seed") if isinstance(profile, dict) else None
@@ -85,6 +85,7 @@ def audit_site(report: dict, pages: dict[str, dict], links: list[dict], coverage
     html_sources = _html_sources(pages)
     graph_complete = (
         scope is not None and seed in pages and coverage["status"] == "complete_within_crawl"
+        and coverage.get("scope_mode") != "list"
         and all(_observed(task) for task in pages.values())
     )
     sitemaps = {
@@ -129,8 +130,8 @@ def audit_site(report: dict, pages: dict[str, dict], links: list[dict], coverage
         elif relation == "redirect" and internal and source in pages and _observed(pages[source]):
             adjacency[source].add(target)
 
-    depths = _shortest_paths(seed, adjacency) if scope is not None and seed in pages else {}
-    rank = _internal_rank(html_sources, outgoing)
+    depths = _shortest_paths(seed, adjacency) if scope is not None and seed in pages and coverage.get("scope_mode") != "list" else {}
+    rank = _internal_rank(html_sources, outgoing) if calculate_rank else {}
     statuses = {url: _indexability(url, task) for url, task in pages.items()}
     rows, orphan_candidates, outside_sitemaps = [], [], []
     sections: dict[str, Counter] = defaultdict(Counter)
@@ -170,6 +171,7 @@ def audit_site(report: dict, pages: dict[str, dict], links: list[dict], coverage
         })
     return {
         "graph_status": "complete_within_static_scope" if graph_complete else "partial",
+        "rank_status": "calculated" if calculate_rank else "not_run",
         "pages": rows,
         "sections": [{"path_prefix": path, "url_count": counts.total(), "indexability": dict(sorted(counts.items()))}
                      for path, counts in sorted(sections.items())],
@@ -180,6 +182,6 @@ def audit_site(report: dict, pages: dict[str, dict], links: list[dict], coverage
             "indexability_counts": dict(sorted(Counter(entry["indexability"]["status"] for entry in entries).items())),
             "gaps": report.get("sitemap_gaps"),
             "unreachable_listed_candidates": orphan_candidates if depths else None,
-            "eligible_pages_outside_observed_sitemaps": outside_sitemaps if sitemaps else None,
+            "eligible_pages_outside_observed_sitemaps": outside_sitemaps if sitemaps and coverage.get("scope_mode") != "list" else None,
         },
     }

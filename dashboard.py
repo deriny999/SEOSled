@@ -165,6 +165,8 @@ def _coverage(audit: dict) -> tuple[str, str, list[str], bool]:
         "unknown": ("Полнота не установлена", "В отчёте недостаточно сведений для оценки полноты обхода."),
     }
     title, description = labels.get(status, labels["unknown"])
+    if data.get("scope_mode") == "list":
+        description += " Режим списка URL: результаты относятся только к выбранным адресам и зависимостям."
     reasons = _list(data.get("limit_reasons")) or []
     reason_labels = {
         "discovery_budget": "достигнут лимит обнаруженных URL",
@@ -323,6 +325,7 @@ def build_dashboard(report: dict, audit: dict) -> str:
     reason_html = ("<p class=\"note\">Причины: " + "; ".join(_text(reason) for reason in reasons) + ".</p>") if reasons else ""
     profile = _object(report.get("profile"))
     version = _text(report.get("crawler_version"), "не указана")
+    analysis_profile = _text(audit.get("analysis_profile"), "не указан")
     links = _object(audit.get("links"))
     broken, redirects = links.get("broken_404"), links.get("redirects")
     extra_links = "".join(
@@ -358,7 +361,7 @@ def build_dashboard(report: dict, audit: dict) -> str:
         f'<style>{_CSS}</style></head><body><main>'
         '<header><div><p class="brand">SEO-краулер · сохранённый отчёт</p><h1>Сводка обхода</h1>'
         f'<p class="subtle">Стартовый адрес: {_text(profile.get("seed"), "не указан")}</p></div>'
-        f'<p class="meta">Версия краулера: {version}</p></header>'
+        f'<p class="meta">Версия краулера: {version}; профиль анализа: {analysis_profile}</p></header>'
         f'<section class="coverage" aria-labelledby="coverage-title"><span class="state{" caution" if caution else ""}">Охват</span>'
         f'<h2 id="coverage-title">{escape(status)}</h2><p class="note">{escape(explanation)}</p>{reason_html}</section>'
         f'<dl class="metrics">{overview}</dl>'

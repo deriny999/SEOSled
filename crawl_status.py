@@ -1,0 +1,80 @@
+"""Read-only, bounded access to crawl state for CLI and future local UI."""
+from __future__ import annotations
+
+import json
+import sqlite3
+from contextlib import contextmanager
+from pathlib import Path
+
+from crawler import APPLICATION_ID
+
+_STATES = ("pending", "leased", "done", "skipped", "failed")
+
+
+@contextmanager
+def open_crawl_readonly(path: Path):
+    # mode=ro never creates an empty DB or migrates an active one.
+    db = sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True, isolation_level=None)
+    db.row_factory = sqlite3.Row
+    try:
+        db.execute("PRAGMA query_only=ON")
+        if db.execute("PRAGMA application_id").fetchone()[0] != APPLICATION_ID:
+            raise ValueError("file is not a crawl database")
+        db.execute("BEGIN")
+        yield db
+    finally:
+        db.close()
+
+
+def progress_from_db(db: sqlite3.Connection) -> dict:
+    run = db.execute("SELECT * FROM run WHERE id = 1").fetchone()
+    if run is None:
+        raise ValueError("crawl database has no run")
+    keys = set(run.keys())
+    groups = {}
+    counts = dict.fromkeys(_STATES, 0)
+    for row in db.execute("SELECT kind, state, COUNT(*) AS n FROM task GROUP BY kind, state"):
+        groups.setdefault(row["kind"], dict.fromkeys(_STATES, 0))[row["state"]] = row["n"]
+        counts[row["state"]] = counts.get(row["state"], 0) + row["n"]
+    columns = {row["name"] for row in db.execute("PRAGMA table_info(attempt)")}
+    if "reused_from" in columns:
+        attempts = db.execute("SELECT COUNT(*) AS total, COUNT(reused_from) AS reused FROM attempt").fetchone()
+        network_attempts, reused = attempts["total"] - attempts["reused"], attempts["reused"]
+    else:
+        network_attempts, reused = db.execute("SELECT COUNT(*) FROM attempt").fetchone()[0], 0
+    deferred = (db.execute("SELECT COUNT(*) FROM deferred_task").fetchone()[0]
+                if "discovery_lost" in keys else 0)
+    return {
+        "schema_version": 1, "profile": json.loads(run["profile"]),
+        "counts": counts, "by_kind": groups, "known_tasks": sum(counts.values()),
+        "terminal_tasks": sum(counts[state] for state in ("done", "skipped", "failed")),
+        "pending_tasks": counts["pending"] + counts["leased"],
+        "queue_drained": not (counts["pending"] or counts["leased"]),
+        "network_attempts": network_attempts, "reused_observations": reused,
+        "discovery_limited": bool(run["discovery_limited"]) if "discovery_limited" in keys else None,
+        "deferred_tasks": deferred, "discovery_lost": bool(run["discovery_lost"]) if "discovery_lost" in keys else None,
+        "ready_at": run["ready_at"],
+        "recovery_state": run["recovery_state"] if "recovery_state" in keys else None,
+        "recovery_pause_until": run["recovery_pause_until"] if "recovery_pause_until" in keys else None,
+    }
+
+
+def read_progress(path: Path) -> dict:
+    with open_crawl_readonly(path) as db:
+        return progress_from_db(db)
+
+
+def read_tasks(path: Path, *, after_id: int = 0, limit: int = 200, kind: str | None = None) -> dict:
+    if type(after_id) is not int or after_id < 0 or type(limit) is not int or not 1 <= limit <= 1000:
+        raise ValueError("invalid task pagination")
+    if kind is not None and kind not in {"page", "asset", "robots", "sitemap"}:
+        raise ValueError("invalid task kind")
+    with open_crawl_readonly(path) as db:
+        rows = db.execute(
+            """SELECT id, kind, url, state, attempts, http_status, reason
+               FROM task WHERE id > ? AND (? IS NULL OR kind = ?) ORDER BY id LIMIT ?""",
+            (after_id, kind, kind, limit + 1),
+        ).fetchall()
+        result = [dict(row) for row in rows[:limit]]
+    return {"schema_version": 1, "tasks": result, "has_more": len(rows) > limit,
+            "next_after_id": result[-1]["id"] if result else after_id}

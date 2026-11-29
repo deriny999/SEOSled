@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased — engine optimization (0.2.0-dev.2)
+
+- Reuse validated single-origin HTTP connections and bounded same-wire response evidence; preserve cookie isolation, DNS revalidation, absolute deadlines and source provenance.
+- Prioritize pages over resources; batch discovery and edge writes, intern repeated link-container strings, and parse successful documents outside the write transaction.
+- Preserve bounded deferred discoveries and explicitly allow safe operational setting changes while retaining coverage gaps and profile revisions.
+- Add spider/list modes, TXT/CSV URL imports, lightweight read-only progress and paginated tasks, and a cooperative runner service.
+- Add quick/standard/deep analysis profiles with explicit skipped modules and a single-analysis JSON/HTML/CSV bundle with source manifest.
+- Add engine regression tests. Existing crawl databases migrate forward; legacy reports remain readable. Back up before upgrading. No release or license change.
+
 ## Unreleased — reliability package (0.2.0-dev)
 
 - Replace REP wildcard regex backtracking with deterministic literal matching.
