@@ -88,7 +88,7 @@ class LinkContextTests(unittest.TestCase):
         self.assertNotIn("div", three["container"])
         self.assertNotIn("footer", five["container"])
 
-    def test_uri_resolution_and_canonical_metadata_remain_unchanged(self):
+    def test_uri_resolution_and_body_canonical_evidence(self):
         observation = self.parse("""
             <a href="?">Empty query</a><a href="#fragment">Fragment</a>
             <a href="/a?x=1&amp;y=2"><span>Query &amp; text</span></a>
@@ -97,15 +97,17 @@ class LinkContextTests(unittest.TestCase):
             <base href="/one//two/"><base href="/ignored/">
         """)
         refs = observation.references
-        self.assertEqual([ref.relation for ref in refs], ["link", "link", "link", "canonical"])
+        self.assertEqual([ref.relation for ref in refs], ["link", "link", "link", "canonical_ignored"])
         self.assertEqual([ref.raw for ref in refs], ["?", "#fragment", "/a?x=1&y=2", "../canonical"])
         self.assertEqual([ref.target for ref in refs], [
             SITE + "/one//two/?", SITE + "/one//two/", SITE + "/a?x=1&y=2",
             SITE + "/one//canonical",
         ])
         self.assertEqual(refs[2].context["anchor"], "Query & text")
-        self.assertIsNone(refs[3].context)
-        self.assertEqual(observation.data["canonical"], [SITE + "/one//canonical"])
+        self.assertEqual(refs[3].context["placement"], "body")
+        self.assertEqual(observation.data["canonical"], [])
+        self.assertEqual(observation.data["canonical_evidence"][0]["target"], SITE + "/one//canonical")
+        self.assertFalse(observation.data["canonical_evidence"][0]["applicable"])
         self.assertIsNone(Reference("redirect", "/x", SITE + "/x", "page").context)
 
 

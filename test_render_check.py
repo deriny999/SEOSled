@@ -34,6 +34,11 @@ class FakeTransport:
 
 
 class SelectionAndPolicyTests(unittest.TestCase):
+    def setUp(self):
+        capability = patch("render_check.importlib.util.find_spec", return_value=True)
+        capability.start()
+        self.addCleanup(capability.stop)
+
     def test_deterministic_selection_and_scope(self):
         report = {"profile": {"seed": SITE + "/"}, "tasks": [
             {"kind": "page", "state": "done", "reason": "html", "url": SITE + "/z"},

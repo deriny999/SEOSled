@@ -2,7 +2,9 @@
 
 SEOSled is a command-line crawler for technical SEO audits. It saves HTTP observations in SQLite, tracks where links were found, and builds reports you can compare between runs.
 
-The first standalone version is 0.1.0.
+The first standalone release is 0.1.0. The current development CLI identifies itself as 0.2.0-dev.
+
+SEOSled contains program code and synthetic fixtures only. There are no preconfigured customer sites, prior crawl results, credentials, or dependencies on the maintainer's hosting. Operators choose their own target and local data directory; no account or service on the maintainer's infrastructure is required.
 
 ## What it does
 
@@ -25,20 +27,26 @@ python -B crawler_cli.py --version
 python -B demo.py
 ~~~
 
-Replace the example URL with a public site you intend to audit. The database holds the queue and observations for this run.
+The offline demo uses prepared responses for fixture.test, not a live site. Replace the example URL with a public site you intend to audit. Keep databases, exports and private research outside the source directory. The examples below use a sibling data directory. The database holds the queue and observations for this run.
 
 ~~~sh
-python -B crawler_cli.py crawl https://example.com/ --resources --interval 2 --db runs/site.sqlite --output runs/site.json
-python -B crawler_cli.py audit runs/site.json --output runs/audit.json
-python -B crawler_cli.py dashboard runs/site.json --output runs/dashboard.html
-python -B crawler_cli.py export runs/site.json --table link-issues --output runs/link-issues.csv
-python -B crawler_cli.py export runs/site.json --table resources --output runs/resources.csv
+python -B crawler_cli.py crawl https://example.com/ --resources --interval 2 --db ../seosled-data/project-001/site.sqlite --output ../seosled-data/project-001/site.json
+python -B crawler_cli.py audit ../seosled-data/project-001/site.json --output ../seosled-data/project-001/audit.json
+python -B crawler_cli.py dashboard ../seosled-data/project-001/site.json --output ../seosled-data/project-001/dashboard.html
+python -B crawler_cli.py export ../seosled-data/project-001/site.json --table link-issues --output ../seosled-data/project-001/link-issues.csv
+python -B crawler_cli.py export ../seosled-data/project-001/site.json --table resources --output ../seosled-data/project-001/resources.csv
 ~~~
+
+Optional discovery settings (same origin only):
+
+- Use --sitemap /custom.xml (repeatable) to add known XML maps.
+- Use --probe-sitemap to try /sitemap.xml when neither robots.txt nor the profile declares a map. An absent optional map is not a crawl failure.
+- Use --check-canonical-targets to discover applicable same-origin canonical targets. External targets and ignored body canonicals remain evidence, not requests.
 
 Run the crawl command again with the same database and settings to continue a bounded or interrupted run. For a separate snapshot, use a new database and compare the exported JSON.
 
 ~~~sh
-python -B crawler_cli.py compare runs/site-before.json runs/site-after.json --output runs/changes.json
+python -B crawler_cli.py compare ../seosled-data/project-001/site-before.json ../seosled-data/project-001/site-after.json --output ../seosled-data/project-001/changes.json
 ~~~
 
 ## Browser mode
@@ -46,17 +54,31 @@ python -B crawler_cli.py compare runs/site-before.json runs/site-after.json --ou
 ~~~sh
 python -m pip install -r requirements-render.txt
 python -m playwright install chromium
-python -B crawler_cli.py render https://example.com/ --mode browser --accessibility --url / --output runs/dom.json
-python -B crawler_cli.py lighthouse runs/lighthouse.json --output runs/lighthouse-summary.json
+python -B crawler_cli.py render https://example.com/ --mode browser --accessibility --url / --output ../seosled-data/project-001/dom.json
+python -B crawler_cli.py lighthouse ../seosled-data/project-001/lighthouse.json --output ../seosled-data/project-001/lighthouse-summary.json
 ~~~
 
 The browser session replays eligible same-origin resources within request and time limits. The report marks partial coverage and records blocked requests. The Lighthouse command reads a report produced by an existing Lighthouse run.
 
 ## Scope and data
 
-SEOSled crawls public HTTP(S) URLs on the starting origin and follows robots.txt. External links are recorded as observations. Keep crawl databases and reports in a local output directory. These files can contain URLs, query parameters and content from the audited site.
+SEOSled crawls public HTTP(S) URLs on the starting origin and follows robots.txt. External links are recorded as observations. Keep crawl databases and reports in a private local output directory outside the source tree. Do not commit or distribute them with the program. These files can contain URLs, query parameters and content from the audited site.
 
 Audit findings describe observed responses and markup. Search engine indexing and accessibility conformance require separate evidence.
+
+## Reliability and report semantics
+
+- A final HTTP response (including a terminal 5xx) is recorded independently of task success. A body or parsing failure is not proof of missing metadata. Pending/leased retries are not final observations.
+- Generic robots directives and observed agent-specific directives are separate. Repeated X-Robots-Tag fields retain their scopes. Older snapshots have no agent-specific evidence: re-crawl to establish it, especially before exporting a search-oriented sitemap.
+- HTML canonical outside the head is retained as ignored evidence; HTTP Link canonical is supported. A different valid canonical is an alternate preference, not a noindex directive. Conflicts and insufficient evidence are distinct. Target checks depend on actual observations; optional target discovery is same-origin.
+- Link issues separate 404, 410, access/rate limits, other 4xx, 5xx, network failures and redirects. A network failure is not proof of a broken link.
+- Sitemap XML has its own 50 MiB bound (including gzip expansion), 50,000-entry limit and diagnostics; invalid entries cannot imply complete coverage. Relative locations are reported as nonconforming but resolved for compatibility. XML DTDs are rejected. HTML and asset limits remain separate.
+- A crawl with remaining work refreshes robots.txt when the saved policy is 24 hours old or has no retrieval timestamp. Previous policy evidence and request attempts remain available. This does not relax request pacing, Retry-After or single-origin scope. Complete runs do not automatically refresh.
+- Requests use at most four verified addresses on connection failures, within the original time limit; HTTP responses are not replayed for fallback. TLS, pinning and public-address validation remain in force.
+- The analysis and comparison JSON schemas are version 2. New snapshots include fetch evidence and agent-specific observations; old JSON snapshots remain readable but may lack these fields. The new status values alternate and conditional distinguish canonical preference and agent-specific restrictions from universal exclusion. Existing databases migrate on open; keep a copy before upgrading. Do not reopen an upgraded active database with an older program.
+- Retrieval URLs longer than 8,192 characters are not followed. Original references are retained with a coverage limit, not truncated into another address.
+
+See CHANGELOG.md for the change history. Multi-origin crawling, flexible live budget changes, a project workspace and GUI are not yet implemented.
 
 ## Contributing
 

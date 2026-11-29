@@ -130,13 +130,13 @@ def _header_value(value: str) -> str | None:
     return value if _TOKEN.fullmatch(value) else None
 
 
-def _http_links(header: str, page_url: str) -> tuple[list[dict], list[str]]:
+def _http_link_values(header: str) -> tuple[list[tuple[str, dict]], list[str]]:
     if not header:
         return [], []
     sections = _split_quoted(header, ",", angles=True)
     if sections is None:
         return [], ["malformed_link_header"]
-    annotations, warnings = [], []
+    values, warnings = [], []
     for section in sections:
         match = re.match(r"^\s*<([^<>]*)>\s*(.*)$", section)
         if not match:
@@ -163,6 +163,14 @@ def _http_links(header: str, page_url: str) -> tuple[list[dict], list[str]]:
         if malformed:
             warnings.append("malformed_link_parameters")
             continue
+        values.append((href, params))
+    return values, warnings
+
+
+def _http_links(header: str, page_url: str) -> tuple[list[dict], list[str]]:
+    values, warnings = _http_link_values(header)
+    annotations = []
+    for href, params in values:
         # RFC 8288 says that later rel parameters are ignored.
         rel = params.get("rel", [""])[0].lower().split()
         if "alternate" not in rel or "hreflang" not in params:
@@ -177,6 +185,25 @@ def _http_links(header: str, page_url: str) -> tuple[list[dict], list[str]]:
         for language in params["hreflang"]:
             annotations.append(_annotation("http_link", language, href, page_url, extra_issues=issues))
     return annotations, warnings
+
+
+def http_canonical_links(header: str, page_url: str) -> tuple[list[dict], list[str]]:
+    values, warnings = _http_link_values(header)
+    result = []
+    for href, params in values:
+        if "canonical" not in params.get("rel", [""])[0].lower().split():
+            continue
+        issues = []
+        anchors = params.get("anchor", [])
+        if len(anchors) > 1:
+            issues.append("multiple_http_link_anchors")
+        if anchors and ("#" in anchors[0] or resolve_reference(page_url, anchors[0]) != normalize_retrieval_url(page_url)):
+            issues.append("http_link_anchor_not_page")
+        if not href.strip():
+            issues.append("canonical_empty_href")
+        result.append({"raw": href, "target": resolve_reference(page_url, href) if href.strip() else "",
+                       "source": "http_link", "applicable": not issues, "issues": issues})
+    return result, warnings
 
 
 def _reject_json_constant(_value: str) -> None:

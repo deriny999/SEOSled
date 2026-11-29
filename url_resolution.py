@@ -14,11 +14,15 @@ import urllib.parse
 
 import idna
 
+MAX_RETRIEVAL_URL_CHARS = 8192
+
 
 def normalize_retrieval_url(url: str) -> str:
     if not url:
         return ""
     raw = str(url).strip()
+    if len(raw) > MAX_RETRIEVAL_URL_CHARS:
+        return raw.split("#", 1)[0]
     try:
         parts = urllib.parse.urlsplit(raw)
     except ValueError:
@@ -51,46 +55,39 @@ def normalize_retrieval_url(url: str) -> str:
     return normalized + "?" if not parts.query and "?" in raw.split("#", 1)[0] else normalized
 
 
-def _remove_last_segment(path: str) -> str:
-    index = path.rfind("/")
-    if index < 0:
-        return ""
-    return path[:index]
-
-
 def remove_dot_segments(path: str) -> str:
-    """RFC 3986 section 5.2.4 without collapsing empty path segments."""
-    input_buffer = path
-    output = ""
-    while input_buffer:
-        if input_buffer.startswith("../"):
-            input_buffer = input_buffer[3:]
-        elif input_buffer.startswith("./"):
-            input_buffer = input_buffer[2:]
-        elif input_buffer.startswith("/./"):
-            input_buffer = "/" + input_buffer[3:]
-        elif input_buffer == "/.":
-            input_buffer = "/"
-        elif input_buffer.startswith("/../"):
-            input_buffer = "/" + input_buffer[4:]
-            output = _remove_last_segment(output)
-        elif input_buffer == "/..":
-            input_buffer = "/"
-            output = _remove_last_segment(output)
-        elif input_buffer in {".", ".."}:
-            input_buffer = ""
+    """RFC 3986 section 5.2.4, preserving empty segments, in linear space."""
+    pos, length = 0, len(path)
+    output: list[str] = []
+    while pos < length:
+        if path.startswith("../", pos):
+            pos += 3
+        elif path.startswith("./", pos):
+            pos += 2
+        elif path.startswith("/./", pos):
+            pos += 2
+        elif length - pos == 2 and path.startswith("/.", pos):
+            output.append("/")
+            break
+        elif path.startswith("/../", pos):
+            pos += 3
+            if output:
+                output.pop()
+        elif length - pos == 3 and path.startswith("/..", pos):
+            if output:
+                output.pop()
+            output.append("/")
+            break
+        elif (length - pos == 1 and path[pos] == ".") or (length - pos == 2 and path.startswith("..", pos)):
+            break
         else:
-            if input_buffer.startswith("/"):
-                next_slash = input_buffer.find("/", 1)
-            else:
-                next_slash = input_buffer.find("/")
-            if next_slash < 0:
-                output += input_buffer
-                input_buffer = ""
-            else:
-                output += input_buffer[:next_slash]
-                input_buffer = input_buffer[next_slash:]
-    return output
+            next_slash = path.find("/", pos + int(path[pos] == "/"))
+            if next_slash == -1:
+                output.append(path[pos:])
+                break
+            output.append(path[pos:next_slash])
+            pos = next_slash
+    return "".join(output)
 
 
 def _merge_paths(base: urllib.parse.SplitResult, ref_path: str) -> str:
@@ -111,6 +108,9 @@ def resolve_reference(base_url: str, reference: str) -> str:
     """
     base_raw = normalize_retrieval_url(base_url)
     ref_raw = str(reference or "").strip()
+    if len(ref_raw) > MAX_RETRIEVAL_URL_CHARS or len(base_raw) > MAX_RETRIEVAL_URL_CHARS:
+        # Keep the rejected reference as evidence; never turn it into the seed.
+        return ref_raw.split("#", 1)[0] if len(ref_raw) > MAX_RETRIEVAL_URL_CHARS else ""
     try:
         base = urllib.parse.urlsplit(base_raw)
         ref = urllib.parse.urlsplit(ref_raw)

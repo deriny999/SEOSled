@@ -9,7 +9,6 @@ Other records (for example Sitemap) do not terminate a group.
 """
 from __future__ import annotations
 
-import re
 import urllib.parse
 from dataclasses import dataclass
 from typing import Dict, List, Sequence, Tuple
@@ -83,14 +82,46 @@ def _octet_specificity(pattern: str) -> int:
     return count
 
 
-def _compile_pattern(pattern: str) -> re.Pattern[str]:
+@dataclass(frozen=True)
+class _Pattern:
+    prefix: str
+    pieces: tuple[str, ...]
+    suffix: str
+    terminal: bool
+    wildcard: bool
+
+    def matches(self, target: str) -> bool:
+        if not self.wildcard:
+            return target == self.prefix if self.terminal else target.startswith(self.prefix)
+        if not target.startswith(self.prefix):
+            return False
+        pos = len(self.prefix)
+        end = len(target)
+        if self.terminal:
+            if not target.endswith(self.suffix):
+                return False
+            end -= len(self.suffix)
+            if pos > end:
+                return False
+        # Each successful search consumes a disjoint range. No backtracking
+        # or exponentially many assignments of wildcard characters.
+        for piece in self.pieces:
+            index = target.find(piece, pos, end)
+            if index < 0:
+                return False
+            pos = index + len(piece)
+        return True
+
+
+def _compile_pattern(pattern: str) -> _Pattern:
     terminal = pattern.endswith("$")
     core = pattern[:-1] if terminal else pattern
-    pieces = [re.escape(piece) for piece in core.split("*")]
-    expression = "^" + ".*".join(pieces)
-    if terminal:
-        expression += "$"
-    return re.compile(expression)
+    parts = core.split("*")
+    if len(parts) == 1:
+        return _Pattern(core, (), "", terminal, False)
+    suffix = parts[-1] if terminal else ""
+    middle = parts[1:-1] if terminal else parts[1:]
+    return _Pattern(parts[0], tuple(piece for piece in middle if piece), suffix, terminal, True)
 
 
 @dataclass(frozen=True)
@@ -99,7 +130,7 @@ class Rule:
     raw_pattern: str
     pattern: str
     specificity: int
-    regex: re.Pattern[str]
+    matcher: _Pattern
 
     @classmethod
     def make(cls, allow: bool, raw_pattern: str) -> "Rule":
@@ -109,11 +140,11 @@ class Rule:
             raw_pattern=raw_pattern,
             pattern=normalized,
             specificity=_octet_specificity(normalized),
-            regex=_compile_pattern(normalized),
+            matcher=_compile_pattern(normalized),
         )
 
     def matches(self, target: str) -> bool:
-        return bool(self.regex.search(target))
+        return self.matcher.matches(target)
 
 
 @dataclass
@@ -143,6 +174,7 @@ class RobotsPolicy:
                 if key not in seen:
                     seen.add(key)
                     self.rules.append(rule)
+        self._ordered_rules = sorted(self.rules, key=lambda rule: (rule.specificity, rule.allow), reverse=True)
 
     @classmethod
     def parse(cls, text: str, product_token: str) -> "RobotsPolicy":
@@ -202,13 +234,11 @@ class RobotsPolicy:
 
     def can_fetch(self, url: str) -> bool:
         target = self.target_for_url(url)
-        matches = [rule for rule in self.rules if rule.matches(target)]
-        if not matches:
-            return True
-        best_specificity = max(rule.specificity for rule in matches)
-        best = [rule for rule in matches if rule.specificity == best_specificity]
-        # RFC 9309 recommends Allow when an Allow and Disallow are equivalent.
-        return any(rule.allow for rule in best)
+        # RFC 9309: most specific wins; Allow wins equal specificity.
+        for rule in self._ordered_rules:
+            if rule.matches(target):
+                return rule.allow
+        return True
 
     def describe(self) -> Dict[str, object]:
         return {

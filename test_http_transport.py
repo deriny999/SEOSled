@@ -39,6 +39,7 @@ def streamed(body, headers=None):
 
 
 class Resolver:
+    # Synthetic public DNS answers; mock/local backends do not contact these hosts.
     def __init__(self, *answers):
         self.answers = list(answers or [("8.8.8.8",)])
         self.calls = []

@@ -151,7 +151,7 @@ def _http_status(value: Any) -> int | None:
 
 
 def _observed(task: dict) -> bool:
-    return task.get("state") == "done" and _http_status(task.get("http_status")) is not None
+    return task.get("state") in {"done", "failed"} and _http_status(task.get("http_status")) is not None
 
 
 def _coverage(audit: dict) -> tuple[str, str, list[str], bool]:
@@ -263,12 +263,12 @@ def _sections_table(value: Any) -> str:
 def _indexability(site: dict) -> list[int | None]:
     pages = _list(site.get("pages"))
     if pages is None:
-        return [None, None, None, None]
+        return [None, None, None, None, None, None]
     raw_statuses = (_object(_object(page).get("indexability")).get("status") for page in pages)
     statuses = Counter(value if isinstance(value, str) else "unknown" for value in raw_statuses)
-    known = {"eligible", "ineligible", "blocked", "unknown"}
+    known = {"eligible", "ineligible", "blocked", "unknown", "alternate", "conditional"}
     unknown = statuses["unknown"] + sum(number for key, number in statuses.items() if key not in known)
-    return [statuses["eligible"], statuses["ineligible"], statuses["blocked"], unknown]
+    return [statuses["eligible"], statuses["ineligible"], statuses["blocked"], unknown, statuses["alternate"], statuses["conditional"]]
 
 
 def _content_stats(value: Any) -> tuple[list[int | None], str]:
@@ -325,6 +325,12 @@ def build_dashboard(report: dict, audit: dict) -> str:
     version = _text(report.get("crawler_version"), "не указана")
     links = _object(audit.get("links"))
     broken, redirects = links.get("broken_404"), links.get("redirects")
+    extra_links = "".join(
+        f'<div class="subsection"><h3>{escape(label)}</h3>{_link_table(links.get(key), redirects=False)}</div>'
+        for key, label in (("gone_410", "Ссылки на 410"), ("access_errors", "Ограничения доступа / частоты запросов"),
+                           ("other_client_errors", "Прочие 4xx"), ("server_errors", "Ответы 5xx"),
+                           ("network_errors", "Сетевые ошибки без HTTP-ответа")) if key in links
+    )
     site = _object(audit.get("site"))
     sitemaps = _object(site.get("sitemaps"))
     index = _indexability(site)
@@ -334,7 +340,7 @@ def build_dashboard(report: dict, audit: dict) -> str:
     overview = "".join((_stat("URL страниц в отчёте", _size(tasks)), _stat("Завершённые ответы", _size(observed)),
                         _stat("Разобранные HTML", html_count), _stat("Без завершённого ответа", pending)))
     index_stats = "".join(_stat(label, count) for label, count in zip(
-        ("Допускается по признакам", "Есть ограничение", "Заблокировано robots.txt", "Недостаточно данных"), index))
+        ("Допускается по признакам", "Есть ограничение", "Заблокировано robots.txt", "Недостаточно данных", "Предпочтителен другой canonical", "Ограничение для отдельных роботов"), index))
     sitemap_stats = "".join(_stat(label, count) for label, count in zip(
         ("Прочитано карт URL", "Адресов в картах", "Кандидаты без пути по ссылкам", "Допустимые вне прочитанных карт"),
         (_size(sitemaps.get("urlsets")), _size(sitemaps.get("entries")),
@@ -366,7 +372,7 @@ def build_dashboard(report: dict, audit: dict) -> str:
         '<div class="subsection"><h3>Ссылки на 404</h3><p class="note">Источник указан по первому сохранённому вхождению.</p>'
         f'{_link_table(broken, redirects=False)}</div>'
         '<div class="subsection"><h3>Ссылки с перенаправлением</h3><p class="note">Итог цепочки известен только по наблюдавшимся ответам.</p>'
-        f'{_link_table(redirects, redirects=True)}</div></section>'
+        f'{_link_table(redirects, redirects=True)}</div>{extra_links}</section>'
         '<section class="block"><div class="section-head"><h2>Индексация по признакам</h2></div>'
         '<p class="section-intro note">Оценка основана на сохранённых ответах, robots и директивах; она не подтверждает присутствие URL в поиске.</p>'
         f'<dl class="stats">{index_stats}</dl><div class="subsection"><h3>Разделы сайта</h3>'

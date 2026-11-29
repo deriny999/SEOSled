@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 
 from compare import _html_sources, _observed
 from crawler import REDIRECTS, origin
+from seo_evidence import SEARCH_AGENTS
 
 
 def _indexability(url: str, task: dict | None) -> dict:
@@ -17,25 +18,27 @@ def _indexability(url: str, task: dict | None) -> dict:
     if not _observed(task):
         return {"status": "unknown", "reasons": ["unobserved"]}
     status = task["http_status"]
-    if status != 200:
-        return {"status": "ineligible", "reasons": ["redirect" if status in REDIRECTS else "non_200"]}
-    if task.get("reason") != "html":
-        return {"status": "unknown", "reasons": ["unanalysed_content"]}
     data = task.get("observation") if isinstance(task.get("observation"), dict) else {}
+    evidence = data.get("robots_evidence")
+    engine = evidence.get("noindex_by_agent") if isinstance(evidence, dict) else None
+    details = {"noindex_by_agent": engine} if isinstance(engine, dict) else {}
+    if status != 200:
+        return {"status": "ineligible", "reasons": ["redirect" if status in REDIRECTS else "non_200"], **details}
+    if data.get("noindex") is True:
+        return {"status": "ineligible", "reasons": ["noindex"], **details}
+    if isinstance(engine, dict) and any(engine.get(agent) is True for agent in SEARCH_AGENTS):
+        return {"status": "conditional", "reasons": ["engine_specific_noindex"], **details}
+    if task.get("reason") != "html" or task.get("state") != "done":
+        return {"status": "unknown", "reasons": ["unanalysed_content"], **details}
     canonical = data.get("canonical")
     valid_set = isinstance(canonical, list) and all(isinstance(value, str) for value in canonical)
     invalid_canonical = not valid_set or any(origin(value) is None for value in canonical)
     targets = set(canonical) if valid_set else set()
-    reasons = []
-    if data.get("noindex") is True:
-        reasons.append("noindex")
-    if not invalid_canonical and len(targets) == 1 and url not in targets:
-        reasons.append("canonical_elsewhere")
-    if reasons:
-        return {"status": "ineligible", "reasons": reasons}
-    if data.get("noindex") is not False or invalid_canonical or len(targets) > 1:
-        return {"status": "unknown", "reasons": ["incomplete_or_ambiguous_directives"]}
-    return {"status": "eligible", "reasons": []}
+    if data.get("noindex") is not False or invalid_canonical or len(targets) > 1 or data.get("canonical_header_warnings"):
+        return {"status": "unknown", "reasons": ["incomplete_or_ambiguous_directives"], **details}
+    if len(targets) == 1 and url not in targets:
+        return {"status": "alternate", "reasons": ["canonical_elsewhere"], **details}
+    return {"status": "eligible", "reasons": [], **details}
 
 
 def _shortest_paths(seed: str, adjacency: dict[str, set[str]]) -> dict[str, int]:

@@ -290,10 +290,12 @@ class RecoveryTests(unittest.TestCase):
         with Crawl(self.path, profile) as crawler:
             self.assertEqual(crawler.report()["recovery"]["state"], "paused")
             self.assertEqual(crawler.claim(4), (None, 5))
+            crawler.finish(self.take(crawler, 5, "/robots.txt"), Response(404), 5)
             crawler.finish(self.take(crawler, 5, "/"), Response(404), 5)
             report = crawler.report()
             self.assertEqual(report["recovery"]["state"], "normal")
             self.assertTrue(report["complete"])
+            self.assertEqual(len(report["robots_policy_history"]), 1)
             self.assertEqual([a["number"] for a in report["attempts"] if a["url"] == SITE + "/"], [1, 2])
 
 

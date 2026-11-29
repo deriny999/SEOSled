@@ -14,6 +14,15 @@ runs/
 reports/
 evidence/
 local/
+# Keep operator data and private research outside the source tree.
+/seosled-data/
+/output/
+/outputs/
+/exports/
+/backups/
+/research/
+/work-notes/
+/WORK_CONTEXT.md
 node_modules/
 .env
 .env.*
@@ -21,6 +30,8 @@ node_modules/
 *.db
 *.db-wal
 *.db-shm
+*.db-journal
+.crawl-*
 *.log
 *.pem
 *.key
