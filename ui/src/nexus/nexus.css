@@ -191,3 +191,12 @@
 .nexus-compare-value{white-space:pre-wrap;overflow-wrap:anywhere;max-width:360px;vertical-align:top}
 @media(max-width:1100px){.nexus-compare-deltas{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:720px){.nexus-compare-two,.nexus-compare-pair{grid-template-columns:1fr}.nexus-compare-arrow{transform:rotate(90deg)}.nexus-compare-deltas{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Persistent section shortcuts keep long data workspaces navigable. */
+.nexus-result-nav{position:sticky;top:8px;z-index:8;background:#fff;border:1px solid var(--nexus-line);border-radius:10px;padding:8px 10px;display:flex;flex-direction:row;gap:5px;align-items:center;flex-wrap:wrap;box-shadow:0 3px 12px #1429380d}
+.nexus-result-nav>span{color:var(--nexus-muted);font-size:10px;font-weight:700;letter-spacing:1px;padding:0 8px}
+.nexus-result-nav button{width:auto;padding:7px 10px;color:var(--nexus-ink);font-size:12px;font-weight:600;border:1px solid transparent;border-radius:6px;background:#f3f6f9}
+.nexus-result-nav button:hover{background:#e0f2ed;color:#105e57;border-color:#c1ddd6}
+[id^="result-"]{scroll-margin-top:76px}
+[id^="result-"]:focus-visible{outline:2px solid #168c8b;outline-offset:2px}
+@media(max-width:660px){.nexus-result-nav{position:static;box-shadow:none}.nexus-result-nav>span{width:100%;padding:3px 8px}[id^="result-"]{scroll-margin-top:12px}}

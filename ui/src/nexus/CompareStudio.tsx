@@ -20,7 +20,7 @@ const coverageLabels:Record<string,string>={complete_within_crawl:"Полон в
 const profileLabels:Record<string,string>={matched:"Профили совпадают",mismatch:"Профили различаются",unknown:"Сопоставимость неизвестна"};
 const stateLabels:Record<string,string>={queued:"В очереди",running:"Сравнивается",ready:"Готово",failed:"Ошибка"};
 const fmt=(v:unknown)=>typeof v==="number"?v.toLocaleString("ru-RU"):"—";
-const date=(t?:number)=>t?new Date(t*1000).toLocaleString("ru-RU",{dateStyle:"short",timeStyle:"short"}):"Дата недоступна";
+const date=(t?:number)=>t?new Date(t*1000).toLocaleString("ru-RU",{dateStyle:"short",timeStyle:"medium"}):"Дата недоступна";
 const asObject=(v:unknown):Record<string,unknown>=>v&&typeof v==="object"&&!Array.isArray(v)?v as Record<string,unknown>:{};
 const text=(v:unknown)=>v===undefined?"Нет наблюдения":v===null?"null (сохранено)":typeof v==="boolean"?(v?"Да":"Нет"):typeof v==="string"?v===""?"Пустая строка":v:JSON.stringify(v,null,2);
 const preview=(v:unknown)=>{const s=text(v);return s.length>700?s.slice(0,700)+"…":s;};

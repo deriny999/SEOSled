@@ -98,7 +98,7 @@ export function SiteExplorer({run,analysis}:{run:Run;analysis?:Analysis}){
     return()=>{active=false;};
   },[run.id,selected,analysisId,refresh]);
   const filtered=kind!=="page"||!!state||!!query||http!=="all"||rendering!=="all";
-  return <section className="panel nexus-explorer">
+  return <section id="result-explorer" tabIndex={-1} className="panel nexus-explorer">
     <div className="panel-head"><div><span className="nexus-kicker nexus-light-kicker">SITE EXPLORER</span><h2>URL и наблюдения</h2></div><button type="button" className="secondary" onClick={()=>setRefresh(x=>x+1)}>Обновить</button></div>
     <div className="nexus-explorer-tools">
       <input aria-label="Поиск URL" placeholder="Поиск по адресу" value={query} maxLength={512} onChange={e=>{setQuery(e.target.value);reset();}}/>

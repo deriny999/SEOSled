@@ -50,6 +50,8 @@ export function MissionControl({run}: {run: Run}) {
   const rate=running&&typeof p.recent_tasks_per_second==="number"&&Number.isFinite(p.recent_tasks_per_second)
     ?p.recent_tasks_per_second.toLocaleString("ru-RU",{maximumFractionDigits:2})+" /с":"—";
   const renderCounts=run.coverage?.rendering_counts;
+  const jsMode=run.coverage?.rendering==="isolated_javascript"||(!run.imported&&run.config.rendering==="javascript");
+  const staticMode=!run.imported&&!jsMode;
   const activeTasks=p.active_tasks??(p.active_task?[p.active_task]:[]);
   const concurrency=run.config.concurrency??1;
   return <section className="nexus-mission" aria-labelledby={id}>
@@ -91,10 +93,10 @@ export function MissionControl({run}: {run: Run}) {
         <p className="nexus-note">Завершённое задание не обязательно означает HTTP 200.</p>
       </div>
     </div>
-    {renderCounts&&<div className="nexus-render-summary">
+    {jsMode&&renderCounts&&(Object.keys(renderCounts).length>0||run.coverage?.html_pages===0)?<div className="nexus-render-summary">
       <h4>Покрытие рендеринга</h4><span>Полный DOM: <b>{count(renderCounts.complete??0)}</b></span>
       <span>Частичный: <b>{count(renderCounts.partial??0)}</b></span><span>Fallback: <b>{count(renderCounts.fallback??0)}</b></span>
-    </div>}
+    </div>:<div className="nexus-render-summary"><h4>JavaScript</h4><span>{staticMode?"Браузерный рендеринг не выполнялся":jsMode?"Итоговая сводка DOM пока недоступна":"Режим исторического снимка не подтверждён"}</span></div>}
     <div className="nexus-diagnostics">
       {running&&activeTasks.length>0&&<div className="nexus-active-list"><b>Активные задания</b>{activeTasks.map((task,i)=><p key={task.kind+":"+task.url+":"+i}>{kindNames[task.kind]??task.kind} · {task.url}</p>)}</div>}
       {concurrency>1&&p.dispatch_summary&&<p><b>Резервирование:</b> завершено {count(p.dispatch_summary.finished??0)} · активно {count(p.dispatch_summary.reserved??0)} · прервано {count(p.dispatch_summary.abandoned??0)}. Прерванная резервация не подтверждает HTTP-запрос.</p>}

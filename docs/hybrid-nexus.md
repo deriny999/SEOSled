@@ -101,3 +101,68 @@ candidate automatically. Use code-first review at key screen milestones.
   the comparison to obtain the new URL projection. The comparison classifications
   retain the prior conservative semantics. External and large-scale acceptance
   and release validation remain pending.
+
+
+- dev.8: first controlled acceptance pass and results-screen navigation.
+
+## Acceptance checkpoint (dev.7 engine, dev.8 UI refinements)
+
+Controlled Windows x64 / Ryzen 5 7600X / Python 3.14.7 static fixtures;
+Python 3.11.15 and installed Chromium for browser replay. All measurements
+are single runs except the read-query medians (3 repetitions).
+No live network requests were made. Reproduce using
+experiments/acceptance_bench.py and experiments/browser_acceptance.py.
+Artificial zero dispatch interval (static) or 20 ms (browser) is a fixture
+setting, not a recommendation for public websites.
+
+| Page URLs | Lanes | Storage | Artificial response delay | Crawl seconds | Peak process RSS MiB |
+|---:|---:|---|---:|---:|---:|
+| 1000 | 1 | durable disk | 30 ms | 95.375 | 47.5 |
+| 1000 | 4 | durable disk | 30 ms | 38.171 | 52.0 |
+| 10000 | 1 | memory | 0 | 4.426 | 204.8 |
+| 10000 | 4 | memory | 0 | 6.081 | 210.6 |
+| 100000 | 1 | memory | 0 | 45.891 | 1773.2 |
+
+Every static fixture matched the independently expected page count and HTTP
+status distribution, no duplicate fetches, exact observation/edge hash
+parity at the paired 1k and 10k scales. 100k: 92,640 HTML, 4,305 HTTP 404,
+3,055 HTTP 301; 100,001 logical requests including robots; 286,350 edges;
+logical SQLite size 284,868,608 bytes; materializing the report took 5.209 s.
+Peak RSS includes report materialization and verification. This was not
+durable 100k ingestion or full analysis/export. The 10k zero-latency
+fixture favors the sequential runner; preserve default concurrency 1.
+Disk 1k integrity verified. The 4-lane disk run peaked at two overlapping
+fetches; configured lanes are a ceiling, not guaranteed simultaneous requests.
+
+Separate synthetic durable read models (bulk inserted, NOT crawled):
+
+| URLs | Edges | DB bytes | First 100 rows ms | Filter 404 ms | Partial DOM filter ms | Neighborhood ms | HTTP/depth summary ms |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1000 | 3000 | 630784 | .40 | .19 | .50 | .15 | 1.71 |
+| 10000 | 30000 | 6086656 | 1.09 | 1.05 | 3.53 | .17 | 15.05 |
+| 100000 | 300000 | 63623168 | 8.78 | 15.68 | 42.24 | .18 | 150.18 |
+
+100k read-model peak process RSS about 38.6 MiB. Queries exercise actual
+Site Explorer and SEO Health SQL projections. Excludes HTTP API and browser
+rendering, and does not establish timings for all Issue Center / Compare Studio
+queries or real-world database sizes. Full report/analysis memory still requires
+optimization and larger durable acceptance.
+
+Actual Chromium + synthetic parent HTTP fixture, 16 HTML pages, including
+blocked scripts and address changes: 7.453 s (one lane), 4.734 s (two lanes).
+Both observed 12 complete, 2 partial, 2 fallback, 31 total logical attempts
+including 14 dependencies, exact same observation/edge digest. Blocked
+cross-origin and robots-disallowed dependencies not sent. No URL-change
+DOM misattribution. Still isolated replay, not general browser parity.
+
+Visual review uses experiments/nexus_acceptance.py with a synthetic local
+catalog and actual Chromium. Check results and comparison at 1440, 1024,
+390 CSS px; no document horizontal overflow or JS page errors in initial
+review. Fix static DOM summary (not run vs zero), severity ordering, second
+precision in comparison timestamps and keyboard-focusable results shortcuts.
+Review artifacts stay outside the repository.
+
+Pending: full durable large-run and full analysis/export acceptance,
+real-site comparison using a separate workspace, rendering coverage
+improvements guided by observed evidence, release build/installation and
+cross-platform CI. No stable claim and no mutation of RC2 data.
