@@ -14,7 +14,7 @@ class DistributionTests(unittest.TestCase):
         self.tmp=tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root=Path(self.tmp.name).resolve()
-        names=("crawler_cli.py","workspace_app/__main__.py","ui/dist/index.html",
+        names=("crawler_cli.py","robots_rfc9309.py","workspace_app/__main__.py","ui/dist/index.html",
                "requirements-ui.txt","requirements-render.txt","constraints-release.txt",
                "licenses/react.txt","licenses/react-dom.txt","licenses/scheduler.txt")
         entries=[]
