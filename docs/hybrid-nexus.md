@@ -83,3 +83,6 @@ candidate automatically. Use code-first review at key screen milestones.
 - dev.3: [transactional writer and bounded Chromium pool](adr-003-writer-browser-pool.md).
   Defaults remain unchanged; larger workload and external comparable acceptance
   are still pending.
+
+- dev.4: [Site Explorer and bounded observed neighborhood](adr-004-site-explorer.md).
+  URL Inspector remains the evidence view; no global graph coverage is implied.

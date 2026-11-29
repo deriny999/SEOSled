@@ -914,6 +914,10 @@ class Crawl:
                    )"""
             )
             self.db.execute("CREATE INDEX IF NOT EXISTS task_kind_state ON task(kind, state)")
+            # Only on a writable crawl database. Explorer never migrates a
+            # sealed or historical snapshot when reading its neighborhood.
+            self.db.execute("""CREATE INDEX IF NOT EXISTS explorer_internal_target
+                ON edge(target,relation,source_id) WHERE in_scope=1""")
             task_columns = {column["name"] for column in self.db.execute("PRAGMA table_info(task)")}
             if "robots_generation" not in task_columns:
                 self.db.execute("ALTER TABLE task ADD COLUMN robots_generation INTEGER NOT NULL DEFAULT 0")

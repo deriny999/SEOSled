@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNod
 import { api, download, requestId, ApiError } from "./api";
 import {FindingsPanel,ComparisonFindings} from "./FindingsPanel";
 import {MissionControl} from "./nexus/MissionControl";
-import {URLInspector} from "./nexus/URLInspector";
-import type { Analysis, Backup, Comparison, Config, Info, Jobs, Project, Run, Site, TaskPage } from "./types";
+import {SiteExplorer} from "./nexus/SiteExplorer";
+import type { Analysis, Backup, Comparison, Config, Info, Jobs, Project, Run, Site } from "./types";
 
 type Screen = "projects" | "jobs" | "results" | "compare" | "settings";
 const names: Record<Screen,string> = {projects:"Проекты",jobs:"Задания",results:"Результаты",compare:"Сравнение",settings:"Настройки"};
@@ -107,31 +107,6 @@ function CrawlForm({site,busy,onSave,onStart}:{site:Site;busy:boolean;onSave:(c:
     </div>}
     <div className="actions"><button className="primary" disabled={busy}>Запустить новый обход</button><button type="button" className="secondary" disabled={busy} onClick={()=>onSave(final())}>Сохранить настройки сайта</button></div>
   </form>;
-}
-
-function TaskTable({run,analysis}:{run:Run;analysis?:Analysis}) {
-  const [kind,setKind]=useState("page"),[state,setState]=useState(""),[query,setQuery]=useState("");
-  const [cursor,setCursor]=useState(0),[previous,setPrevious]=useState<number[]>([]);
-  const [data,setData]=useState<TaskPage>({tasks:[],has_more:false,next_after_id:0});
-  const [error,setError]=useState(""),[detail,setDetail]=useState<unknown>(null),[loading,setLoading]=useState(true);
-  const [refresh,setRefresh]=useState(0);
-  useEffect(()=>{
-    let active=true;setLoading(true);setDetail(null);
-    const params=new URLSearchParams({kind,query,after_id:String(cursor),limit:"100"});
-    if(state)params.set("state",state);
-    api<TaskPage>("/runs/"+run.id+"/tasks?"+params).then(x=>{if(active){setData(x);setError("");}}).catch(e=>{if(active)setError(e.message);}).finally(()=>{if(active)setLoading(false);});
-    return()=>{active=false;};
-  },[run.id,kind,state,query,cursor,refresh]);
-  const reset=()=>{setCursor(0);setPrevious([]);};
-  async function open(id:number){try{setDetail(await api("/runs/"+run.id+"/tasks/"+id+(analysis?.state==="ready"?"?analysis_id="+analysis.id:"")));}catch(e){setError(e instanceof Error?e.message:String(e));}}
-  return <Section title="URL и наблюдения" aside={<Button secondary onClick={()=>setRefresh(x=>x+1)}>Обновить</Button>}>
-    <div className="filters"><input aria-label="Поиск URL" placeholder="Поиск по адресу" value={query} onChange={e=>{setQuery(e.target.value);reset();}}/><select aria-label="Тип задачи" value={kind} onChange={e=>{setKind(e.target.value);reset();}}>{Object.entries(kinds).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select><select aria-label="Состояние" value={state} onChange={e=>{setState(e.target.value);reset();}}><option value="">Все состояния</option>{["done","failed","pending","leased","skipped"].map(s=><option key={s} value={s}>{stateNames[s]}</option>)}</select></div>
-    {error&&<p className="error">{error}</p>}
-    <div className="table-wrap"><table><thead><tr><th>URL</th><th>Тип</th><th>HTTP</th><th>Состояние</th><th>Попытки</th><th>Причина</th></tr></thead><tbody>{data.tasks.map(t=><tr key={t.id}><td className="url"><button className="link-button" onClick={()=>void open(t.id)}>{t.url}</button></td><td>{kinds[t.kind]||t.kind}</td><td>{t.http_status??"—"}</td><td><Status state={t.state}/></td><td>{t.attempts??"—"}</td><td>{t.reason||"—"}</td></tr>)}</tbody></table></div>
-    {!data.tasks.length&&<Empty>{loading?"Загрузка…":"Нет наблюдений по выбранному фильтру."}</Empty>}
-    <div className="pager"><span className="muted">До 100 записей на странице</span><Button secondary disabled={!previous.length} onClick={()=>{setCursor(previous[previous.length-1]);setPrevious(x=>x.slice(0,-1));}}>Назад</Button><Button secondary disabled={!data.has_more} onClick={()=>{setPrevious(x=>[...x,cursor]);setCursor(data.next_after_id);}}>Далее</Button></div>
-    {detail!==null&&<div className="detail"><div className="panel-head"><h3>Карточка URL · сохранённые данные</h3><button className="link-button" onClick={()=>setDetail(null)}>Закрыть</button></div><URLInspector detail={detail}/></div>}
-  </Section>;
 }
 
 export default function App() {
@@ -279,7 +254,7 @@ export default function App() {
           {!selectedAnalysis&&<Empty>Анализ появится после выполнения задания. Для импорта можно создать его вручную.</Empty>}
         </Section>}
         {selectedAnalysis?.state==="ready"&&<FindingsPanel key={selectedAnalysis.id} analysis={selectedAnalysis} run={run} onRun={r=>{void refreshProjects();void refreshJobs();openRun(r);}}/>}
-        <TaskTable key={run.id} run={run} analysis={selectedAnalysis}/>
+        <SiteExplorer key={run.id} run={run} analysis={selectedAnalysis}/>
         <Section title="История сеансов" aside={<span className="muted">Время работы: {duration(run.active_seconds)}</span>}><div className="table-wrap"><table><thead><tr><th>Начало</th><th>Окончание</th><th>Запросов в сеансе</th><th>Причина</th><th>Версия</th></tr></thead><tbody>{run.sessions?.map(s=><tr key={s.id}><td>{dt(s.started)}</td><td>{dt(s.ended)}</td><td>{s.requests_end==null?"—":n(s.requests_end-s.requests_start)}</td><td>{s.reason||"—"}</td><td>{s.engine_version}</td></tr>)}</tbody></table></div>{!run.sessions?.length&&<Empty>Сеансов пока нет.</Empty>}<details><summary>Журнал событий</summary>{run.events?.map(e=><div className="stat-row small" key={e.id}><span>{dt(e.time)} · {e.action}</span><span>{e.detail||""}</span></div>)}</details></Section>
       </>)}
       {screen==="compare"&&<Section title="Сравнение исторических снимков" aside={<span className="muted small">{site?.name||"Сайт не выбран"}</span>}>

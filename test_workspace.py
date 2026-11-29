@@ -363,6 +363,18 @@ class ApiTests(unittest.TestCase):
                 detail=client.get("/api/runs/"+run["id"],headers=auth).json()
                 self.assertEqual(detail["state"],"finished")
                 analysis=detail["analyses"][0]
+                path="/api/runs/"+run["id"]+"/tasks"
+                missing=client.get(path+"?http=404",headers=auth).json()["tasks"]
+                self.assertEqual([r["url"] for r in missing],[SEED+"missing"])
+                pages=client.get(path+"?http=2xx",headers=auth).json()["tasks"]
+                home=next(r for r in pages if r["url"]==SEED)
+                self.assertEqual(home["title"],"Home")
+                graph_path=path+"/"+str(home["id"])+"/graph"
+                self.assertEqual(client.get(graph_path).status_code,401)
+                graph=client.get(graph_path,headers=auth).json()
+                self.assertTrue(graph["available"])
+                self.assertEqual([r["url"] for r in graph["outgoing"]],[SEED+"item",SEED+"missing"])
+                self.assertEqual(client.get(graph_path+"?limit=21",headers=auth).status_code,400)
                 response=client.get("/api/analyses/"+analysis["id"]+"/download/dashboard.html",headers=auth)
                 self.assertEqual(response.status_code,200,response.text)
                 self.assertIn("attachment",response.headers["content-disposition"])

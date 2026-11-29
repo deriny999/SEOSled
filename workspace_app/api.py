@@ -232,9 +232,15 @@ def create_app(workspace: Workspace, token: str, port: int, *, start_scheduler=T
         return workspace.control(identifier,body.action,body.options)
 
     @app.get("/api/runs/{identifier}/tasks")
-    def tasks(identifier:str,after_id:int=0,limit:int=100,kind:str="page",query:str="",state:str|None=None):
+    def tasks(identifier:str,after_id:int=0,limit:int=100,kind:str="page",query:str="",state:str|None=None,
+              http:str="all",rendering:str="all"):
         return workspace.task_page(identifier,after_id=after_id,limit=limit,
-                                   kind=None if kind=="all" else kind,query=query,state=state)
+                                   kind=None if kind=="all" else kind,query=query,state=state,
+                                   http=http,rendering=rendering)
+
+    @app.get("/api/runs/{identifier}/tasks/{task_id}/graph")
+    def task_graph(identifier:str,task_id:int,relation:str="link",limit:int=10):
+        return workspace.task_graph(identifier,task_id,relation=relation,limit=limit)
 
     @app.get("/api/runs/{identifier}/tasks/{task_id}")
     def task(identifier:str,task_id:int,analysis_id:str|None=None):
