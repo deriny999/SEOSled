@@ -25,3 +25,5 @@ Optional local workspace dependencies (installed separately):
 | @types/react-dom (build only) | 19.3.0 | MIT |
 
 See requirements-ui.txt, ui/package-lock.json and installed package license texts for transitive dependencies and notices. A distributable installer must include the applicable dependency notices. Browser builds are not bundled in the source checkout.
+
+Optional professional report dependencies: openpyxl 3.1.5 (MIT), ReportLab 4.4.4 (BSD-3-Clause). See requirements-reports.txt and installed package licenses for transitive notices. PDF uses a system-installed font; do not distribute font files without appropriate rights.

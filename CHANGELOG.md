@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased — professional findings and reports (0.2.0-dev.4)
+
+- Add versioned SEO rule registry with explicit five-state evaluations, stable finding/group IDs, evidence, remediation and acceptance criteria.
+- Persist per-analysis findings and comparison indexes, paginated filters and group tasks in the local UI.
+- Add site-scoped decisions with reasons and event history; targeted List rechecks retain source/target dependencies without mutating historical runs.
+- Compare actual observed failures/PASS, unresolved coverage and historical regressions; never infer fixes solely from absent URL rows.
+- Add developer/finding CSV, full Excel and aggregate-only PDF/XLSX/JSON exports. Protect spreadsheet cells from formula injection; optional export failures are isolated.
+- Migrate workspace schema to 2 and extend backup/restore to professional artifacts. Keep old snapshots/analyses immutable.
+- Full-site browser mode, final disk/RSS tests and installation packaging remain release work.
+
 ## Unreleased — local workspace (0.2.0-dev.3)
 
 - Add optional local FastAPI/React/TypeScript workspace, projects, sites, histories, durable single-worker scheduler and session logs.

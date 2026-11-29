@@ -2,7 +2,7 @@
 
 SEOSled is a command-line crawler for technical SEO audits. It saves HTTP observations in SQLite, tracks where links were found, and builds reports you can compare between runs.
 
-The first standalone release is 0.1.0. The current development CLI identifies itself as 0.2.0-dev.3.
+The first standalone release is 0.1.0. The current development CLI identifies itself as 0.2.0-dev.4.
 
 SEOSled contains program code and synthetic fixtures only. There are no preconfigured customer sites, prior crawl results, credentials, or dependencies on the maintainer's hosting. Operators choose their own target and local data directory; no account or service on the maintainer's infrastructure is required.
 
@@ -120,7 +120,7 @@ python -B crawler_cli.py tasks --db ../seosled-data/list.sqlite --kind page --li
 python -B crawler_cli.py bundle ../seosled-data/list.json --directory ../seosled-data/list-exports --analysis-profile standard
 ~~~
 
-The SQLite schema migrates on open (back up first); repeated link container strings use a dictionary while legacy edge context remains readable. JSON report generation still materializes the full snapshot. No global response cache or cross-project data is used. No mandatory cloud, server, browser service or telemetry is required. Full-site browser crawling, full-report streaming, advanced finding workflows and installer remain future work.
+The SQLite schema migrates on open (back up first); repeated link container strings use a dictionary while legacy edge context remains readable. JSON report generation still materializes the full snapshot. No global response cache or cross-project data is used. No mandatory cloud, server, browser service or telemetry is required. Full-site browser crawling, full-report streaming and installer remain future work.
 
 
 ## Local workspace application (development preview)
@@ -163,8 +163,28 @@ workspace.sqlite is the catalog. Each run is under projects/<project-id>/sites/<
 
 Loopback binding, exact Host/Origin validation and an ephemeral bearer token protect local API access; the token is supplied in a URL fragment and then removed from the address bar. Do not share the local session URL. No cross-origin API, CDN assets or public server mode is provided. Reports are downloads, and observations are displayed as text, never executed. Keep full reports and backups private; backups are not encrypted or signed. Only import/restore archives you trust. The workspace is not a sandbox against other processes running as the same OS user.
 
-The first workspace build runs the static crawl engine. Browser diagnostics remain available through the CLI, but full JavaScript crawling, comprehensive issue workflows, PDF/XLSX, privacy-redacted exports, clean-platform installers and final workload testing are subsequent stages. No guarantee of real search index presence or crawl completeness outside the declared scope.
+The first workspace build runs the static crawl engine. Browser diagnostics remain available through the CLI, but full JavaScript crawling, clean-platform installers and final workload testing are subsequent stages. No guarantee of real search index presence or crawl completeness outside the declared scope.
 
 ### Tests
 
 The core test suite works without UI dependencies; API tests are skipped when unavailable. To run browser integration tests, install requirements-ui.txt and requirements-render.txt, build ui/dist, and set SEO_CRAWLER_BROWSER_TESTS=1. Tests use synthetic responses and a local UI server; no customer website is required.
+
+
+## Professional findings and reports
+
+The local workspace stores the versioned findings registry in each analysis directory (findings.sqlite). Existing audit.json and observation fields are retained. Older ready analyses are not rewritten; use Recalculate without crawl to obtain the current ruleset. Catalog schema 1 migrates to schema 2. Back up first; restore accepts earlier trusted workspace archives and migrates on opening.
+
+Each rule has a stable ID/version, severity, confidence, remediation and acceptance criterion. Results are PASS, FAIL (observed finding or review recommendation), UNKNOWN, NOT_APPLICABLE and NOT_RUN. Counts describe evaluated subjects, not a universal SEO score or proof of search indexing. Conditional issues (noindex, multiple H1, missing canonical, similar content, etc.) require intent-aware review. Near-duplicate search remains a bounded sample, not a site-wide uniqueness proof. Resource/markup analysis may be skipped by profile; zero rows does not establish PASS.
+
+The Results screen offers a paginated registry, search by URL/target, severity/rule/result filters, task groups, evidence and workflow decisions. Groups are by rule and target or duplicate value, not proof of a shared code template. Evidence examples are bounded; the original snapshot and detailed existing modules retain their observations. An accepted/excluded finding requires a reason. Decisions are scoped to site and rule version, with an event log, and do not suppress observed facts or alter the sealed snapshot. Export files are immutable analysis artifacts: later workflow decisions are not embedded in them.
+
+Select findings or groups to create a separate List recheck. Includes source and target URL, all observed duplicate-group members, and selected same-origin dependencies; no cross-origin expansion. Sitemap membership and global graph rules require a new Spider crawl. A list recheck cannot certify global uniqueness. Compare the recheck with its original snapshot in Comparison; the original is unchanged. Comparisons track first-detected, persists, resolved, not_rechecked and regressions when an earlier recorded failure, intervening PASS and current failure are evidenced. A missing URL is not a fix. Changed crawler agent/rendering/seed prevents negative resolution claims. Global conclusions require comparable complete coverage. Regression recognition depends on earlier stored current-version ready analyses; imported history is not assumed chronologically comparable.
+
+Available analysis exports:
+- Existing full JSON, HTML and CSV reports.
+- findings.csv with observed failures and bounded evidence, developer.csv with grouped remediation and acceptance criteria.
+- analysis.xlsx: summary, rule coverage, developer groups, findings; Excel's cell and row limits are disclosed or produce an unavailable status (use CSV/full snapshot).
+- client.pdf, share.xlsx and share.json: aggregate-only exports with fixed rule descriptions and numeric counts. They exclude all target URLs, page text, IDs, paths and operator notes. They still disclose site-level aggregate metrics, which may be sensitive; review before sharing. They are not a cryptographic anonymization guarantee.
+- PDF uses an installed Arial/DejaVu-compatible Cyrillic font; no font is redistributed. Optional export errors do not invalidate the analysis. requirements-ui.txt includes requirements-reports.txt; CLI core can operate without these dependencies.
+
+Comparison details are indexed separately; the JSON remains the original offline result. Backups include rule indexes, comparison indexes and report artifacts. Full source snapshots and existing analysis still consume memory; the rule index itself is streamed into SQLite, and full XLSX uses write-only output. Full-site live browser crawling and large disk/RSS workload validation remain release work.

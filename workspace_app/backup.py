@@ -18,8 +18,8 @@ from .config import APP_VERSION, workspace_path, uid
 
 _UUID = r"[0-9a-f]{32}"
 _PREFIX = rf"projects/{_UUID}/sites/{_UUID}/runs/{_UUID}/"
-_ARTIFACT = r"(?:manifest\.json|audit\.json|dashboard\.html|pages\.csv|links\.csv|sitemap\.csv|link-issues\.csv|resources\.csv)"
-_ALLOWED = re.compile(rf"(?:workspace\.sqlite|{_PREFIX}(?:crawl\.sqlite|analysis\.sqlite|import_tasks\.sqlite|snapshot\.json|analyses/{_UUID}/{_ARTIFACT}|comparisons/{_UUID}\.json))\Z")
+_ARTIFACT = r"(?:manifest\.json|audit\.json|dashboard\.html|pages\.csv|links\.csv|sitemap\.csv|link-issues\.csv|resources\.csv|findings\.sqlite|findings\.csv|developer\.csv|analysis\.xlsx|share\.xlsx|client\.pdf|share\.json)"
+_ALLOWED = re.compile(rf"(?:workspace\.sqlite|{_PREFIX}(?:crawl\.sqlite|analysis\.sqlite|import_tasks\.sqlite|snapshot\.json|analyses/{_UUID}/{_ARTIFACT}|comparisons/{_UUID}\.(?:json|sqlite)))\Z")
 _MAX_TOTAL = 64*1024**3
 _MAX_MANIFEST = 16*1024**2
 
@@ -111,7 +111,7 @@ def _validate_restored(root):
     db=sqlite3.connect(path.as_uri()+"?mode=ro",uri=True)
     try:
         db.row_factory=sqlite3.Row
-        if db.execute("PRAGMA application_id").fetchone()[0]!=APPLICATION_ID or db.execute("PRAGMA user_version").fetchone()[0]!=SCHEMA_VERSION:
+        if db.execute("PRAGMA application_id").fetchone()[0]!=APPLICATION_ID or db.execute("PRAGMA user_version").fetchone()[0] not in {1,SCHEMA_VERSION}:
             raise ValueError("unsupported workspace catalog")
         if db.execute("PRAGMA quick_check").fetchone()[0]!="ok" or db.execute("PRAGMA foreign_key_check").fetchone():
             raise ValueError("workspace integrity check failed")
@@ -139,6 +139,21 @@ def _validate_restored(root):
             meta=json.loads((folder/"manifest.json").read_text(encoding="utf-8"))
             if meta.get("source_sha256")!=row["snapshot_sha256"]:
                 raise ValueError("ready analysis source mismatch")
+            summary=json.loads(row["summary"] or "{}")
+            if summary.get("findings") and not (folder/"findings.sqlite").is_file():
+                raise ValueError("ready findings index missing")
+            for name,entry in (summary.get("exports") or {}).items():
+                if entry.get("state")=="ready" and (not _ARTIFACT or not re.fullmatch(_ARTIFACT,name) or not (folder/name).is_file()):
+                    raise ValueError("ready professional export missing")
+        for row in db.execute("""SELECT comparison.*,run.site_id,site.project_id FROM comparison
+                                 JOIN run ON comparison.after_id=run.id JOIN site ON site.id=run.site_id
+                                 WHERE comparison.state='ready'"""):
+            folder=root/"projects"/uid(row["project_id"])/"sites"/uid(row["site_id"])/"runs"/uid(row["after_id"])/"comparisons"
+            if not (folder/(uid(row["id"])+".json")).is_file():
+                raise ValueError("ready comparison missing")
+            if (json.loads(row["summary"] or "{}").get("findings") is not None
+                    and not (folder/(uid(row["id"])+".sqlite")).is_file()):
+                raise ValueError("ready comparison index missing")
     finally:
         db.close()
     for path in root.rglob("*.sqlite"):
@@ -166,7 +181,7 @@ def restore_backup(source, destination):
             if archive.getinfo("backup-manifest.json").file_size>_MAX_MANIFEST:
                 raise ValueError("backup manifest too large")
             manifest=json.loads(archive.read("backup-manifest.json"))
-            if manifest.get("format")!="seosled-workspace" or manifest.get("schema_version")!=SCHEMA_VERSION:
+            if manifest.get("format")!="seosled-workspace" or manifest.get("schema_version") not in {1,SCHEMA_VERSION}:
                 raise ValueError("unsupported backup format")
             entries=manifest.get("files")
             if not isinstance(entries,list) or sum(i.file_size for i in infos)>_MAX_TOTAL:
