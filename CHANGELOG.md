@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — Hybrid Engine / Nexus (0.3.0-dev.5)
+## Unreleased — Hybrid Engine / Nexus (0.3.0-dev.6)
 
 - Compare SQLite with optional columnar analytics candidates; retain SQLite as
   the authoritative and only mandatory backend.
@@ -18,9 +18,15 @@
   selection is capped at 500; rules requiring sitemap/graph coverage are not
   offered for List recheck. Preserve existing exports, decision history,
   immutable evidence and comparison semantics.
+- Add SEO Health for the selected analysis: final observed HTTP status, technical
+  indexability, five-state rule counts, rendering coverage, observed link/redirect
+  depth and module execution state. Keep page, rule-result and affected-URL counts
+  distinct; no synthetic score. Missing/inconsistent data remain unavailable.
+- Read only the selected page index, with a bounded SQL query. Navigate from rule
+  categories and individual result-state counts to the filtered Issue Center.
 - Still experimental: default one lane; no publication, no RC2 migration,
   no live-site performance claim. Larger durable and external comparative
-  acceptance, SEO Health and Compare Studio UI remain to be completed.
+  acceptance and Compare Studio UI remain to be completed.
 
 ## 0.2.0-rc.2 — timeout isolation
 

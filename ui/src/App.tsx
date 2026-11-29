@@ -3,6 +3,7 @@ import { api, download, requestId, ApiError } from "./api";
 import {FindingsPanel,ComparisonFindings} from "./FindingsPanel";
 import {MissionControl} from "./nexus/MissionControl";
 import {SiteExplorer} from "./nexus/SiteExplorer";
+import {SEOHealth,type HealthFocus} from "./nexus/SEOHealth";
 import type { Analysis, Backup, Comparison, Config, Info, Jobs, Project, Run, Site } from "./types";
 
 type Screen = "projects" | "jobs" | "results" | "compare" | "settings";
@@ -118,6 +119,7 @@ export default function App() {
   const [history,setHistory]=useState<Run[]>([]),[moreHistory,setMoreHistory]=useState(false);
   const [run,setRun]=useState<Run>();
   const [analId,setAnalId]=useState(""),[newProfile,setNewProfile]=useState("standard");
+  const [healthFocus,setHealthFocus]=useState<HealthFocus>();
   const [comparisons,setComparisons]=useState<Comparison[]>([]);
   const [before,setBefore]=useState(""),[after,setAfter]=useState("");
   const [backups,setBackups]=useState<Backup[]>([]);
@@ -249,11 +251,11 @@ export default function App() {
         </Section>
         {isSealed(run)&&<Section title="Анализ и отчёты">
           <div className="filters"><select aria-label="Версия анализа" value={selectedAnalysis?.id||""} onChange={e=>setAnalId(e.target.value)}><option value="">Выбери анализ</option>{run.analyses?.map(a=><option key={a.id} value={a.id}>{profiles[a.profile]} · {a.engine_version} · {stateNames[a.state]||a.state}</option>)}</select><select aria-label="Профиль нового анализа" value={newProfile} onChange={e=>setNewProfile(e.target.value)}>{Object.entries(profiles).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select><Button secondary disabled={busy} onClick={()=>void act(async()=>{await api("/runs/"+run.id+"/analysis","POST",{profile:newProfile});await refreshRun();},"Анализ поставлен в очередь.")}>Пересчитать без обхода</Button></div>
-          {selectedAnalysis&&<><Status state={selectedAnalysis.state}/>{selectedAnalysis.error&&<p className="error">{selectedAnalysis.error}</p>}{selectedAnalysis.summary&&<><div className="metrics"><Metric label="Страницы в анализе" value={n(selectedAnalysis.summary.pages)}/><Metric label="Группы 404" value={n(selectedAnalysis.summary.link_groups.broken_404)}/><Metric label="Группы 5xx" value={n(selectedAnalysis.summary.link_groups.server_errors)}/><Metric label="Допустимые" value={n(selectedAnalysis.summary.indexability.eligible)}/></div><div className="split"><div><h3>Индексируемость по признакам</h3>{Object.entries(selectedAnalysis.summary.indexability).map(([k,v])=><div key={k} className="stat-row"><span>{textLabel(k)}</span><b>{n(v)}</b></div>)}</div><div><h3>SEO-наблюдения</h3>{Object.entries(selectedAnalysis.summary.seo_issues).sort((a,b)=>b[1]-a[1]).slice(0,12).map(([k,v])=><div key={k} className="stat-row"><span>{textLabel(k)}</span><b>{n(v)}</b></div>)}</div></div></>}
+          {selectedAnalysis&&<><Status state={selectedAnalysis.state}/>{selectedAnalysis.error&&<p className="error">{selectedAnalysis.error}</p>}{selectedAnalysis.state==="ready"&&<SEOHealth key={selectedAnalysis.id} analysis={selectedAnalysis} run={run} onFocus={(category,status)=>setHealthFocus(old=>({analysisId:selectedAnalysis.id,category,status,sequence:(old?.sequence??0)+1}))}/>}
           {selectedAnalysis.state==="ready"&&<div className="actions report-buttons">{["dashboard.html","audit.json","pages.csv","link-issues.csv","links.csv","sitemap.csv","resources.csv","manifest.json"].filter(f=>f!=="resources.csv"||selectedAnalysis.summary?.modules.resources!=="not_run").map(f=><Button key={f} secondary disabled={busy} onClick={()=>dl("/analyses/"+selectedAnalysis.id+"/download/"+f,f)}>{f}</Button>)}</div>}</>}
           {!selectedAnalysis&&<Empty>Анализ появится после выполнения задания. Для импорта можно создать его вручную.</Empty>}
         </Section>}
-        {selectedAnalysis?.state==="ready"&&<FindingsPanel key={selectedAnalysis.id} analysis={selectedAnalysis} run={run} onRun={r=>{void refreshProjects();void refreshJobs();openRun(r);}}/>}
+        {selectedAnalysis?.state==="ready"&&<FindingsPanel key={selectedAnalysis.id} analysis={selectedAnalysis} run={run} focus={healthFocus?.analysisId===selectedAnalysis.id?healthFocus:undefined} onRun={r=>{void refreshProjects();void refreshJobs();openRun(r);}}/>}
         <SiteExplorer key={run.id} run={run} analysis={selectedAnalysis}/>
         <Section title="История сеансов" aside={<span className="muted">Время работы: {duration(run.active_seconds)}</span>}><div className="table-wrap"><table><thead><tr><th>Начало</th><th>Окончание</th><th>Запросов в сеансе</th><th>Причина</th><th>Версия</th></tr></thead><tbody>{run.sessions?.map(s=><tr key={s.id}><td>{dt(s.started)}</td><td>{dt(s.ended)}</td><td>{s.requests_end==null?"—":n(s.requests_end-s.requests_start)}</td><td>{s.reason||"—"}</td><td>{s.engine_version}</td></tr>)}</tbody></table></div>{!run.sessions?.length&&<Empty>Сеансов пока нет.</Empty>}<details><summary>Журнал событий</summary>{run.events?.map(e=><div className="stat-row small" key={e.id}><span>{dt(e.time)} · {e.action}</span><span>{e.detail||""}</span></div>)}</details></Section>
       </>)}

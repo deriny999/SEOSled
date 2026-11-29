@@ -90,3 +90,7 @@ candidate automatically. Use code-first review at key screen milestones.
 - dev.5: Issue Center: bounded SQL workflow projection, category/workflow filters,
   actionable queue, evidence summaries and explicit full-crawl recheck requirements.
   Decisions never modify technical outcomes or historical snapshots.
+
+- dev.6: SEO Health: selected immutable analysis, distinct observation populations,
+  bounded page-index projections, observed depth, five-state category matrix and
+  navigation into Issue Center. No synthetic health score or index presence claims.

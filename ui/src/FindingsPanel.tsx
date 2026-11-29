@@ -2,6 +2,7 @@ import {useEffect,useState,useRef,useCallback} from "react";
 import {api,requestId,download} from "./api";
 import type {Analysis,Run,Comparison} from "./types";
 import "./nexus/nexus.css";
+import type {HealthFocus} from "./nexus/SEOHealth";
 
 type Rule={id:string;title:string;category:string;severity:string;confidence:string;action:string;acceptance:string;version:number};
 type Finding={id:string;rule_id:string;rule_version:number;url:string;target:string|null;discriminator:unknown;status:string;severity:string;confidence:string;group_id:string;evidence:Record<string,unknown>;workflow?:{state:string;note:string;updated?:number}};
@@ -35,7 +36,7 @@ function EvidenceSummary({row}:{row:Finding}){
 }
 function ErrorLine({error}:{error:string}){return error?<p role="alert" className="error">{error}</p>:null;}
 
-export function FindingsPanel({analysis,run,onRun}:{analysis:Analysis;run:Run;onRun:(r:Run)=>void}){
+export function FindingsPanel({analysis,run,onRun,focus}:{analysis:Analysis;run:Run;onRun:(r:Run)=>void;focus?:HealthFocus}){
   const summary=analysis.summary?.findings;
   const rules=useRules();
   const [view,setView]=useState<"findings"|"groups">("findings");
@@ -52,7 +53,17 @@ export function FindingsPanel({analysis,run,onRun}:{analysis:Analysis;run:Run;on
   const [detail,setDetail]=useState<Finding|null>(null),[decision,setDecision]=useState("open"),[note,setNote]=useState("");
   const [error,setError]=useState(""),[busy,setBusy]=useState(false),[refresh,setRefresh]=useState(0);
   const recheckRequest=useRef<{key:string;id:string}|null>(null);
+  const panelRef=useRef<HTMLElement>(null);
+  const appliedFocus=useRef<number|null>(null);
   const reset=()=>{setCursor("");setPrevious([]);setDetail(null);};
+  useEffect(()=>{
+    if(!focus||focus.analysisId!==analysis.id||appliedFocus.current===focus.sequence)return;
+    appliedFocus.current=focus.sequence;
+    setView("findings");setCategory(focus.category);setStatus(focus.status);
+    setRuleId("");setWorkflowState("");setGroup("");setSeverity("");setQuery("");reset();
+    panelRef.current?.scrollIntoView({block:"start",behavior:"auto"});
+    panelRef.current?.focus({preventScroll:true});
+  },[focus,analysis.id]);
   function focusWorkflow(key:string){
     setView("findings");setStatus("FAIL");setWorkflowState(key);setRuleId("");setCategory("");
     setGroup("");setSeverity("");setQuery("");reset();
@@ -92,7 +103,7 @@ export function FindingsPanel({analysis,run,onRun}:{analysis:Analysis;run:Run;on
       recheckRequest.current=null;onRun(r);
     }catch(e){setError(e instanceof Error?e.message:String(e));}finally{setBusy(false);}
   }
-  return <section className="panel nexus-issue-center">
+  return <section ref={panelRef} tabIndex={-1} className="panel nexus-issue-center">
     <div className="panel-head"><div><span className="nexus-kicker nexus-light-kicker">ISSUE CENTER</span><h2>Реестр SEO-находок</h2></div><span className="muted small">Версия правил {summary.ruleset_version}</span></div>
     <div className="metrics"><div className="metric"><small>Находки</small><strong>{fmt(summary.counts.FAIL)}</strong></div><div className="metric"><small>Затронутые URL</small><strong>{fmt(summary.affected_urls)}</strong></div><div className="metric"><small>Группы</small><strong>{fmt(summary.groups)}</strong></div><div className="metric"><small>Неизвестные</small><strong>{fmt(summary.counts.UNKNOWN)}</strong></div></div>
     <div className="nexus-issue-hero"><div className="nexus-issue-hero-title"><div><small>РАБОЧАЯ ОЧЕРЕДЬ</small><h3>Требуют решения</h3></div><strong>{fmt(overview?.actionable)}</strong></div>

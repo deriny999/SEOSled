@@ -363,6 +363,18 @@ class ApiTests(unittest.TestCase):
                 detail=client.get("/api/runs/"+run["id"],headers=auth).json()
                 self.assertEqual(detail["state"],"finished")
                 analysis=detail["analyses"][0]
+                health_path="/api/analyses/"+analysis["id"]+"/health"
+                self.assertEqual(client.get(health_path).status_code,401)
+                health=client.get(health_path,headers=auth)
+                self.assertEqual(health.status_code,200,health.text)
+                h=health.json()
+                self.assertEqual(h["analysis_id"],analysis["id"])
+                self.assertEqual(h["run_id"],run["id"])
+                self.assertEqual(h["pages"],3)
+                self.assertEqual(h["http"],{"1xx":0,"2xx":2,"3xx":0,"4xx":1,"5xx":0,"none":0})
+                self.assertEqual(h["rule_counts"],analysis["summary"]["findings"]["counts"])
+                self.assertEqual(h["coverage"]["rendering"],"static_html")
+                self.assertEqual(h["depth"],{"0":1,"1":2,"2":0,"3":0,"4plus":0,"unknown":0})
                 issue_path="/api/analyses/"+analysis["id"]+"/issues/overview"
                 self.assertEqual(client.get(issue_path).status_code,401)
                 overview=client.get(issue_path,headers=auth)

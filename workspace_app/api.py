@@ -168,6 +168,11 @@ def create_app(workspace: Workspace, token: str, port: int, *, start_scheduler=T
         return results(workspace,identifier,status=status,rule_id=rule_id,severity=severity,query=query,
                        after_id=after_id,limit=limit,group_id=group_id,workflow_state=workflow_state,category=category)
 
+    @app.get("/api/analyses/{identifier}/health")
+    def seo_health(identifier:str):
+        from .seo_health import health
+        return health(workspace,identifier)
+
     @app.get("/api/analyses/{identifier}/issues/overview")
     def issue_overview(identifier:str):
         from .findings_store import issue_overview
