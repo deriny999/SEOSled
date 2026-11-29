@@ -1,0 +1,105 @@
+"""Cooperative execution service shared by the CLI and future local workers."""
+from __future__ import annotations
+
+from collections import deque
+from dataclasses import dataclass
+from time import monotonic, sleep, time
+from typing import Callable
+
+from crawler import Crawl
+from crawl_status import progress_from_db
+
+
+@dataclass(frozen=True)
+class RunResult:
+    network_attempts: int
+    reused_observations: int
+    processed_tasks: int
+    stop_reason: str | None
+
+
+def run_crawl(crawl: Crawl, fetch, *, max_requests: int, deadline: float,
+              wall_clock: Callable[[], float] = time,
+              monotonic_clock: Callable[[], float] = monotonic,
+              wait: Callable[[float], None] = sleep,
+              stop_requested: Callable[[], str | None] | None = None,
+              on_progress: Callable[[dict], None] | None = None) -> RunResult:
+    """Execute a bounded invocation, preserving the durable queue on pause.
+
+    Deadlines are monotonic; persisted pacing and lease times use wall clock.
+    A cooperative stop is applied between committed tasks, not by deleting a
+    lease. A network request cannot be interrupted by a pause callback.
+    """
+    if type(max_requests) is not int or max_requests < 1:
+        raise ValueError("invalid invocation request budget")
+    requests = reused = processed = 0
+    reason = None
+    recent = deque(maxlen=1000)
+    last_progress = None
+
+    def emit(force=False):
+        nonlocal last_progress
+        if on_progress is None:
+            return
+        now = monotonic_clock()
+        if not force and last_progress is not None and now - last_progress < 1:
+            return
+        last_progress = now
+        while recent and now - recent[0][0] > 30:
+            recent.popleft()
+        data = progress_from_db(crawl.db)
+        terminal = data["terminal_tasks"]
+        if recent and terminal < recent[-1][1]:
+            recent.clear()
+        recent.append((now, terminal))
+        rate = None
+        if recent[-1][0] - recent[0][0] >= 1 and terminal - recent[0][1] >= 3:
+            rate = (terminal - recent[0][1]) / (recent[-1][0] - recent[0][0])
+        data["recent_tasks_per_second"] = rate
+        data["known_queue_eta_seconds"] = (max(0, data["ready_at"] - wall_clock()) + data["pending_tasks"] / rate
+                                           if rate and data["pending_tasks"] and data["recovery_state"] == "normal" else None)
+        data["eta_scope"] = "currently_known_tasks_only"
+        data["invocation_network_attempts"] = requests
+        data["invocation_reused_observations"] = reused
+        on_progress(data)
+
+    try:
+        emit(force=True)
+        while requests < max_requests:
+            if stop_requested is not None:
+                decision = stop_requested()
+                if decision is not None:
+                    if decision not in {"paused", "cancelled"}:
+                        raise ValueError("invalid stop request")
+                    reason = decision
+                    break
+            remaining = deadline - monotonic_clock()
+            if remaining <= 0:
+                reason = "time_budget"
+                break
+            now = wall_clock()
+            claim, next_poll = crawl.claim(now)
+            if claim is not None:
+                remaining = max(0.001, deadline - monotonic_clock())
+                response = fetch(claim, deadline_seconds=remaining)
+                crawl.finish(claim, response, wall_clock())
+                reused += int(response.reused_from is not None)
+                requests += int(response.reused_from is None)
+                processed += 1
+                if on_progress is not None:
+                    emit()
+            elif next_poll is None:
+                break
+            elif next_poll - now >= remaining:
+                reason = "time_budget"
+                break
+            else:
+                delay = max(0, next_poll - wall_clock())
+                wait(min(delay, 0.25) if stop_requested is not None or on_progress is not None else delay)
+                emit()
+        else:
+            reason = "request_budget"
+    except KeyboardInterrupt:
+        reason = "interrupted"
+    emit(force=True)
+    return RunResult(requests, reused, processed, reason)

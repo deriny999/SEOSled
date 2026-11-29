@@ -2,7 +2,7 @@
 
 SEOSled is a command-line crawler for technical SEO audits. It saves HTTP observations in SQLite, tracks where links were found, and builds reports you can compare between runs.
 
-The first standalone release is 0.1.0. The current development CLI identifies itself as 0.2.0-dev.
+The first standalone release is 0.1.0. The current development CLI identifies itself as 0.2.0-dev.2.
 
 SEOSled contains program code and synthetic fixtures only. There are no preconfigured customer sites, prior crawl results, credentials, or dependencies on the maintainer's hosting. Operators choose their own target and local data directory; no account or service on the maintainer's infrastructure is required.
 
@@ -78,7 +78,7 @@ Audit findings describe observed responses and markup. Search engine indexing an
 - The analysis and comparison JSON schemas are version 2. New snapshots include fetch evidence and agent-specific observations; old JSON snapshots remain readable but may lack these fields. The new status values alternate and conditional distinguish canonical preference and agent-specific restrictions from universal exclusion. Existing databases migrate on open; keep a copy before upgrading. Do not reopen an upgraded active database with an older program.
 - Retrieval URLs longer than 8,192 characters are not followed. Original references are retained with a coverage limit, not truncated into another address.
 
-See CHANGELOG.md for the change history. Multi-origin crawling, flexible live budget changes, a project workspace and GUI are not yet implemented.
+See CHANGELOG.md for the change history. Multi-origin crawling, independently capped page/resource budgets, a project workspace and GUI are not yet implemented.
 
 ## Contributing
 
@@ -97,3 +97,27 @@ SEOSled 0.1.0 is available under the Business Source License 1.1
 This version transitions to Apache-2.0 on the date specified in LICENSE.
 For commercial licensing, contact the maintainer. [GitHub profile](https://github.com/deriny999)
 Please keep client details private.
+
+
+## Engine controls (development build)
+
+All data paths below are user-chosen, outside the source tree. Existing crawl and report commands remain supported.
+
+- Spider mode discovers linked pages; list mode fetches explicit entries, follows in-scope redirects and records other links without recursively spidering them. Optional resource and canonical-target discovery adds those dependencies. List mode does not discover XML sitemaps and is not evidence of whole-site coverage.
+- Repeat --entry or supply --url-file (UTF-8 TXT, one URL per line, or CSV with URL/Address column). A list file is bounded to 8 MiB. The seed establishes the single origin; list mode does not automatically request the seed.
+- Pages take precedence over resources among eligible tasks. --resources-first restores the old ordering. On upgrade, old profiles without an order adopt the new default unless explicitly opened with an adjusted setting.
+- The discovery budget counts all task kinds. Excess unique tasks are retained in a bounded deferred queue (up to 50,000); --adjust-run-limits explicitly permits increasing --max-discovered and adjusting interval/lease/order with no active lease. Previously discarded or excess-over-retention discoveries remain coverage gaps. Changes are recorded; semantic scope/settings and retry budget cannot be changed to resume an existing snapshot.
+- HTTP connections are reused within an entered, single-origin transport with up to four pooled connections. Each target is still validated and DNS is resolved for each logical fetch; cookies are cleared before and after requests. --fresh-connections disables reuse. Cold TCP/TLS timing samples remain distinct from reused connections.
+- The CLI can reuse a complete 200 response for distinct task identities with the same validated wire target (including some page/asset or explicit-default-port aliases) for up to 30 seconds, at most 256 entries and 16 MiB of bodies/selected headers. It rejects unsuitable cache directives, cookies, incompatible body limits, changed DNS address and failures. --no-response-reuse disables this. Reused observations retain source identity/time and are excluded from network attempt timing summaries. Network attempts are logical transport calls, not an exact count of TCP connections or HTTP wire requests.
+- The runner supports cooperative pause/cancel between committed tasks; interruption during an active fetch may leave a recoverable lease. --progress-json prints periodic JSON progress events to stderr. Estimated time covers the currently known queue only, not undiscovered URLs. The status command reads a database without migration; tasks uses bounded keyset pagination. No GUI yet.
+- Audit and dashboard accept --analysis-profile quick/standard/deep. Quick calculates core link, SEO and site observations without link rank, content, markup, URL and resource analyses. Standard includes those modules except near-duplicate pair comparisons; deep is the legacy full analysis default. Skipped modules are explicitly not_run/null. These are analysis profiles, not separate HTML extraction modes.
+- The bundle command calculates one analysis and writes audit.json, dashboard.html, CSV tables and a SHA-256 source manifest into a new directory. It does not overwrite an existing bundle. Resource CSV is not generated if the module was not run. The bundle is not a new crawl; reports may contain private site data.
+
+~~~sh
+python -B crawler_cli.py crawl https://example.com/ --mode list --url-file ../seosled-data/urls.txt --db ../seosled-data/list.sqlite --output ../seosled-data/list.json
+python -B crawler_cli.py status --db ../seosled-data/list.sqlite
+python -B crawler_cli.py tasks --db ../seosled-data/list.sqlite --kind page --limit 100
+python -B crawler_cli.py bundle ../seosled-data/list.json --directory ../seosled-data/list-exports --analysis-profile standard
+~~~
+
+The SQLite schema migrates on open (back up first); repeated link container strings use a dictionary while legacy edge context remains readable. JSON report generation still materializes the full snapshot. No global response cache or cross-project data is used. No mandatory cloud, server, browser service or telemetry is required. Full-site browser crawling, independent task-kind budgets, a durable multi-project scheduler, persistent analysis versions, and installer remain future work.

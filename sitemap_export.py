@@ -37,4 +37,8 @@ def build_sitemap(report: dict) -> tuple[str, int, str]:
     payload = ElementTree.tostring(root, encoding="utf-8", xml_declaration=True) + b"\n"
     if len(payload) > 52_428_800:
         raise ValueError("sitemap exceeds 50 MiB")
-    return payload.decode("utf-8"), len(urls), _coverage(report, pages)["status"]
+    coverage = _coverage(report, pages)
+    status = coverage["status"]
+    if coverage.get("scope_mode") == "list":
+        status = status + "_url_list"
+    return payload.decode("utf-8"), len(urls), status

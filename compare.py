@@ -24,7 +24,7 @@ _FIELDS = (
 _PROFILE_FIELDS = frozenset({
     "schema", "seed", "product_token", "lease_seconds", "request_interval",
     "max_attempts", "max_discovered", "entry_urls",
-    "resources", "sitemap_urls", "probe_sitemap", "canonical_targets",
+    "resources", "sitemap_urls", "probe_sitemap", "canonical_targets", "mode", "page_first",
 })
 
 
@@ -53,7 +53,9 @@ def _report_parts(report: dict, label: str) -> tuple[dict[str, dict], list[dict]
 
 
 def _valid_profile_value(key: str, value: Any) -> bool:
-    if key in {"resources", "probe_sitemap", "canonical_targets"}:
+    if key == "mode":
+        return isinstance(value, str) and value in {"spider", "list"}
+    if key in {"resources", "probe_sitemap", "canonical_targets", "page_first"}:
         return isinstance(value, bool)
     if key in {"seed", "product_token"}:
         return isinstance(value, str) and bool(value)
@@ -70,7 +72,8 @@ def _valid_profile_value(key: str, value: Any) -> bool:
 
 
 def _profile_comparison(before: dict, after: dict) -> dict:
-    defaults = {"resources": False, "sitemap_urls": [], "probe_sitemap": False, "canonical_targets": False}
+    defaults = {"resources": False, "sitemap_urls": [], "probe_sitemap": False, "canonical_targets": False,
+                "mode": "spider", "page_first": False}
     left = {**defaults, **before["profile"]} if isinstance(before.get("profile"), dict) else {}
     right = {**defaults, **after["profile"]} if isinstance(after.get("profile"), dict) else {}
     keys = _PROFILE_FIELDS | set(left) | set(right)
@@ -120,6 +123,8 @@ def _coverage(report: dict, pages: dict[str, dict]) -> dict:
         status = "unknown"
     return {
         "status": status,
+        "scope_mode": coverage.get("scope_mode", report.get("profile", {}).get("mode", "spider")
+                                   if isinstance(report.get("profile"), dict) else "spider"),
         "complete": complete,
         "ready_for_analysis": ready,
         "limited": limited,
@@ -311,6 +316,7 @@ def compare_reports(before: dict, after: dict) -> dict:
     shared_sources = left_sources & right_sources
     full_graph = (
         bool(shared_sources) and left_sources == right_sources and profile["status"] == "matched"
+        and all(item["scope_mode"] != "list" for item in coverage.values())
         and len(left_observed) == len(left_pages) and len(right_observed) == len(right_pages)
         and all(item["status"] == "complete_within_crawl" for item in coverage.values())
     )
