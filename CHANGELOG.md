@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — Hybrid Engine / Nexus (0.3.0-dev.9)
+## Unreleased — Hybrid Engine / Nexus (0.3.0-dev.10)
 
 - Compare SQLite with optional columnar analytics candidates; retain SQLite as
   the authoritative and only mandatory backend.
@@ -44,6 +44,14 @@
 - Reuse workbook cell styles during streaming exports; validate the full
   offline analysis and all six professional exports up to 100k synthetic
   page URLs. Record paired 1k/10k output parity and memory/time measurements.
+- Validate durable crawl recovery on 10k synthetic page URLs with actual
+  child-process exit inside a transaction, online backup, resume, complete
+  evidence parity and SQLite integrity checks.
+- Verify full workspace backup/restore of an interrupted concurrent run,
+  including session continuity and analysis after resumption.
+- Correct historic import attempt accounting for completed JS dependencies,
+  reused observations and unfinished reservations; disclose incomplete logs
+  and avoid inferring old executor settings from current defaults.
 - Still experimental: default one lane; no publication, no RC2 migration,
   no live-site performance claim. Larger durable and external comparative
   acceptance and release validation remain to be completed.

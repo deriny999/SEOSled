@@ -223,3 +223,60 @@ calculation on recovery, and tampered sealed source rejection.
 
 Pending release gates: larger durable crawl, representative live-site
 comparison, full visual/functional review and release packaging/CI.
+
+
+- dev.10: durable disk acceptance, real process interruption and workspace
+  backup recovery, correct imported JavaScript request accounting.
+
+## Durable crawl acceptance (dev.10 checkpoint)
+
+Reproduce with experiments/durable_acceptance.py in a new synthetic-only
+scratch directory. Four lanes, zero artificial dispatch interval, short
+8-second fixture leases, physical SQLite WAL storage with existing durability
+settings. No external network. The zero interval/short lease are fixture-only,
+not public-site defaults. The parent calculates a sequential in-memory
+reference using the identical deterministic catalog. Child 1 pauses and
+drains. The parent validates a SQLite online backup and reopens it. Child 2
+applies a response inside a transaction and calls os._exit before commit.
+The parent checks the committed DB without cleanup from the child. Child 3
+recovers expired abandoned reservations with fresh tokens and drains.
+Check exact per-terminal task, attempt and edge evidence hashes across
+checkpoints; compare final report observation/edge hash against the reference
+(excluding time-specific fetch metadata). Verify quick_check, foreign keys,
+unique completed attempts and dispatch history. Actual process exit, not
+just an exception injection. No claim of surviving arbitrary hardware failure.
+
+| Pages | Paused attempts | Committed at crash | Abandoned reservations | Final attempts | Whole test seconds |
+|---:|---:|---:|---:|---:|---:|
+| 500 | 153 | 252 | 2 | 501 | 22.868 |
+| 10000 | 2510 | 4509 | 2 | 10001 | 438.970 |
+
+10k: 9,263 HTML/200, 431 HTTP 404, 306 HTTP 301, 28,631 edges;
+29,638,656-byte final crawl DB, 10,698,752-byte paused backup. Final
+pending/leased/failed all zero. Both scales exact reference parity and
+all committed evidence retained. 10k elapsed includes reference, backup,
+process creation, interrupted transactions and verification; not pure
+HTTP throughput. Two abandoned reservations are not extra confirmed
+attempts. A real interrupted request may be transmitted again if its
+response was never committed. The test demonstrates exactly-once
+committed evidence for this deterministic workload, not exactly-once
+network delivery. 100k durable ingestion remains unmeasured.
+
+Added workspace integration regression: abrupt child-process exit before
+page commit, automatic interrupted-state recovery, real workspace ZIP
+backup, non-destructive restore to a new directory, resume same run and
+session history, seal and analysis. Short five-second lease is test-only.
+The original interrupted workspace remains unchanged by the restored copy.
+
+Historical imports now include completed browser dependencies and separate
+reuse and unfinished reservation counts. If the dependency log is absent
+or invalid, the known main-attempt counter is explicitly scoped rather
+than presented as an all-request total. Imported progress preserves
+per-kind task counts, and the UI does not infer historical executor count
+from current site defaults. An incomplete legacy log is not zero.
+Existing historical indexes/snapshots remain unchanged; reimport in a
+separate workspace to obtain the new projection.
+
+Pending release gates: representative external comparison, final
+functional/visual validation, packaged clean-install and cross-platform CI.
+The former RC1/RC2 pilot is a mixed-version, partial diagnostic baseline.

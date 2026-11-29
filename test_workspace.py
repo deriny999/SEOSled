@@ -163,6 +163,69 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(self.ws.get("run",run["id"])["state"],"finished")
         self.assertEqual(len(self.ws.runs(self.site["id"])["runs"]),1)
 
+    def test_real_worker_crash_backup_restore_and_resume(self):
+        import subprocess,sys
+        from dataclasses import replace
+        from crawl_status import read_progress
+        from workspace_app import worker
+        # A short lease is ONLY for this synthetic regression; the real
+        # workspace configuration keeps its normal timeout-derived lease.
+        run=self.enqueue(concurrency=4)
+        child_script="""
+import os,sys
+from dataclasses import replace
+from pathlib import Path
+from crawler import Crawl
+from test_workspace import factory
+from workspace_app import worker
+from workspace_app.catalog import Workspace
+original_profile=worker.profile_for
+worker.profile_for=lambda seed,config:replace(original_profile(seed,config),lease_seconds=5)
+original_finish=Crawl._apply_finish
+def crash(self,claim,response,now,prepared,containers):
+    original_finish(self,claim,response,now,prepared,containers)
+    if claim.kind=="page":
+        assert self.db.in_transaction
+        os._exit(73)
+Crawl._apply_finish=crash
+worker.process_one(Workspace(Path(sys.argv[1]),create=False),fetch_factory=factory())
+raise AssertionError("crash injection did not execute")
+"""
+        proc=subprocess.run([sys.executable,"-B","-c",child_script,str(self.ws.root)],
+                            cwd=Path(__file__).resolve().parent,capture_output=True,
+                            timeout=30)
+        self.assertEqual(proc.returncode,73,proc.stderr.decode("utf-8","replace"))
+        path=self.ws.run_dir(run)/"crawl.sqlite"
+        self.assertEqual(self.ws.get("run",run["id"])["state"],"running")
+        broken=read_progress(path)
+        self.assertEqual(broken["network_attempts"],1)
+        self.assertEqual(broken["counts"]["leased"],1)
+        self.assertEqual(broken["dispatch_summary"],{"finished":1,"reserved":1})
+        self.assertFalse(process_one(self.ws,fetch_factory=factory()))
+        self.assertEqual(self.ws.get("run",run["id"])["state"],"interrupted")
+        backup=create_backup(self.ws)
+        restored=Workspace(restore_backup(self.ws.root/"backups"/backup["name"],self.folder/"restored"),create=False)
+        self.assertEqual(restored.get("run",run["id"])["state"],"interrupted")
+        self.assertEqual(read_progress(restored.run_dir(run)/"crawl.sqlite"),broken)
+        restored.control(run["id"],"resume")
+        normal_profile=worker.profile_for
+        with patch("workspace_app.worker.profile_for",side_effect=lambda seed,config:
+                   replace(normal_profile(seed,config),lease_seconds=5)):
+            self.assertTrue(process_one(restored,fetch_factory=factory()))
+        self.assertTrue(process_one(restored,fetch_factory=factory()))
+        saved=restored.run_detail(run["id"])
+        self.assertEqual(saved["state"],"finished",saved.get("error"))
+        self.assertEqual(saved["analyses"][0]["state"],"ready")
+        self.assertEqual(saved["progress"]["network_attempts"],4)
+        self.assertEqual(saved["progress"]["dispatch_summary"],{"finished":4,"abandoned":1})
+        self.assertEqual(len(saved["sessions"]),2)
+        self.assertEqual(saved["sessions"][0]["reason"],"worker_interrupted")
+        self.assertEqual(saved["sessions"][0]["requests_end"],saved["sessions"][1]["requests_start"])
+        self.assertEqual(sha256(restored.snapshot(saved)),saved["snapshot_sha256"])
+        self.assertEqual(self.ws.get("run",run["id"])["state"],"interrupted")
+        self.assertFalse((self.ws.run_dir(run)/"snapshot.json").exists())
+        self.assertEqual(len(restored.runs(self.site["id"])["runs"]),1)
+
     def test_crash_between_snapshot_file_and_catalog_is_idempotently_recovered(self):
         run=self.enqueue()
         with patch("workspace_app.worker.seal_existing",side_effect=KeyboardInterrupt):
@@ -304,6 +367,40 @@ class WorkspaceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             restore_backup(bad,self.folder/"rejected")
         self.assertFalse((self.folder/"escape").exists())
+
+    def test_imported_javascript_counts_completed_dependencies_and_unknown_logs(self):
+        from workspace_app.artifacts import imported_progress
+        report=demo(self.folder/"legacy-js.sqlite")
+        report["profile"]["rendering"]="javascript"
+        report["rendering"]="isolated_javascript"
+        main=len(report["attempts"])
+        report["render_requests"]=[
+            {"finished":1.0,"http_status":200},
+            {"finished":2.0,"http_status":None,"error":"timeout"},
+            {"finished":3.0,"http_status":200,"reused_from":SEED+"script.js"},
+            {"finished":None,"http_status":None}]
+        source=self.folder/"legacy-js.json"
+        source.write_text(json.dumps(report),encoding="utf-8")
+        site=self.ws.create_site(self.project["id"],"Imported JS",report["profile"]["seed"])
+        imported=import_snapshot(self.ws,site["id"],source)
+        p=imported["progress"]
+        self.assertEqual(p["network_attempts"],main+2)
+        self.assertEqual(p["main_network_attempts"],main)
+        self.assertEqual(p["render_network_attempts"],2)
+        self.assertEqual(p["render_reused_observations"],1)
+        self.assertEqual(p["render_unfinished_reservations"],1)
+        self.assertEqual(p["network_attempts_scope"],"all_recorded")
+        self.assertEqual(sum(p["by_kind"]["page"].values()),sum(t["kind"]=="page" for t in report["tasks"]))
+        del report["render_requests"]
+        p=imported_progress(report)
+        self.assertEqual(p["network_attempts"],main)
+        self.assertEqual(p["network_attempts_scope"],"main_only")
+        self.assertIsNone(p["render_network_attempts"])
+        report["render_requests"]=[{"finished":"bad"}]
+        self.assertIsNone(imported_progress(report)["render_network_attempts"])
+        del report["attempts"]
+        self.assertEqual(imported_progress(report)["network_attempts_scope"],"unknown")
+        self.assertIsNone(imported_progress(report)["network_attempts"])
 
     def test_archive_validation_and_read_only_filters(self):
         with self.assertRaises(ValueError):

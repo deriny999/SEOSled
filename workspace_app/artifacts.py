@@ -366,6 +366,61 @@ def compare(workspace, comparison):
                    (time(),json_text(comparison_summary(result)),comparison["id"]))
 
 
+def imported_progress(report):
+    """Summarize recorded attempts without treating reservations as HTTP facts.
+
+    Historic formats may omit dependency logs. In that case expose only
+    the known main-attempt count, explicitly scoped; never invent JS totals.
+    """
+    from math import isfinite
+    states=("pending","leased","done","skipped","failed")
+    counts=dict.fromkeys(states,0)
+    by_kind={}
+    for task in report["tasks"]:
+        state=task.get("state","unknown")
+        if not isinstance(state,str):
+            state="unknown"
+        kind=task["kind"]
+        bucket=by_kind.setdefault(kind,dict.fromkeys(states,0))
+        counts[state]=counts.get(state,0)+1
+        bucket[state]=bucket.get(state,0)+1
+    attempts=report.get("attempts")
+    main_known=isinstance(attempts,list) and all(isinstance(a,dict) for a in attempts)
+    main_reused=sum(a.get("reused_from") is not None for a in attempts) if main_known else None
+    main_network=len(attempts)-main_reused if main_known else None
+    render=report.get("render_requests")
+    # A recorded response may have no HTTP status (transport failure), but
+    # it must have a completion timestamp. An unfinished reservation is
+    # separate evidence, not a completed network attempt.
+    render_known=isinstance(render,list) and all(isinstance(a,dict) and "finished" in a and
+        (a["finished"] is None or type(a["finished"]) in (int,float) and isfinite(a["finished"]))
+        for a in render)
+    if render_known:
+        completed=[a for a in render if a["finished"] is not None]
+        render_reused=sum(a.get("reused_from") is not None for a in completed)
+        render_network=len(completed)-render_reused
+        unfinished=len(render)-len(completed)
+    else:
+        mode=(report["profile"] if isinstance(report.get("profile"),dict) else {}).get("rendering")
+        explicit_static=(report.get("rendering")=="static_html" or mode=="static") and \
+                        report.get("rendering")!="isolated_javascript" and mode!="javascript"
+        render_network=render_reused=unfinished=0 if explicit_static and render is None else None
+    complete_log=main_known and render_network is not None
+    result={"known_tasks":len(report["tasks"]),"terminal_tasks":sum(counts.get(k,0) for k in ("done","skipped","failed")),
+            "pending_tasks":counts["pending"]+counts["leased"],"counts":counts,"by_kind":by_kind,
+            "main_network_attempts":main_network,"network_attempts":main_network+render_network if complete_log else main_network,
+            "network_attempts_scope":"all_recorded" if complete_log else "main_only" if main_known else "unknown",
+            "reused_observations":main_reused+render_reused if complete_log else main_reused,
+            "render_network_attempts":render_network,"render_reused_observations":render_reused,
+            "render_unfinished_reservations":unfinished,"known_queue_eta_seconds":None,
+            "queue_drained":sum(counts[k] for k in ("done","skipped","failed"))==len(report["tasks"])}
+    dispatch=report.get("dispatch_summary")
+    if isinstance(dispatch,dict) and all(k in {"reserved","finished","abandoned"} and type(v) is int and v>=0
+                                       for k,v in dispatch.items()):
+        result["dispatch_summary"]=dispatch.copy()
+    return result
+
+
 def import_snapshot(workspace, site_id, source: Path):
     """Import historical JSON as sealed, not resumable; never execute its URLs."""
     if source.stat().st_size>256*1024*1024:
@@ -409,16 +464,7 @@ def import_snapshot(workspace, site_id, source: Path):
             finally:
                 index.close()
             checksum=sha256(directory/"snapshot.json")
-            counts={}
-            for task in report["tasks"]:
-                state=task.get("state","unknown")
-                if isinstance(state,str):
-                    counts[state]=counts.get(state,0)+1
-            attempts=report.get("attempts")
-            network_count=sum(isinstance(a,dict) and a.get("reused_from") is None for a in attempts) if isinstance(attempts,list) else None
-            progress={"known_tasks":len(report["tasks"]),"terminal_tasks":sum(counts.get(k,0) for k in ("done","skipped","failed")),
-                      "pending_tasks":counts.get("pending",0)+counts.get("leased",0),"counts":counts,
-                      "network_attempts":network_count,"known_queue_eta_seconds":None}
+            progress=imported_progress(report)
             with workspace.write() as db:
                 db.execute("""UPDATE run SET state='imported',finished=?,snapshot_sha256=?,coverage=?,progress=? WHERE id=?""",
                            (now,checksum,json_text(coverage_summary(report)),json_text(progress),identifier))

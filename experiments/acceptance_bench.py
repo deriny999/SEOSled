@@ -41,6 +41,32 @@ def expected_status(index):
     return 404 if index%23==0 else 301 if index%31==0 else 200
 
 
+def fixture_response(claim,group_count,leaf_count):
+    if claim.kind=="robots":return Response(404)
+    suffix=claim.url[len(SEED):]
+    if suffix=="":
+        links="".join(f'<a href="/g/{i}">Group {i}</a>' for i in range(group_count))
+        return Response(200,("<title>Home</title><h1>Home</h1>"+links).encode(),HTML)
+    if suffix.startswith("g/"):
+        i=int(suffix.split("/")[1])
+        links="".join(f'<a href="/p/{j}">Item {j}</a>' for j in range(i*101,min((i+1)*101,leaf_count)))
+        return Response(200,(f"<title>Group {i}</title><h1>Group {i}</h1>"+links).encode(),HTML)
+    i=int(suffix.split("/")[1]);status=expected_status(i)
+    if status==404:return Response(404)
+    if status==301:return Response(301,headers={"location":"/g/0"})
+    return Response(200,(f'<title>Item {i}</title><meta name="description" content="Item {i} details"><h1>Item {i}</h1><link rel="canonical" href="/p/{i}"><a href="/g/{i//101}">Group</a>').encode(),HTML)
+
+
+def report_digest(report):
+    digest=hashlib.sha256()
+    for row in report["tasks"]:
+        observation=dict(row["observation"]);observation.pop("fetch_evidence",None)
+        digest.update(json.dumps([row["kind"],row["url"],row["state"],row["http_status"],row["reason"],observation],sort_keys=True,separators=(",",":")).encode()+b"\n")
+    for row in report["links"]:
+        digest.update(json.dumps(row,sort_keys=True,separators=(",",":")).encode()+b"\n")
+    return digest.hexdigest()
+
+
 def synthetic_crawl(root,n,lanes,disk,delay,deadline_seconds,*,snapshot=None):
     from crawler_cli import VERSION
     group_count,leaf_count=catalog(n)
@@ -54,19 +80,7 @@ def synthetic_crawl(root,n,lanes,disk,delay,deadline_seconds,*,snapshot=None):
             active+=1;peak=max(peak,active)
         try:
             if delay:sleep(delay)
-            if claim.kind=="robots":return Response(404)
-            suffix=claim.url[len(SEED):]
-            if suffix=="":
-                links="".join(f'<a href="/g/{i}">Group {i}</a>' for i in range(group_count))
-                return Response(200,("<title>Home</title><h1>Home</h1>"+links).encode(),HTML)
-            if suffix.startswith("g/"):
-                i=int(suffix.split("/")[1])
-                links="".join(f'<a href="/p/{j}">Item {j}</a>' for j in range(i*101,min((i+1)*101,leaf_count)))
-                return Response(200,(f"<title>Group {i}</title><h1>Group {i}</h1>"+links).encode(),HTML)
-            i=int(suffix.split("/")[1]);status=expected_status(i)
-            if status==404:return Response(404)
-            if status==301:return Response(301,headers={"location":"/g/0"})
-            return Response(200,(f'<title>Item {i}</title><meta name="description" content="Item {i} details"><h1>Item {i}</h1><link rel="canonical" href="/p/{i}"><a href="/g/{i//101}">Group</a>').encode(),HTML)
+            return fixture_response(claim,group_count,leaf_count)
         finally:
             with lock:active-=1
     @contextmanager
@@ -92,18 +106,13 @@ def synthetic_crawl(root,n,lanes,disk,delay,deadline_seconds,*,snapshot=None):
         assert len(tasks)==n and status==expected,(len(tasks),status,expected)
         assert out.network_attempts==n+1 and all(v==1 for v in seen.values())
         assert report["html_pages"]==expected[200]
-        digest=hashlib.sha256()
-        for row in report["tasks"]:
-            observation=dict(row["observation"]);observation.pop("fetch_evidence",None)
-            digest.update(json.dumps([row["kind"],row["url"],row["state"],row["http_status"],row["reason"],observation],sort_keys=True,separators=(",",":")).encode()+b"\n")
-        for row in report["links"]:
-            digest.update(json.dumps(row,sort_keys=True,separators=(",",":")).encode()+b"\n")
+        digest=report_digest(report)
         db_bytes=crawl.db.execute("PRAGMA page_count").fetchone()[0]*crawl.db.execute("PRAGMA page_size").fetchone()[0]
         result={"version":VERSION,"phase":"actual_synthetic_crawl","pages":n,"lanes":lanes,
                 "storage":"disk" if disk else "memory","delay_seconds":delay,"crawl_seconds":crawl_s,
                 "report_seconds":report_s,"status":dict(status),"html_pages":report["html_pages"],
                 "attempts":out.network_attempts,"edges":len(report["links"]),"peak_active":peak,
-                "digest":digest.hexdigest(),"db_logical_bytes":db_bytes,
+                "digest":digest,"db_logical_bytes":db_bytes,
                 "peak_rss_bytes":peak_rss()}
     if snapshot is not None:
         from workspace_app.artifacts import atomic_json
