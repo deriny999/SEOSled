@@ -16,3 +16,6 @@ Keep credentials, crawl databases, downloaded content, real-site reports, local 
 Use synthetic fixtures only in public examples, tests, documentation, issues and pull requests. Reproduce defects with controlled fixtures and include version, expected and actual fixture behavior. Follow SECURITY.md for private vulnerability reports.
 
 Include only intended source files and synthetic fixtures in releases. Do not archive a working directory wholesale: ignored data may still be on disk. Ignore rules do not sanitize tracked content or history.
+
+
+For workspace development, install the optional requirements-ui.txt, run npm ci and npm run build in ui/, and keep ui/dist and node_modules untracked. The application and browser tests use temporary synthetic workspaces and local fixtures. Run the core suite and the optional UI/browser suite before merging. Do not use real customer sites, workspace databases, exports, credentials or browser logs as public test fixtures.

@@ -1,0 +1,115 @@
+"""Browser integration against a local UI and injected synthetic crawler."""
+import importlib.util
+import os
+import socket
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+
+from workspace_app.config import SOURCE
+
+_ENABLED=(os.environ.get("SEO_CRAWLER_BROWSER_TESTS")=="1"
+          and importlib.util.find_spec("fastapi") is not None
+          and importlib.util.find_spec("playwright") is not None
+          and (SOURCE/"ui"/"dist"/"index.html").is_file())
+
+
+@unittest.skipUnless(_ENABLED,"build UI and enable optional browser tests")
+class WorkspaceBrowserTests(unittest.TestCase):
+    def test_browser_workflow_and_closed_tab(self):
+        import uvicorn
+        from playwright.sync_api import sync_playwright, expect
+        from render_check import _browser_executable
+        from test_workspace import factory
+        from workspace_app.api import create_app
+        from workspace_app.catalog import Workspace
+        from workspace_app.worker import process_one
+        executable=_browser_executable(None)
+        if not executable:
+            self.skipTest("no configured Chrome/Edge")
+        with tempfile.TemporaryDirectory() as folder:
+            ws=Workspace(Path(folder)/"data")
+            token="synthetic-test-session"
+            listener=socket.socket(socket.AF_INET,socket.SOCK_STREAM)
+            listener.bind(("127.0.0.1",0))
+            listener.listen(32)
+            port=listener.getsockname()[1]
+            app=create_app(ws,token,port,start_scheduler=False)
+            config=uvicorn.Config(app,host="127.0.0.1",port=port,access_log=False,proxy_headers=False,log_level="error")
+            server=uvicorn.Server(config)
+            thread=threading.Thread(target=lambda:server.run(sockets=[listener]),daemon=True)
+            thread.start()
+            try:
+                deadline=time.monotonic()+10
+                while not server.started and time.monotonic()<deadline:
+                    time.sleep(.05)
+                self.assertTrue(server.started)
+                with sync_playwright() as playwright:
+                    browser=playwright.chromium.launch(executable_path=executable,headless=True)
+                    context=browser.new_context(viewport={"width":1440,"height":900})
+                    context.route("**/*",lambda route:route.continue_() if route.request.url.startswith(f"http://127.0.0.1:{port}/") else route.abort())
+                    page=context.new_page()
+                    errors=[]
+                    page.on("pageerror",lambda exc:errors.append(str(exc)))
+                    url=f"http://127.0.0.1:{port}/#session={token}"
+                    page.goto(url)
+                    expect(page.get_by_role("heading",name="Проекты",exact=True).first).to_be_visible()
+                    expect(page.get_by_text("Рабочее пространство пустое.",exact=False)).to_be_visible()
+                    page.get_by_label("Название проекта").fill("Fixture project")
+                    page.get_by_role("button",name="Создать",exact=True).click()
+                    page.get_by_label("Название сайта").fill("Main")
+                    page.get_by_label("Стартовый URL").fill("https://fixture.test/")
+                    page.get_by_role("button",name="Добавить сайт",exact=True).click()
+                    expect(page.get_by_role("button",name="Запустить новый обход",exact=True)).to_be_visible()
+                    page.get_by_label("Интервал, секунд").fill("0.1")
+                    page.get_by_label("Искать sitemap.xml").uncheck()
+                    page.get_by_label("Профиль анализа").select_option("quick")
+                    page.get_by_role("button",name="Запустить новый обход").click()
+                    expect(page.get_by_role("heading",name="Результаты",exact=True)).to_be_visible()
+                    expect(page.get_by_text("Обход добавлен в очередь.",exact=True)).to_be_visible()
+                    first=ws.projects()[0]["sites"][0]["last_run_id"]
+                    page.close()
+                    # Browser is absent; separate job execution is independent.
+                    self.assertTrue(process_one(ws,fetch_factory=factory()))
+                    self.assertTrue(process_one(ws,fetch_factory=factory()))
+                    page=context.new_page()
+                    page.on("pageerror",lambda exc:errors.append(str(exc)))
+                    page.goto(url)
+                    expect(page.get_by_role("button",name="Открыть",exact=True)).to_be_visible(timeout=10000)
+                    page.get_by_role("button",name="Открыть",exact=True).click()
+                    expect(page.get_by_role("heading",name="Анализ и отчёты",exact=True)).to_be_visible()
+                    expect(page.get_by_role("button",name="pages.csv",exact=True)).to_be_visible()
+                    expect(page.get_by_role("button",name="https://fixture.test/item",exact=True)).to_be_visible()
+                    page.get_by_role("button",name="https://fixture.test/item",exact=True).click()
+                    expect(page.get_by_role("heading",name="Карточка URL · сохранённые данные")).to_be_visible()
+                    expect(page.get_by_text('"title": "Item 0"',exact=False).first).to_be_visible()
+                    page.get_by_role("button",name="Повторить обход",exact=True).click()
+                    expect(page.get_by_text("Обход добавлен в очередь.",exact=True)).to_be_visible()
+                    second=ws.projects()[0]["sites"][0]["last_run_id"]
+                    self.assertNotEqual(first,second)
+                    process_one(ws,fetch_factory=factory(1))
+                    process_one(ws,fetch_factory=factory(1))
+                    page.get_by_role("button",name="⇄ Сравнение").click()
+                    expect(page.get_by_label("Было",exact=True)).to_be_visible()
+                    page.get_by_label("Было",exact=True).select_option(first)
+                    page.get_by_label("Стало",exact=True).select_option(second)
+                    page.get_by_role("button",name="Сравнить снимки").click()
+                    expect(page.get_by_text("Сравнение добавлено в очередь.",exact=True)).to_be_visible()
+                    process_one(ws,fetch_factory=factory(1))
+                    expect(page.get_by_role("button",name="Скачать сравнение JSON")).to_be_visible(timeout=10000)
+                    page.get_by_role("button",name="⚙ Настройки").click()
+                    page.get_by_role("button",name="Создать копию").click()
+                    expect(page.get_by_role("button",name="Скачать ZIP")).to_be_visible(timeout=15000)
+                    self.assertEqual(errors,[])
+                    context.close()
+                    browser.close()
+            finally:
+                server.should_exit=True
+                thread.join(10)
+                listener.close()
+
+
+if __name__=="__main__":
+    unittest.main()

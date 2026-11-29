@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased — local workspace (0.2.0-dev.3)
+
+- Add optional local FastAPI/React/TypeScript workspace, projects, sites, histories, durable single-worker scheduler and session logs.
+- Add pause, resume, finish, queue priority, immutable snapshot publication and crash reconciliation. Preserve analysis versions and comparisons independently of crawl state.
+- Add progress, paginated URL table, filters, saved observations, historical JSON import, analysis bundles and downloads.
+- Add separate page/resource discovery budgets and safe budget increases, consistent SQLite backups and restore to a new workspace.
+- Protect loopback API with Host/Origin checks and an ephemeral bearer token; never execute fetched HTML in the UI.
+- Add workspace, API and actual browser integration tests. Static crawl only in workspace preview; full JS and advanced analysis remain future work.
+
 ## Unreleased — engine optimization (0.2.0-dev.2)
 
 - Reuse validated single-origin HTTP connections and bounded same-wire response evidence; preserve cookie isolation, DNS revalidation, absolute deadlines and source provenance.

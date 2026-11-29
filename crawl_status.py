@@ -42,8 +42,9 @@ def progress_from_db(db: sqlite3.Connection) -> dict:
         network_attempts, reused = attempts["total"] - attempts["reused"], attempts["reused"]
     else:
         network_attempts, reused = db.execute("SELECT COUNT(*) FROM attempt").fetchone()[0], 0
-    deferred = (db.execute("SELECT COUNT(*) FROM deferred_task").fetchone()[0]
-                if "discovery_lost" in keys else 0)
+    deferred_by_kind = ({r["kind"]:r["n"] for r in db.execute("SELECT kind,COUNT(*) AS n FROM deferred_task GROUP BY kind")}
+                        if "discovery_lost" in keys else {})
+    deferred = sum(deferred_by_kind.values())
     return {
         "schema_version": 1, "profile": json.loads(run["profile"]),
         "counts": counts, "by_kind": groups, "known_tasks": sum(counts.values()),
@@ -52,7 +53,7 @@ def progress_from_db(db: sqlite3.Connection) -> dict:
         "queue_drained": not (counts["pending"] or counts["leased"]),
         "network_attempts": network_attempts, "reused_observations": reused,
         "discovery_limited": bool(run["discovery_limited"]) if "discovery_limited" in keys else None,
-        "deferred_tasks": deferred, "discovery_lost": bool(run["discovery_lost"]) if "discovery_lost" in keys else None,
+        "deferred_tasks": deferred, "deferred_by_kind":deferred_by_kind, "discovery_lost": bool(run["discovery_lost"]) if "discovery_lost" in keys else None,
         "ready_at": run["ready_at"],
         "recovery_state": run["recovery_state"] if "recovery_state" in keys else None,
         "recovery_pause_until": run["recovery_pause_until"] if "recovery_pause_until" in keys else None,

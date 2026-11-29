@@ -1,0 +1,154 @@
+"""Frozen crawl settings and local workspace path policy."""
+from __future__ import annotations
+
+import ipaddress
+import json
+import math
+import os
+import sys
+from dataclasses import asdict
+from pathlib import Path
+from urllib.parse import urlsplit
+from uuid import UUID
+
+from crawler import Profile, origin
+from crawler_cli import DEFAULT_ASSET_BYTES, PRODUCT_TOKEN, VERSION
+from url_resolution import normalize_retrieval_url, resolve_reference
+
+SOURCE = Path(__file__).resolve().parents[1]
+APP_VERSION = VERSION
+ANALYSIS_PROFILES = {"quick", "standard", "deep"}
+
+
+def default_workspace() -> Path:
+    if os.name == "nt":
+        return Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")) / "SEOSled" / "data"
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "SEOSled"
+    return Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "seosled"
+
+
+def workspace_path(path: Path | str) -> Path:
+    root = Path(path).expanduser().resolve()
+    if root == SOURCE or SOURCE in root.parents or root in SOURCE.parents:
+        raise ValueError("workspace must be separate from the source tree")
+    if str(root).startswith(("\\\\", "//")):
+        raise ValueError("use a local disk, not a network workspace")
+    return root
+
+
+def uid(value: str) -> str:
+    try:
+        result = UUID(value).hex
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise ValueError("invalid identifier") from exc
+    if value not in {result, str(UUID(result))}:
+        raise ValueError("invalid identifier")
+    return result
+
+
+def clean_name(value: str, limit: int = 200) -> str:
+    if not isinstance(value, str) or not value.strip() or len(value.strip()) > limit or any(ord(c) < 32 for c in value):
+        raise ValueError("invalid name")
+    return value.strip()
+
+
+def checked_seed(value: str) -> str:
+    if not isinstance(value, str) or len(value) > 8192 or not value.strip():
+        raise ValueError("invalid site URL")
+    value = value.strip()
+    if any(ord(c) < 33 or ord(c) == 127 for c in value) or "\\" in value:
+        raise ValueError("invalid site URL")
+    result = resolve_reference(value, value)
+    scope = origin(result)
+    if scope is None or urlsplit(result).username is not None:
+        raise ValueError("provide an explicit public http:// or https:// URL")
+    host = scope[1].rstrip(".").lower()
+    if host == "localhost" or host.endswith(".localhost"):
+        raise ValueError("localhost is not a crawl target")
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        if "." not in host:
+            raise ValueError("provide a public domain")
+    else:
+        if not ip.is_global or ip.is_multicast or ip.is_reserved:
+            raise ValueError("private or special addresses are not allowed")
+    return result
+
+
+def _number(value, label, low, high, *, integer=False):
+    if integer:
+        if type(value) is not int or not low <= value <= high:
+            raise ValueError(label + " is outside its supported range")
+    elif type(value) not in {int, float} or not math.isfinite(value) or not low <= value <= high:
+        raise ValueError(label + " is outside its supported range")
+    return value
+
+
+def make_config(seed: str, options: dict | None = None) -> dict:
+    seed = checked_seed(seed)
+    options = dict(options or {})
+    defaults = {
+        "mode": "spider", "entry_urls": [], "sitemap_urls": [],
+        "resources": False, "probe_sitemap": True, "canonical_targets": True, "page_first": True,
+        "request_interval": 1.05, "timeout_seconds": 10.0, "max_attempts": 3, "max_discovered": 25000,
+        "max_requests": 100000, "max_seconds": 86400, "max_asset_bytes": DEFAULT_ASSET_BYTES,
+        "max_pages":None,"max_assets":None,
+        "analysis_profile": "standard", "reuse_connections": True, "reuse_responses": True,
+    }
+    if set(options) - set(defaults):
+        raise ValueError("unknown crawl configuration field")
+    config = {**defaults, **options}
+    if config["mode"] not in {"spider", "list"} or config["analysis_profile"] not in ANALYSIS_PROFILES:
+        raise ValueError("invalid crawl or analysis profile")
+    for name in ("resources", "probe_sitemap", "canonical_targets", "page_first", "reuse_connections", "reuse_responses"):
+        if type(config[name]) is not bool:
+            raise ValueError(name + " must be boolean")
+    for name, low, high in (
+        ("max_discovered", 7, 5000000), ("max_requests", 1, 10000000),
+        ("max_attempts", 1, 10), ("max_asset_bytes", 1024, 50*1024*1024),
+    ):
+        _number(config[name], name, low, high, integer=True)
+    for name in ("max_pages","max_assets"):
+        if config[name] is not None:
+            _number(config[name],name,1,5000000,integer=True)
+    for name, low, high in (("request_interval", 0.1, 120), ("timeout_seconds", 1, 120), ("max_seconds", 1, 604800)):
+        config[name] = float(_number(config[name], name, low, high))
+    for name in ("entry_urls", "sitemap_urls"):
+        items = config[name]
+        if not isinstance(items, list) or len(items) > 50000:
+            raise ValueError(name + " must be a bounded URL list")
+        resolved = []
+        for item in items:
+            if not isinstance(item, str) or not item.strip() or len(item) > 8192 or "\\" in item or any(ord(c) < 32 for c in item):
+                raise ValueError("invalid entry URL")
+            target = resolve_reference(seed, item.strip())
+            if origin(target) != origin(seed):
+                raise ValueError("entries must be on the selected site's origin")
+            resolved.append(target)
+        config[name] = list(dict.fromkeys(resolved))
+    if config["mode"] == "list":
+        if not config["entry_urls"] or config["sitemap_urls"]:
+            raise ValueError("list mode needs explicit URLs and no sitemap list")
+        config["probe_sitemap"] = False
+    if len(config["entry_urls"]) + len(config["sitemap_urls"]) > 50000:
+        raise ValueError("too many initial URLs")
+    return config
+
+
+def profile_for(seed: str, config: dict) -> Profile:
+    return Profile(
+        seed=seed, product_token=PRODUCT_TOKEN,
+        lease_seconds=max(30, config["timeout_seconds"]+15),
+        request_interval=config["request_interval"], max_attempts=config["max_attempts"],
+        max_discovered=config["max_discovered"], entry_urls=tuple(config["entry_urls"]),
+        resources=config["resources"], sitemap_urls=tuple(config["sitemap_urls"]),
+        probe_sitemap=config["probe_sitemap"], canonical_targets=config["canonical_targets"],
+        mode=config["mode"], page_first=config["page_first"],
+        max_pages=config.get("max_pages"),max_assets=config.get("max_assets"),
+    )
+
+
+def json_text(value) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
