@@ -198,8 +198,8 @@ def process_run(workspace, run_id, *, fetch_factory=default_fetch, finish_only=F
     with workspace.write() as db:
         db.execute("UPDATE run SET seal_state=? WHERE id=? AND state='finalizing'",(final_state,run_id))
     path=directory/"snapshot.json"
-    atomic_json(path,report)
-    seal_existing(workspace,workspace.get("run",run_id),path)
+    checksum=atomic_json(path,report,checksum=True)
+    seal_existing(workspace,workspace.get("run",run_id),path,report=report,published_sha256=checksum)
 
 
 def _claim_job(workspace):

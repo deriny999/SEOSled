@@ -179,6 +179,82 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(len(saved["analyses"]),1)
         self.assertEqual(saved["analyses"][0]["state"],"ready")
 
+    def test_fresh_snapshot_reuses_report_and_rejects_changed_bytes(self):
+        from workspace_app import artifacts
+        run=self.enqueue()
+        with patch("workspace_app.artifacts.load_bundle_source",side_effect=AssertionError("fresh snapshot reread")):
+            self.assertTrue(process_one(self.ws,fetch_factory=factory()))
+        saved=self.ws.get("run",run["id"])
+        self.assertEqual(saved["state"],"finished",saved.get("error"))
+        self.assertEqual(sha256(self.ws.snapshot(saved)),saved["snapshot_sha256"])
+        self.drain()
+        another=self.enqueue()
+        original=artifacts.atomic_json
+        def changed(path,data,**kwargs):
+            digest=original(path,data,**kwargs)
+            with path.open("ab") as stream:
+                stream.write(b" ")
+            return digest
+        with patch("workspace_app.worker.atomic_json",side_effect=changed):
+            self.assertTrue(process_one(self.ws,fetch_factory=factory()))
+        rejected=self.ws.run_detail(another["id"])
+        self.assertEqual(rejected["state"],"publication_error")
+        self.assertIn("checksum mismatch",rejected["error"])
+        self.assertFalse(rejected["analyses"])
+
+    def test_analysis_shares_objects_and_recovers_after_bundle_publication(self):
+        from workspace_app import artifacts
+        run=self.enqueue()
+        self.assertTrue(process_one(self.ws,fetch_factory=factory()))
+        analysis=self.ws.run_detail(run["id"])["analyses"][0]
+        saved={}
+        original_write=artifacts.write_bundle
+        original_index=artifacts._index_analysis
+        def publish(report,audit,directory,**kwargs):
+            saved["report"]=report;saved["audit"]=audit
+            return original_write(report,audit,directory,**kwargs)
+        def verify_index(workspace,analysis,directory,report,audit):
+            self.assertIs(report,saved.pop("report"))
+            self.assertIs(audit,saved.pop("audit"))
+            return original_index(workspace,analysis,directory,report,audit)
+        with patch("workspace_app.artifacts.load_bundle_source",wraps=artifacts.load_bundle_source) as load, \
+             patch("workspace_app.artifacts.audit_report",wraps=artifacts.audit_report) as audit, \
+             patch("workspace_app.artifacts.write_bundle",side_effect=publish), \
+             patch("workspace_app.artifacts._index_analysis",side_effect=verify_index):
+            self.assertTrue(process_one(self.ws))
+            self.assertEqual(load.call_count,1)
+            self.assertEqual(audit.call_count,1)
+        first=self.ws.get("analysis",analysis["id"])
+        self.assertEqual(first["state"],"ready",first.get("error"))
+        frozen=sha256(self.ws.snapshot(run["id"]))
+        later=self.ws.queue_analysis(run["id"],"deep")
+        with patch("workspace_app.artifacts._index_analysis",side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                process_one(self.ws)
+        later=self.ws.get("analysis",later["id"])
+        self.assertEqual(later["state"],"running")
+        folder=self.ws.analysis_dir(later)
+        checks={p.name:sha256(p) for p in folder.iterdir() if p.is_file()}
+        self.assertIn("audit.json",checks)
+        with patch("workspace_app.artifacts.audit_report",side_effect=AssertionError("audit recomputed")):
+            self.assertFalse(process_one(self.ws))
+        recovered=self.ws.get("analysis",later["id"])
+        self.assertEqual(recovered["state"],"ready",recovered.get("error"))
+        self.assertEqual({name:sha256(folder/name) for name in checks},checks)
+        self.assertEqual(sha256(self.ws.snapshot(run["id"])),frozen)
+
+    def test_analysis_rejects_changed_sealed_snapshot(self):
+        run=self.enqueue()
+        self.assertTrue(process_one(self.ws,fetch_factory=factory()))
+        path=self.ws.snapshot(run["id"])
+        with path.open("ab") as stream:
+            stream.write(b" ")
+        self.assertTrue(process_one(self.ws))
+        analysis=self.ws.run_detail(run["id"])["analyses"][0]
+        self.assertEqual(analysis["state"],"failed")
+        self.assertIn("checksum mismatch",analysis["error"])
+        self.assertFalse(self.ws.analysis_dir(analysis).exists())
+
     def test_analysis_failure_does_not_modify_snapshot_and_can_retry(self):
         run=self.enqueue()
         process_one(self.ws,fetch_factory=factory())

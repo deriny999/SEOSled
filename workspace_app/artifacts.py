@@ -11,12 +11,13 @@ from uuid import uuid4
 
 from compare import _report_parts, compare_reports
 from crawler import APPLICATION_ID as CRAWL_ID
-from report_bundle import build_bundle
+from report_bundle import load_bundle_source, write_bundle
+from audit import audit_report
 from .catalog import SEALED, sha256
 from .config import APP_VERSION, make_config, json_text, uid
 
 
-def atomic_json(path: Path, data: dict) -> None:
+def atomic_json(path: Path, data: dict, *, checksum=False) -> str | None:
     if path.exists():
         raise ValueError("immutable artifact already exists")
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -28,10 +29,14 @@ def atomic_json(path: Path, data: dict) -> None:
             json.dump(data, stream, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
             stream.flush()
             os.fsync(stream.fileno())
-        # The workspace worker lock serializes publication.
+        # The workspace worker lock serializes publication. Hash the exact
+        # serialized bytes before rename if the writer will reuse its in-memory
+        # report for sealing. Recovery still decodes the published file.
+        digest=sha256(temporary) if checksum else None
         if path.exists():
             raise ValueError("immutable artifact already exists")
         os.rename(temporary, path)
+        return digest
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
@@ -53,10 +58,22 @@ def coverage_summary(report):
     }
 
 
-def seal_existing(workspace, run, path):
-    """Complete a publication after a crash; never rewrite an existing snapshot."""
-    with path.open(encoding="utf-8") as stream:
-        report = json.load(stream)
+def seal_existing(workspace, run, path, *, report=None, published_sha256=None):
+    """Seal freshly published bytes or recover a publication after a crash.
+
+    A fresh in-memory report is accepted only with the checksum produced
+    by the atomic writer. Never decode a second copy while retaining it.
+    """
+    if report is None:
+        if published_sha256 is not None:
+            raise ValueError("snapshot publication checksum without report")
+        report,checksum=load_bundle_source(path)
+    else:
+        if not published_sha256:
+            raise ValueError("snapshot publication checksum missing")
+        checksum=sha256(path)
+        if checksum!=published_sha256:
+            raise ValueError("snapshot publication checksum mismatch")
     _report_parts(report, "snapshot")
     if report.get("workspace_run_id") != run["id"]:
         raise ValueError("snapshot identity mismatch")
@@ -68,7 +85,6 @@ def seal_existing(workspace, run, path):
     expected = report.get("workspace_terminal_state")
     if expected != run["seal_state"] or (expected=="finished" and report.get("complete") is not True):
         raise ValueError("snapshot publication state mismatch")
-    checksum=sha256(path)
     summary=coverage_summary(report)
     with workspace.write() as db:
         latest=workspace.require(db,"run",run["id"])
@@ -136,27 +152,28 @@ def _analysis_index(workspace, analysis, audit):
         db.close()
 
 
-def finish_analysis(workspace, analysis):
+def _validate_analysis_manifest(analysis,directory):
     if analysis["engine_version"]!=APP_VERSION:
         raise ValueError("analysis was interrupted by a version change; queue a new analysis")
-    directory=workspace.analysis_dir(analysis)
     manifest=json.loads((directory/"manifest.json").read_text(encoding="utf-8"))
     if (manifest["source_sha256"]!=analysis["snapshot_sha256"] or manifest["analysis_profile"]!=analysis["profile"]
             or manifest["engine_version"]!=analysis["engine_version"]):
         raise ValueError("analysis manifest mismatch")
-    audit=json.loads((directory/"audit.json").read_text(encoding="utf-8"))
+
+
+def _index_analysis(workspace,analysis,directory,report,audit):
+    # These are derived indexes, never writes to the immutable snapshot.
+    from .findings_store import build_index
     _analysis_index(workspace,analysis,audit)
     summary=analysis_summary(audit)
-    # Rule index and reports are derived from the existing audit once, not a
-    # second network crawl or a second calculation of existing analysis modules.
-    from .findings_store import build_index,open_index
-    from professional_exports import export_all
-    run=workspace.get("run",analysis["run_id"])
-    source=workspace.snapshot(run,verify=True)
-    with source.open(encoding="utf-8") as stream:
-        report=json.load(stream)
     summary["findings"]=build_index(directory,report,audit,analysis["snapshot_sha256"])
-    del report,audit
+    return summary
+
+
+def _publish_analysis(workspace,analysis,run,directory,summary):
+    # Called only after the large source/audit objects are released.
+    from .findings_store import open_index
+    from professional_exports import export_all
     with open_index(directory/"findings.sqlite") as index:
         summary["exports"]=export_all(directory,summary["findings"],run.get("coverage") or {},index)
     with workspace.write() as db:
@@ -164,17 +181,45 @@ def finish_analysis(workspace, analysis):
                    (time(),json_text(summary),analysis["id"]))
 
 
+def _analysis_source(workspace,analysis):
+    run=workspace.get("run",analysis["run_id"])
+    if run["snapshot_sha256"]!=analysis["snapshot_sha256"]:
+        raise ValueError("analysis source mismatch")
+    source=workspace.snapshot(run)
+    return run,source
+
+
+def finish_analysis(workspace, analysis):
+    """Recovery path: reconstruct only derived outputs from published files."""
+    directory=workspace.analysis_dir(analysis)
+    _validate_analysis_manifest(analysis,directory)
+    run,source=_analysis_source(workspace,analysis)
+    report,digest=load_bundle_source(source,expected_sha256=analysis["snapshot_sha256"])
+    with (directory/"audit.json").open(encoding="utf-8") as stream:
+        audit=json.load(stream)
+    summary=_index_analysis(workspace,analysis,directory,report,audit)
+    del report,audit
+    _publish_analysis(workspace,analysis,run,directory,summary)
+
+
 def analyze(workspace, analysis):
     if analysis["engine_version"]!=APP_VERSION:
         raise ValueError("analysis version differs; queue a new analysis")
-    run=workspace.get("run",analysis["run_id"])
-    source=workspace.snapshot(run,verify=True)
-    if sha256(source)!=analysis["snapshot_sha256"]:
-        raise ValueError("analysis source mismatch")
+    run,source=_analysis_source(workspace,analysis)
     directory=workspace.analysis_dir(analysis)
-    if not directory.exists():
-        build_bundle(source,directory,profile=analysis["profile"],engine_version=analysis["engine_version"])
-    finish_analysis(workspace,analysis)
+    if directory.exists():
+        finish_analysis(workspace,analysis)
+        return
+    report,digest=load_bundle_source(source,expected_sha256=analysis["snapshot_sha256"])
+    audit=audit_report(report,profile=analysis["profile"])
+    write_bundle(report,audit,directory,digest=digest,profile=analysis["profile"],
+                 engine_version=analysis["engine_version"])
+    _validate_analysis_manifest(analysis,directory)
+    # Keep shared references from the freshly calculated audit rather than
+    # decoding two independent object graphs from the just-written JSON.
+    summary=_index_analysis(workspace,analysis,directory,report,audit)
+    del report,audit
+    _publish_analysis(workspace,analysis,run,directory,summary)
 
 
 def page_analysis(workspace, analysis_id, url):

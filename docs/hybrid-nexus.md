@@ -166,3 +166,60 @@ Pending: full durable large-run and full analysis/export acceptance,
 real-site comparison using a separate workspace, rendering coverage
 improvements guided by observed evidence, release build/installation and
 cross-platform CI. No stable claim and no mutation of RC2 data.
+
+
+- dev.9: single-materialization snapshot publication and offline analysis,
+  shared workbook styles, full analytical acceptance at 100k page URLs.
+
+## Full offline analysis acceptance (dev.9 implementation)
+
+Actual production analysis, page index, rule registry, HTML/CSV/XLSX/PDF/JSON
+exports, using frozen synthetic crawl snapshots from acceptance_bench.py.
+Run experiments/analysis_acceptance.py in the browser/report environment.
+Import is measured separately. No outbound HTTP and no modification of RC2.
+Reference code: dev.8, 8479983. Identical fixture SHA-256 for each paired
+before/after measurement. Single runs, Windows x64, Python 3.11.15.
+Peak process RSS includes import, analysis and artifact verification; analysis
+elapsed excludes import and subsequent validation. MiB/GiB use powers of 1024.
+
+| Page URLs | Evaluations | FAIL | Analysis seconds before | After | Peak RSS bytes before | After |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1000 | 33830 | 1970 | 4.016 | 3.594 | 65036288 | 62734336 |
+| 10000 | 338324 | 19694 | 22.610 | 20.141 | 246849536 | 207548416 |
+| 100000 | 3383294 | 196945 | not measured | 202.765 | not measured | 1661243392 |
+
+At 1k and 10k exact SHA-256 parity for all ten text artifacts and every
+logical findings row, including evidence and stable IDs. All six
+professional exports ready, Excel finding count checked, PDF signature,
+aggregate export redaction, source checksum and SQLite quick_check verified.
+Binary XLSX/PDF metadata can vary; byte identity of those formats is not
+claimed. At 10k export_all fell from 6.313 to 4.079 seconds, full analysis
+time by 10.9%, and peak RSS by 15.9%. Results are fixture-specific and
+not a live-site speed guarantee. No baseline 100k measurement.
+
+100k synthetic fixture imported through the normal 256 MiB limit
+(266,965,347 bytes). Import 26.297 s, 3,383,294 evaluations, 196,945 FAIL,
+714,468 NOT_APPLICABLE, 100,000 NOT_RUN, 2,334,100 PASS, 37,781 UNKNOWN.
+All six exports ready, Excel 196,945 finding data rows, index integrity
+and source checksum verified. Analysis files 2,826,353,998 bytes; whole
+temporary workspace 3,422,289,586 bytes; findings index 2,411,347,968 bytes.
+Build-index 129.266 s; professional exports 40.312 s. This is offline
+analysis of a real engine-generated synthetic snapshot, not 100k durable
+crawl throughput. The full analysis still materializes one report and one
+audit. Storage growth of the full rule index is the next measurable
+bottleneck; no schema/format change made here.
+
+Fresh snapshot writer verifies the published bytes against the temporary
+file's checksum and reuses the report for sealing. Crash recovery decodes
+the published snapshot with a before/after checksum check. Fresh analysis
+loads and validates the frozen source once, calculates the audit once,
+writes the same bundle artifacts, and indexes the same Python objects;
+professional export follows release of these large objects. Recovery from
+a published bundle still reads the source and audit from disk, validates
+the manifest and rebuilds derived outputs. Existing public formats and
+rule semantics remain unchanged. Three added workspace regressions cover
+fresh sealing and tamper rejection, object identity and no duplicate
+calculation on recovery, and tampered sealed source rejection.
+
+Pending release gates: larger durable crawl, representative live-site
+comparison, full visual/functional review and release packaging/CI.

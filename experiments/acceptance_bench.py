@@ -41,7 +41,7 @@ def expected_status(index):
     return 404 if index%23==0 else 301 if index%31==0 else 200
 
 
-def synthetic_crawl(root,n,lanes,disk,delay,deadline_seconds):
+def synthetic_crawl(root,n,lanes,disk,delay,deadline_seconds,*,snapshot=None):
     from crawler_cli import VERSION
     group_count,leaf_count=catalog(n)
     path=root/"crawl.sqlite" if disk else Path(":memory:")
@@ -105,6 +105,10 @@ def synthetic_crawl(root,n,lanes,disk,delay,deadline_seconds):
                 "attempts":out.network_attempts,"edges":len(report["links"]),"peak_active":peak,
                 "digest":digest.hexdigest(),"db_logical_bytes":db_bytes,
                 "peak_rss_bytes":peak_rss()}
+    if snapshot is not None:
+        from workspace_app.artifacts import atomic_json
+        report.update(crawler_version=VERSION,rendering="static_html")
+        atomic_json(snapshot,report)
     result["disk_bytes"]=sum(p.stat().st_size for p in root.glob("crawl.sqlite*")) if disk else 0
     return result
 
@@ -171,10 +175,11 @@ def main():
     p.add_argument("--delay",type=float,default=0)
     p.add_argument("--deadline",type=float,default=180)
     p.add_argument("--scratch",type=Path,required=True)
+    p.add_argument("--snapshot",type=Path,help="Optional frozen synthetic JSON fixture (new file only)")
     args=p.parse_args()
     if not 100<=args.pages<=100000 or not 0<=args.delay<=.1: p.error("fixture bounds")
     with TemporaryDirectory(dir=args.scratch,prefix="acceptance-") as tmp:
-        result=(synthetic_crawl(Path(tmp),args.pages,args.lanes,args.disk,args.delay,args.deadline)
+        result=(synthetic_crawl(Path(tmp),args.pages,args.lanes,args.disk,args.delay,args.deadline,snapshot=args.snapshot)
                 if args.mode=="crawl" else read_model(Path(tmp),args.pages))
         print(json.dumps(result,indent=2),flush=True)
 
