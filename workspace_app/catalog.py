@@ -497,4 +497,8 @@ class Workspace:
                 raise KeyError("task not found")
             result=dict(task)
             result["observation"]=json.loads(result["observation"] or "{}")
+        # This is a read-only projection. Do not rewrite legacy observations
+        # or reinterpret incomplete DOM as a passed SEO check.
+        from render_evidence import inspect_render_evidence
+        result["render_evidence"]=inspect_render_evidence(result)
         return result

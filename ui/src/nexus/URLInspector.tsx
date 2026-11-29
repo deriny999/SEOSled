@@ -1,0 +1,113 @@
+import type { ReactNode } from "react";
+import "./nexus.css";
+
+type Fields = {
+  title?: string | null;
+  titles?: string[] | null;
+  descriptions?: string[] | null;
+  h1?: string[] | null;
+  canonical?: string[] | null;
+  noindex?: Record<string, boolean | null>;
+};
+type Evidence = {
+  version: number;
+  http_status: number | null;
+  render_status?: string | null;
+  source?: {basis: string; fields: Fields} | null;
+  dom?: {basis: string; fields: Fields} | null;
+  dom_capture: {state:string; reason?:string|null; final_url?:string|null};
+  dependency_coverage: string;
+  diagnostics: {
+    blocked_types?: Record<string,number>|null;
+    denied_reasons?: Record<string,number>|null;
+    error_types?: Record<string,number>|null;
+    events_truncated?:boolean|null;
+  };
+  changes?: Record<string,boolean|null>|null;
+};
+type Inspection = {url?:string;kind?:string;state?:string;http_status?:number|null;attempts?:number;reason?:string;render_evidence?:Evidence;};
+
+const labels: Record<string,string>={
+  complete:"Полный в изоляции",partial:"Частичный DOM",fallback:"Статический fallback",
+  not_run:"Не запускался",captured:"DOM получен",unavailable:"DOM недоступен",unknown:"Неизвестно",
+  complete_within_isolation:"Полное в рамках изоляции",limited:"Ограниченное",
+  document_url_changed:"Изменился адрес документа",document_size_limit:"Лимит размера DOM",
+  document_empty:"Пустой DOM",rendered_parse_failure:"Ошибка разбора DOM",
+  blocked_or_incomplete:"Заблокированы зависимости или неполные данные",
+  isolated_replay:"Изолированное воспроизведение",rendered_document_unavailable:"DOM не получен",
+  browser_timeout:"Тайм-аут браузера",out_of_scope:"Вне разрешённого origin",
+  robots:"Запрещено robots.txt",http_status:"HTTP-ответ зависимости",asset_type:"Тип ресурса",
+  asset_extension:"Расширение ресурса",script:"Скрипты",stylesheet:"Стили",image:"Изображения",
+  xhr:"XHR",fetch:"Fetch",other:"Прочие",document:"Документы",javascript:"JavaScript",console:"Консоль",
+};
+const local=(value:string|null|undefined)=>value?labels[value]??value:"Неизвестно";
+
+function Values({value}:{value:unknown}) {
+  if(value===null||value===undefined)return <span className="nexus-note">Не наблюдалось</span>;
+  if(Array.isArray(value)){
+    if(!value.length)return <span className="nexus-note">Нет в сохранённом наблюдении</span>;
+    return <ul className="nexus-values">{value.map((item,i)=><li key={i}>{item===""?<em>Пустое значение</em>:String(item)}</li>)}</ul>;
+  }
+  if(typeof value==="boolean")return <>{value?"Да":"Нет"}</>;
+  return <>{String(value)}</>;
+}
+
+function Counts({title,values}:{title:string;values:Record<string,number>|undefined|null}){
+  return <div className="nexus-breakdown">
+    <h4>{title}</h4>
+    {values==null?<p className="nexus-note">Данные отсутствуют</p>:
+      Object.keys(values).length===0?<p className="nexus-note">Не зарегистрировано</p>:
+      <dl className="nexus-count-list">{Object.entries(values).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).map(([key,n])=>
+        <div key={key}><dt>{local(key)}</dt><dd>{n.toLocaleString("ru-RU")}</dd></div>)}</dl>}
+  </div>;
+}
+
+function Fact({label,children}:{label:string;children:ReactNode}){
+  return <div className="nexus-kpi"><span>{label}</span><b>{children}</b></div>;
+}
+
+export function URLInspector({detail}:{detail:unknown}) {
+  const task=(detail&&typeof detail==="object"?detail:{}) as Inspection;
+  const e=task.render_evidence;
+  const fields:[keyof Fields,string][]=[["titles","Title"],["descriptions","Description"],["h1","H1"],["canonical","Canonical"]];
+  const agents=Array.from(new Set([...Object.keys(e?.source?.fields.noindex??{}),...Object.keys(e?.dom?.fields.noindex??{})])).sort();
+  return <div className="nexus-inspector">
+    <div className="nexus-inspector-address"><span className="nexus-kicker">URL INSPECTOR</span><p>{task.url??"Неизвестный URL"}</p></div>
+    <div className="nexus-kpis">
+      <Fact label="HTTP">{task.http_status??"Нет кода"}</Fact>
+      <Fact label="Попытки">{task.attempts??"—"}</Fact>
+      <Fact label="Рендеринг">{local(e?.render_status)}</Fact>
+      <Fact label="Получение DOM">{local(e?.dom_capture.state)}</Fact>
+    </div>
+    {e&&<>
+      <p className="nexus-note">{e.dependency_coverage==="limited"
+        ?"DOM или исходный HTML доступны как отдельные наблюдения. Ограничения не позволяют считать всю страницу проверенной и не подтверждают отсутствие SEO-проблем."
+        :e.dependency_coverage==="complete_within_isolation"
+        ?"Рендеринг завершён в рамках изолированного браузера; это не доказательство индексации или идентичности поисковому роботу."
+        :"Представлены сохранённые исходные данные; полный JavaScript-рендеринг не выполнялся."}</p>
+      <div className="nexus-capture"><span>Покрытие зависимостей: <b>{local(e.dependency_coverage)}</b></span>
+        {e.dom_capture.reason&&<span>Диагностика: <b>{local(e.dom_capture.reason)}</b></span>}
+        {e.dom_capture.final_url&&e.dom_capture.final_url!==task.url&&<span>Адрес после выполнения: <b>{e.dom_capture.final_url}</b></span>}
+      </div>
+      {(e.source||e.dom)&&<>
+        <h4>Исходный HTML и наблюдаемый DOM</h4>
+        <div className="table-wrap"><table className="nexus-evidence-table">
+          <thead><tr><th>Поле</th><th>Исходный HTML</th><th>Изолированный DOM</th><th>Изменение</th></tr></thead>
+          <tbody>{fields.map(([key,label])=><tr key={key}>
+            <th scope="row">{label}</th>
+            <td><Values value={e.source?.fields[key]}/></td>
+            <td><Values value={e.dom?.fields[key]}/></td>
+            <td>{e.changes?.[key]===true?"Различаются":e.changes?.[key]===false?"Совпадают":"—"}</td>
+          </tr>)}
+          {agents.map(agent=><tr key={"agent-"+agent}><th scope="row">noindex · {agent}</th><td><Values value={e.source?.fields.noindex?.[agent]}/></td><td><Values value={e.dom?.fields.noindex?.[agent]}/></td><td>—</td></tr>)}</tbody>
+        </table></div>
+      </>}
+      {e.render_status!=="not_run"&&<><h4>Диагностика зависимостей</h4><div className="nexus-diagnostic-grid">
+        <Counts title="Блокировки в финальном replay" values={e.diagnostics.blocked_types}/>
+        <Counts title="Причины отказа в загрузке" values={e.diagnostics.denied_reasons}/>
+        <Counts title="Ошибки браузера" values={e.diagnostics.error_types}/>
+      </div>{e.diagnostics.events_truncated&&<p className="nexus-warning nexus-note">Журнал событий ограничен; показанные числа не являются полным счётчиком.</p>}</>}
+    </>}
+    <details className="nexus-raw"><summary>Исходные технические данные (JSON)</summary><pre>{JSON.stringify(detail,null,2)}</pre></details>
+  </div>;
+}

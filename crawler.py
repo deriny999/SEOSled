@@ -591,7 +591,9 @@ def inspect_response(claim: Claim, response: Response, resources: bool = False) 
     rendered_response=replace(response,body=response.rendered_html,headers=headers,rendered_html=None,render_info={})
     rendered=inspect_response(claim,rendered_response,resources)
     if rendered.reason!="html":
-        info.update(status="fallback",basis="static_html",reason="rendered_parse_failure")
+        info.update(status="fallback",basis="static_html",reason="rendered_parse_failure",
+                    capture={**info.get("capture",{}),"reason":"rendered_parse_failure"})
+        info.pop("initial",None)
         return Observation(initial.state,initial.reason,{**initial.data,"rendering":info},initial.references)
     original_links={ref.target for ref in initial.references if ref.relation=="link"}
     new_links={ref.target for ref in rendered.references if ref.relation=="link"}

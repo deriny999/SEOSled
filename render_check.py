@@ -796,6 +796,7 @@ def _worker(payload, shared_browser=None):
     full_crawl = payload.get("full_crawl") is True
     allowed_data = set(payload.get("data_urls",[])) if full_crawl else set()
     rendered_html = None
+    capture = None
     assets = {(row["url"], row["type"]): row for row in payload.get("assets", [])}
     blocked, errors, discovered = [], [], []
     discovered_keys = set()
@@ -906,7 +907,17 @@ def _worker(payload, shared_browser=None):
                         const html = document.documentElement?.outerHTML || '';
                         return html.length <= limit ? html : null;
                     }""",MAX_DOCUMENT_BYTES)
-                    if rendered_html is None or page.url != document["url"]:
+                    final_url = page.url
+                    capture = {"final_url":final_url[:4096], "reason":"captured"}
+                    if final_url != document["url"]:
+                        # A changed browser address may mean an SPA route or
+                        # navigation. Never attribute its DOM to the seed.
+                        capture["reason"]="document_url_changed"
+                    elif rendered_html is None:
+                        capture["reason"]="document_size_limit"
+                    elif not rendered_html:
+                        capture["reason"]="document_empty"
+                    if capture["reason"]!="captured":
                         truncated[0] = True
                         rendered_html = None
                 else:
@@ -926,6 +937,7 @@ def _worker(payload, shared_browser=None):
     result = {"blocked_resources": blocked,"errors":errors,"events_truncated":truncated[0]}
     if full_crawl:
         result["rendered_html"]=rendered_html
+        result["capture"]=capture
     else:
         result.update(static=snapshots[0],rendered=snapshots[1])
     if extended:

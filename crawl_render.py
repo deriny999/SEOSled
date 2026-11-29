@@ -246,6 +246,8 @@ def render_page(crawl,claim,response,fetch,*,deadline_seconds,max_requests,stop_
         return fallback(error or "invalid_browser_result",**info),budget.network_attempts,budget.reused
     info["blocked_resources"]=result.get("blocked_resources",[])
     info["errors"]=result.get("errors",[])
+    if isinstance(result.get("capture"),dict):
+        info["capture"]=result["capture"]
     info["events_truncated"]|=bool(result.get("events_truncated"))
     html=result.get("rendered_html")
     if not isinstance(html,str) or not html:

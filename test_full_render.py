@@ -182,6 +182,22 @@ class FullRenderTests(unittest.TestCase):
             self.assertEqual(a["state"],"ready",a.get("error"))
             self.assertEqual(len(results(ws,a["id"],rule_id="render.incomplete",status="PASS")["items"]),2)
 
+    def test_browser_reports_changed_url_without_misattributing_dom(self):
+        from render_check import _entry
+        browser=ReplayBrowser()
+        payload={"document":_entry(SEED,Response(200,b'<title>Source</title><script>history.replaceState(null,"","/other");document.title="Changed";</script>',HTML)),
+                 "scripts":[],"assets":[],"mode":"browser","full_crawl":True,"data_urls":[],
+                 "wait_seconds":0,"browser_executable":None,"user_agent":"Fixture"}
+        try:
+            result,error=browser(payload,15)
+            self.assertFalse(error,error)
+            self.assertIsNone(result["rendered_html"])
+            self.assertEqual(result["capture"]["reason"],"document_url_changed")
+            self.assertEqual(result["capture"]["final_url"],SEED+"other")
+            self.assertTrue(result["events_truncated"])
+        finally:
+            browser.close()
+
     def test_persistent_browser_restarts_after_timeout(self):
         # Direct offline payload tests the process boundary independently.
         from render_check import _entry

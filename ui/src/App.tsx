@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNod
 import { api, download, requestId, ApiError } from "./api";
 import {FindingsPanel,ComparisonFindings} from "./FindingsPanel";
 import {MissionControl} from "./nexus/MissionControl";
+import {URLInspector} from "./nexus/URLInspector";
 import type { Analysis, Backup, Comparison, Config, Info, Jobs, Project, Run, Site, TaskPage } from "./types";
 
 type Screen = "projects" | "jobs" | "results" | "compare" | "settings";
@@ -128,7 +129,7 @@ function TaskTable({run,analysis}:{run:Run;analysis?:Analysis}) {
     <div className="table-wrap"><table><thead><tr><th>URL</th><th>Тип</th><th>HTTP</th><th>Состояние</th><th>Попытки</th><th>Причина</th></tr></thead><tbody>{data.tasks.map(t=><tr key={t.id}><td className="url"><button className="link-button" onClick={()=>void open(t.id)}>{t.url}</button></td><td>{kinds[t.kind]||t.kind}</td><td>{t.http_status??"—"}</td><td><Status state={t.state}/></td><td>{t.attempts??"—"}</td><td>{t.reason||"—"}</td></tr>)}</tbody></table></div>
     {!data.tasks.length&&<Empty>{loading?"Загрузка…":"Нет наблюдений по выбранному фильтру."}</Empty>}
     <div className="pager"><span className="muted">До 100 записей на странице</span><Button secondary disabled={!previous.length} onClick={()=>{setCursor(previous[previous.length-1]);setPrevious(x=>x.slice(0,-1));}}>Назад</Button><Button secondary disabled={!data.has_more} onClick={()=>{setPrevious(x=>[...x,cursor]);setCursor(data.next_after_id);}}>Далее</Button></div>
-    {detail!==null&&<div className="detail"><div className="panel-head"><h3>Карточка URL · сохранённые данные</h3><button className="link-button" onClick={()=>setDetail(null)}>Закрыть</button></div><pre>{JSON.stringify(detail,null,2)}</pre></div>}
+    {detail!==null&&<div className="detail"><div className="panel-head"><h3>Карточка URL · сохранённые данные</h3><button className="link-button" onClick={()=>setDetail(null)}>Закрыть</button></div><URLInspector detail={detail}/></div>}
   </Section>;
 }
 
