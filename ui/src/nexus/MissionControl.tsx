@@ -50,6 +50,8 @@ export function MissionControl({run}: {run: Run}) {
   const rate=running&&typeof p.recent_tasks_per_second==="number"&&Number.isFinite(p.recent_tasks_per_second)
     ?p.recent_tasks_per_second.toLocaleString("ru-RU",{maximumFractionDigits:2})+" /с":"—";
   const renderCounts=run.coverage?.rendering_counts;
+  const activeTasks=p.active_tasks??(p.active_task?[p.active_task]:[]);
+  const concurrency=run.config.concurrency??1;
   return <section className="nexus-mission" aria-labelledby={id}>
     <div className="nexus-mission-hero">
       <div className="nexus-hero-head">
@@ -64,6 +66,7 @@ export function MissionControl({run}: {run: Run}) {
       </div>
       <progress aria-label="Прогресс известной очереди" value={hasProgress?Math.min(terminal!,total!):undefined} max={total&&total>0?total:1}/>
       <div className="nexus-hero-foot"><span>Очередь может расти при обнаружении URL</span><span>Оценка очереди: <b>{eta}</b></span></div>
+      <div className="nexus-execution"><span>{concurrency>1?"Конкурентный HTML · эксперимент":"Последовательный режим"}</span><span>Активные задания: <b>{p.counts?.leased===undefined?"—":count(p.counts.leased)} / {concurrency}</b></span></div>
     </div>
     <div className="nexus-kpis">
       {[["В очереди",count(p.pending_tasks)],["Сетевые попытки",count(p.network_attempts)],
@@ -93,7 +96,8 @@ export function MissionControl({run}: {run: Run}) {
       <span>Частичный: <b>{count(renderCounts.partial??0)}</b></span><span>Fallback: <b>{count(renderCounts.fallback??0)}</b></span>
     </div>}
     <div className="nexus-diagnostics">
-      {running&&p.active_task&&<p><b>Текущее задание:</b> {p.active_task.url}</p>}
+      {running&&activeTasks.length>0&&<div className="nexus-active-list"><b>Активные задания</b>{activeTasks.map((task,i)=><p key={task.kind+":"+task.url+":"+i}>{kindNames[task.kind]??task.kind} · {task.url}</p>)}</div>}
+      {concurrency>1&&p.dispatch_summary&&<p><b>Резервирование:</b> завершено {count(p.dispatch_summary.finished??0)} · активно {count(p.dispatch_summary.reserved??0)} · прервано {count(p.dispatch_summary.abandoned??0)}. Прерванная резервация не подтверждает HTTP-запрос.</p>}
       {p.last_transport_error&&<p><b>Последняя транспортная ошибка:</b> {phaseNames[p.last_transport_error.failure_stage??""]??p.last_transport_error.error} · {p.last_transport_error.url}</p>}
       {p.recovery_probe&&recovery&&recovery!=="normal"&&<p className="nexus-warning"><b>Контрольный URL:</b> {p.recovery_probe.url}{p.recovery_pause_until?" · повтор не ранее "+new Date(p.recovery_pause_until*1000).toLocaleTimeString("ru-RU"):""}</p>}
       {p.deferred_tasks? <p><b>Отложено по лимиту:</b> {count(p.deferred_tasks)}</p>:null}

@@ -30,6 +30,8 @@ def run_crawl(crawl: Crawl, fetch, *, max_requests: int, deadline: float,
     A cooperative stop is applied between committed tasks, not by deleting a
     lease. A network request cannot be interrupted by a pause callback.
     """
+    if crawl.profile.concurrency!=1:
+        raise ValueError("use the concurrent runner with an independent transport factory")
     if type(max_requests) is not int or max_requests < 1:
         raise ValueError("invalid invocation request budget")
     requests = reused = processed = 0

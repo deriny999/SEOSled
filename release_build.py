@@ -18,7 +18,7 @@ DOCS={"README.md","CHANGELOG.md","LICENSE","SECURITY.md","THIRD-PARTY.md","CONTR
 REQUIREMENTS={"requirements.txt","requirements-render.txt","requirements-ui.txt","requirements-reports.txt","constraints-release.txt"}
 PRODUCTION={
     "audit.py","compare.py","content_audit.py","crawler.py","crawler_cli.py","crawl_render.py","crawl_runner.py",
-    "crawl_status.py","dashboard.py","demo.py","findings.py","http_transport.py","markup_audit.py",
+    "crawl_status.py","concurrent_runner.py","dashboard.py","demo.py","findings.py","http_transport.py","markup_audit.py",
     "professional_exports.py","render_check.py","render_evidence.py","report_bundle.py","report_export.py","resource_audit.py",
     "robots_rfc9309.py","seo_evidence.py","sitemap_export.py","site_audit.py","url_audit.py","url_resolution.py",
     "web_quality.py","install_release.py"

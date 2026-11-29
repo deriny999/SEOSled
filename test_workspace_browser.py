@@ -26,6 +26,10 @@ class WorkspaceBrowserTests(unittest.TestCase):
         from workspace_app.api import create_app
         from workspace_app.catalog import Workspace
         from workspace_app.worker import process_one
+        from concurrent.futures import ThreadPoolExecutor
+        def execute_job(workspace,fetch_factory):
+            with ThreadPoolExecutor(max_workers=1) as worker:
+                return worker.submit(process_one,workspace,fetch_factory=fetch_factory).result(timeout=30)
         executable=_browser_executable(None)
         if not executable:
             self.skipTest("no configured Chrome/Edge")
@@ -63,6 +67,10 @@ class WorkspaceBrowserTests(unittest.TestCase):
                     page.get_by_label("Стартовый URL").fill("https://fixture.test/")
                     page.get_by_role("button",name="Добавить сайт",exact=True).click()
                     expect(page.get_by_role("button",name="Запустить новый обход",exact=True)).to_be_visible()
+                    page.get_by_label("Рендеринг",exact=True).select_option("javascript")
+                    expect(page.get_by_label("Параллельные HTTP-задания")).to_be_disabled()
+                    page.get_by_label("Рендеринг",exact=True).select_option("static")
+                    page.get_by_label("Параллельные HTTP-задания").select_option("3")
                     page.get_by_label("Интервал, секунд").fill("0.1")
                     page.get_by_label("Искать sitemap.xml").uncheck()
                     page.get_by_label("Профиль анализа").select_option("quick")
@@ -70,16 +78,18 @@ class WorkspaceBrowserTests(unittest.TestCase):
                     expect(page.get_by_role("heading",name="Результаты",exact=True)).to_be_visible()
                     expect(page.get_by_text("Обход добавлен в очередь.",exact=True)).to_be_visible()
                     first=ws.projects()[0]["sites"][0]["last_run_id"]
+                    self.assertEqual(ws.get("run",first)["config"]["concurrency"],3)
                     page.close()
                     # Browser is absent; separate job execution is independent.
-                    self.assertTrue(process_one(ws,fetch_factory=factory()))
-                    self.assertTrue(process_one(ws,fetch_factory=factory()))
+                    self.assertTrue(execute_job(ws,fetch_factory=factory()))
+                    self.assertTrue(execute_job(ws,fetch_factory=factory()))
                     page=context.new_page()
                     page.on("pageerror",lambda exc:errors.append(str(exc)))
                     page.goto(url)
                     expect(page.get_by_role("button",name="Открыть",exact=True)).to_be_visible(timeout=10000)
                     page.get_by_role("button",name="Открыть",exact=True).click()
                     expect(page.get_by_role("heading",name="Анализ и отчёты",exact=True)).to_be_visible()
+                    expect(page.get_by_text("Конкурентный HTML · эксперимент",exact=True)).to_be_visible()
                     expect(page.get_by_role("button",name="pages.csv",exact=True)).to_be_visible()
                     expect(page.get_by_role("heading",name="Реестр SEO-находок",exact=True)).to_be_visible()
                     page.get_by_role("button",name="Группы задач",exact=True).click()
@@ -111,15 +121,15 @@ class WorkspaceBrowserTests(unittest.TestCase):
                     expect(page.get_by_text("Обход добавлен в очередь.",exact=True)).to_be_visible()
                     second=ws.projects()[0]["sites"][0]["last_run_id"]
                     self.assertNotEqual(first,second)
-                    process_one(ws,fetch_factory=factory(1))
-                    process_one(ws,fetch_factory=factory(1))
+                    execute_job(ws,fetch_factory=factory(1))
+                    execute_job(ws,fetch_factory=factory(1))
                     page.get_by_role("button",name="⇄ Сравнение").click()
                     expect(page.get_by_label("Было",exact=True)).to_be_visible()
                     page.get_by_label("Было",exact=True).select_option(first)
                     page.get_by_label("Стало",exact=True).select_option(second)
                     page.get_by_role("button",name="Сравнить снимки").click()
                     expect(page.get_by_text("Сравнение добавлено в очередь.",exact=True)).to_be_visible()
-                    process_one(ws,fetch_factory=factory(1))
+                    execute_job(ws,fetch_factory=factory(1))
                     expect(page.get_by_role("button",name="Скачать сравнение JSON")).to_be_visible(timeout=10000)
                     expect(page.get_by_role("heading",name="Динамика конкретных находок")).to_be_visible()
                     page.get_by_role("button",name="Открыть детализацию",exact=True).click()

@@ -61,3 +61,5 @@
 .nexus-count-list{display:grid;gap:7px;margin:10px 0 0;font-size:12px}.nexus-count-list div{display:flex;justify-content:space-between;gap:8px}.nexus-count-list dt{overflow-wrap:anywhere}.nexus-count-list dd{margin:0;font-weight:650;font-variant-numeric:tabular-nums}
 .nexus-raw{margin-top:0}.nexus-inspector>.nexus-note{margin:0}
 @media(max-width:950px){.nexus-diagnostic-grid{grid-template-columns:1fr}}
+
+.nexus-execution{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;border-top:1px solid #34445b;margin-top:12px;padding-top:10px;font-size:11px;color:#b2c1d2}.nexus-execution b{color:#e8f2f9}.nexus-active-list{display:grid;gap:4px;font-size:12px;min-width:0}.nexus-active-list b{color:var(--nexus-ink)}
