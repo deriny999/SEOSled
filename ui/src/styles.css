@@ -1,8 +1,3 @@
-:root {
-  font-family: Inter, "Segoe UI", system-ui, -apple-system, sans-serif;
-  color: #182738; background: #f3f6f8; font-synthesis: none;
-  --border:#dce5ea; --muted:#6b7b88; --accent:#167b72; --accent-dark:#105e57; --nav:#142938;
-}
 *{box-sizing:border-box}
 body{margin:0;min-width:340px}
 button,input,select,textarea{font:inherit}

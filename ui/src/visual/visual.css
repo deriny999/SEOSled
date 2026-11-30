@@ -1,5 +1,4 @@
 /* Nexus Visual: local, code-first design system. No CDN or runtime asset dependencies. */
-:root{--canvas:#f3f5fa;--surface:#fff;--ink:#1a2540;--subtle:#f7f8fc;--border:#e0e5ef;--muted:#5e6a81;--accent:#5548da;--accent-dark:#4336bd;--nav:#141c32;--focus:#7266ef;--radius:14px;--shadow:0 2px 8px rgba(25,37,65,.045);--nexus-canvas:var(--canvas);--nexus-surface:var(--surface);--nexus-ink:var(--ink);--nexus-muted:var(--muted);--nexus-line:var(--border);--nexus-dark:#202947;--nexus-radius:var(--radius);font-family:"Segoe UI",system-ui,-apple-system,sans-serif;font-size:14px;letter-spacing:.005em;color:var(--ink);background:var(--canvas)}
 body{min-width:320px}
 *{scrollbar-width:thin;scrollbar-color:#c7cedf transparent}
 button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible,a:focus-visible{outline:2px solid var(--focus);outline-offset:3px}

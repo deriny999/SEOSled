@@ -2,9 +2,9 @@ const token = () => sessionStorage.getItem("seosled-session") || "";
 export class ApiError extends Error {
   constructor(public status: number, detail: string) { super(detail); }
 }
-export async function api<T>(path: string, method = "GET", data?: unknown): Promise<T> {
+export async function api<T>(path: string, method = "GET", data?: unknown, signal?: AbortSignal): Promise<T> {
   const headers: Record<string, string> = { Authorization: "Bearer " + token() };
-  const options: RequestInit = { method, headers, cache: "no-store" };
+  const options: RequestInit = { method, headers, cache: "no-store", signal };
   if (data !== undefined) {
     headers["Content-Type"] = "application/json";
     options.body = data instanceof File ? data : JSON.stringify(data);
@@ -20,7 +20,10 @@ export async function api<T>(path: string, method = "GET", data?: unknown): Prom
 export async function download(path: string, name: string) {
   const response = await fetch("/api" + path, { headers: { Authorization: "Bearer " + token() }, cache: "no-store" });
   if (!response.ok) throw new ApiError(response.status, "Не удалось получить файл");
-  const url = URL.createObjectURL(await response.blob());
+  saveBlob(await response.blob(),name);
+}
+export function saveBlob(blob:Blob,name:string){
+  const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
   a.download = name;

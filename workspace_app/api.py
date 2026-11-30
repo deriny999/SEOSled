@@ -248,10 +248,10 @@ def create_app(workspace: Workspace, token: str, port: int, *, start_scheduler=T
 
     @app.get("/api/runs/{identifier}/tasks")
     def tasks(identifier:str,after_id:int=0,limit:int=100,kind:str="page",query:str="",state:str|None=None,
-              http:str="all",rendering:str="all",sort:str="id",direction:str="asc"):
+              http:str="all",rendering:str="all",sort:str="id",direction:str="asc",search_by:str="url"):
         return workspace.task_page(identifier,after_id=after_id,limit=limit,
                                    kind=None if kind=="all" else kind,query=query,state=state,
-                                   http=http,rendering=rendering,sort=sort,direction=direction)
+                                   http=http,rendering=rendering,sort=sort,direction=direction,search_by=search_by)
 
     @app.get("/api/runs/{identifier}/graph-studio")
     def site_graph_studio(identifier:str,limit:int=1000,depth:int=1,relation:str="link"):

@@ -1,0 +1,26 @@
+/* SEOSled semantic design tokens. Theme state changes only this source of truth.
+   Legacy variable names are aliases while component styles are progressively unified. */
+:root{
+ color-scheme:light;
+ --pro-bg:#f3f5fa;--pro-panel:#fff;--pro-ink:#1c2943;--pro-muted:#53627b;
+ --pro-line:#dce2ed;--pro-control:#fff;--pro-soft:#f5f6fb;--pro-selected:#eeebff;
+ --pro-link:#4d3dc8;--pro-focus:#6958e8;--pro-head:#edf0f8;--pro-row:#fafbfe;--pro-hover:#f0edff;
+ --pro-border-radius:10px;--pro-danger:#a53e53;--pro-positive:#176b53;--pro-warn:#805719;
+ --pro-graph-edge:#7060d1;--accent:#5548da;--accent-dark:#4336bd;--nav:#141c32;
+ --radius:14px;--shadow:0 2px 8px rgba(25,37,65,.045);
+ --canvas:var(--pro-bg);--surface:var(--pro-panel);--ink:var(--pro-ink);
+ --border:var(--pro-line);--muted:var(--pro-muted);--subtle:var(--pro-soft);--focus:var(--pro-focus);
+ --nexus-canvas:var(--canvas);--nexus-surface:var(--surface);--nexus-ink:var(--ink);
+ --nexus-muted:var(--muted);--nexus-line:var(--border);--nexus-dark:#202947;
+ --nexus-accent:#52e2bc;--nexus-amber:#efb860;--nexus-fail:#ce5263;--nexus-radius:var(--radius);
+ font-family:"Segoe UI",system-ui,-apple-system,sans-serif;font-size:14px;font-synthesis:none;
+ letter-spacing:.005em;color:var(--ink);background:var(--canvas);
+}
+:root[data-theme=dark]{
+ color-scheme:dark;
+ --pro-bg:#101522;--pro-panel:#1b2334;--pro-ink:#e8edf9;--pro-muted:#aab8d0;
+ --pro-line:#3d4a61;--pro-control:#202a3e;--pro-soft:#202a3b;--pro-selected:#34325c;
+ --pro-link:#c2b8ff;--pro-focus:#b3a7ff;--pro-head:#283449;--pro-row:#1e283a;--pro-hover:#313c58;
+ --pro-danger:#ffacb9;--pro-positive:#9be6ca;--pro-warn:#f6d398;--pro-graph-edge:#a69aff;
+ --accent:#8d7cff;--accent-dark:#a698ff;--shadow:none;
+}

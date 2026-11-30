@@ -4,7 +4,7 @@ import {FindingsPanel,ProfessionalExports} from "./FindingsPanel";
 import {CompareStudio} from "./nexus/CompareStudio";
 import {MissionControl} from "./nexus/MissionControl";
 import {GraphStudio} from "./nexus/GraphStudio";
-import {SiteExplorer} from "./nexus/SiteExplorer";
+import {SiteExplorer,type ExplorerFilterFocus} from "./nexus/SiteExplorer";
 import {SEOHealth,type HealthFocus} from "./nexus/SEOHealth";
 import type { Analysis, Backup, Comparison, Config, Info, Jobs, Project, Run, Site } from "./types";
 
@@ -142,6 +142,7 @@ export default function App() {
   const [resultView,setResultView]=useState<ResultView>("overview");
   const [commandOpen,setCommandOpen]=useState(false);
   const [theme,setTheme]=usePreference("theme",["light","dark","system"] as const,"light");
+  const [sidebarMode,setSidebarMode]=usePreference("sidebar",["expanded","collapsed"] as const,"expanded");
   const [density,setDensity]=usePreference("density",["comfortable","compact"] as const,"compact");
   const focusResult=useRef(false);
   function navigateResult(view:ResultView){focusResult.current=true;setResultView(view);setScreen("results");}
@@ -159,6 +160,9 @@ export default function App() {
   const [analId,setAnalId]=useState(""),[newProfile,setNewProfile]=useState("standard");
   const [healthFocus,setHealthFocus]=useState<HealthFocus>();
   const [explorerFocus,setExplorerFocus]=useState<{runId:string;id:number;sequence:number}>();
+  const [explorerFilterFocus,setExplorerFilterFocus]=useState<ExplorerFilterFocus&{runId:string}>();
+  const runRef=useRef<Run|undefined>(undefined);
+  runRef.current=run;
   const [comparisons,setComparisons]=useState<Comparison[]>([]);
   const [comparisonId,setComparisonId]=useState("");
   const comparisonSite=useRef(siteId);
@@ -187,7 +191,9 @@ export default function App() {
     const result=await api<{runs:Run[];has_more:boolean}>("/sites/"+siteId+"/runs");
     if(comparisonSite.current===siteId){setHistory(result.runs);setMoreHistory(result.has_more);}
   },[siteId]);
-  const refreshRun=useCallback(async()=>{if(runId)setRun(await api<Run>("/runs/"+runId));},[runId]);
+  const selectedRunId=useRef(runId);
+  selectedRunId.current=runId;
+  const refreshRun=useCallback(async()=>{if(runId){const next=await api<Run>("/runs/"+runId);if(selectedRunId.current===runId)setRun(next);}},[runId]);
   const refreshComparisons=useCallback(async()=>{if(siteId){const rows=await api<Comparison[]>("/sites/"+siteId+"/comparisons");if(comparisonSite.current===siteId)setComparisons(rows);}},[siteId]);
   const refreshBackups=useCallback(async()=>setBackups(await api<Backup[]>("/backups")),[]);
   useEffect(()=>{
@@ -197,18 +203,34 @@ export default function App() {
   },[reportError]);
   useEffect(()=>{
     if(authError)return;
-    let alive=true;let fetching=false;
-    async function poll(){
-      if(fetching)return;
+    let alive=true,fetching=false,lastInfo=0,lastRun=0,lastCompare=0,hadWork=false;
+    const controller=new AbortController();
+    const get=<T,>(path:string)=>api<T>(path,"GET",undefined,controller.signal);
+    async function poll(force=false){
+      if(fetching||document.hidden)return;
       fetching=true;
       try{
-        const [j,i]=await Promise.all([api<Jobs>("/jobs"),api<Info>("/info")]);
-        if(!alive)return;setJobs(j);setInfo(i);
-        if(runId&&screen==="results"){const result=await api<Run>("/runs/"+runId);if(alive)setRun(result);}
-        if(siteId&&screen==="compare"){const result=await api<Comparison[]>("/sites/"+siteId+"/comparisons");if(alive)setComparisons(result);}
+        const j=await get<Jobs>("/jobs");
+        if(!alive)return;
+        setJobs(j);
+        const working=j.runs.some(r=>["queued","running","pause_requested","stop_requested","finalizing","stop_queued"].includes(r.state))||j.analyses.some(a=>["queued","running"].includes(a.state))||j.comparisons.some(c=>["queued","running"].includes(c.state));
+        const justFinished=hadWork&&!working;hadWork=working;
+        const now=performance.now();
+        const refreshInfo=force||!lastInfo||working||now-lastInfo>=15000;
+        const activeRun=runRef.current;
+        const refreshActiveRun=screen==="results"&&!!runId&&(force||!lastRun||!activeRun||!isSealed(activeRun)||working||justFinished||activeRun.analyses?.some(a=>["queued","running"].includes(a.state))||now-lastRun>=15000);
+        const refreshComparison=screen==="compare"&&!!siteId&&(force||!lastCompare||working||justFinished||now-lastCompare>=15000);
+        await Promise.all([
+          refreshInfo?get<Info>("/info").then(i=>{if(alive){setInfo(i);lastInfo=now;}}):Promise.resolve(),
+          refreshActiveRun?get<Run>("/runs/"+runId).then(r=>{if(alive&&selectedRunId.current===runId){setRun(r);lastRun=now;}}):Promise.resolve(),
+          refreshComparison?get<Comparison[]>("/sites/"+siteId+"/comparisons").then(rows=>{if(alive&&comparisonSite.current===siteId){setComparisons(rows);lastCompare=now;}}):Promise.resolve()
+        ]);
       }catch(e){if(alive)reportError(e);}finally{fetching=false;}
     }
-    const id=setInterval(()=>void poll(),2200);return()=>{alive=false;clearInterval(id);};
+    const onVisibility=()=>{if(!document.hidden)void poll(true);};
+    document.addEventListener("visibilitychange",onVisibility);
+    const id=setInterval(()=>void poll(),2200);
+    return()=>{alive=false;controller.abort();clearInterval(id);document.removeEventListener("visibilitychange",onVisibility);};
   },[authError,screen,siteId,runId,reportError]);
   useEffect(()=>{if(screen==="projects"||screen==="overview"||screen==="results"){void refreshProjects().catch(reportError);void refreshHistory().catch(reportError);}if(screen==="compare"){void refreshHistory().catch(reportError);void refreshComparisons().catch(reportError);}if(screen==="settings"){void refreshBackups().catch(reportError);}},[screen,siteId,refreshProjects,refreshHistory,refreshComparisons,refreshBackups,reportError]);
   useEffect(()=>{setComparisons([]);setComparisonId("");setBefore("");setAfter("");setHistory([]);setMoreHistory(false);},[siteId]);
@@ -220,7 +242,7 @@ export default function App() {
   }
   function chooseProject(p:Project){const next=p.sites[0]?.id||"";setProjectId(p.id);if(next!==siteId){setSiteId(next);setRunId("");}setScreen("projects");}
   function chooseSite(s:Site){if(s.id!==siteId){setSiteId(s.id);setRunId("");}setScreen("projects");}
-  function openRun(r:Run){if(r.id!==runId){setResultView("overview");setHealthFocus(undefined);setExplorerFocus(undefined);}setRunId(r.id);if(r.site_id!==siteId){const p=projects.find(p=>p.sites.some(s=>s.id===r.site_id));if(p){setProjectId(p.id);setSiteId(r.site_id);}}setScreen("results");}
+  function openRun(r:Run){if(r.id!==runId){setResultView("overview");setHealthFocus(undefined);setExplorerFocus(undefined);setExplorerFilterFocus(undefined);}setRunId(r.id);if(r.site_id!==siteId){const p=projects.find(p=>p.sites.some(s=>s.id===r.site_id));if(p){setProjectId(p.id);setSiteId(r.site_id);}}setScreen("results");}
   function control(r:Run,action:string,options?:Record<string,number|null>){void act(async()=>{await api("/runs/"+r.id+"/control","POST",{action,options});await refreshJobs();if(runId===r.id)await refreshRun();},"Команда сохранена.");}
   function createRun(config?:Config,parent?:Run){
     const target=parent?.site_id||site?.id;if(!target)return;
@@ -239,17 +261,17 @@ export default function App() {
   const visibleProjects=projects.filter(p=>!query||p.name.toLocaleLowerCase().includes(query)||p.sites.some(s=>(s.name+" "+s.seed).toLocaleLowerCase().includes(query)));
   if(authError)return <main className="login"><h1>SEOSled</h1><p>Локальная сессия недоступна. Открой ссылку из окна запуска программы. Токен не сохраняется на сервере вне текущего сеанса.</p></main>;
   const commands=[...(Object.keys(names) as Screen[]).map(k=>({id:k,label:names[k],description:screenSubtitles[k],action:()=>setScreen(k)})),...(run?(["overview","explorer","sessions",...(isSealed(run)?["health","graph","reports"]:[]),...(selectedAnalysis?.state==="ready"&&selectedAnalysis.summary?.findings?["issues"]:[])] as ResultView[]).map(v=>({id:"result-"+v,label:resultLabels[v],description:"Выбранный снимок",action:()=>navigateResult(v)})):[]),{id:"density",label:density==="compact"?"Комфортная плотность":"Компактная плотность",action:()=>setDensity(density==="compact"?"comfortable":"compact")},{id:"theme",label:theme==="dark"?"Светлая тема":"Тёмная тема",action:()=>setTheme(theme==="dark"?"light":"dark")}];
-  return <div className="shell"><CommandPalette open={commandOpen} onClose={()=>setCommandOpen(false)} commands={commands}/>
+  return <div className={"shell "+(sidebarMode==="collapsed"?"pro-sidebar-collapsed":"")}><CommandPalette open={commandOpen} onClose={()=>setCommandOpen(false)} commands={commands}/>
     <aside className="sidebar">
-      <div className="brand"><BrandMark/><div><b>SEOSled</b><small>NEXUS WORKSPACE</small></div></div>
-      <nav aria-label="Основная навигация">{navGroups.map(group=><div key={group.title} className="visual-nav-group"><div className="side-caption">{group.title}</div>{group.items.map(k=><button key={k} className={screen===k?"selected":""} aria-current={screen===k?"page":undefined} onClick={()=>setScreen(k)}><span className="nav-icon"><VisualIcon name={k}/></span>{names[k]}{k==="jobs"&&activeJobs>0&&<span className="nav-count" aria-label={activeJobs+" активных заданий"}>{activeJobs}</span>}</button>)}</div>)}</nav>
+      <div className="brand"><BrandMark/><div className="pro-brand-text"><b>SEOSled</b><small>NEXUS WORKSPACE</small></div></div>
+      <nav aria-label="Основная навигация">{navGroups.map(group=><div key={group.title} className="visual-nav-group"><div className="side-caption">{group.title}</div>{group.items.map(k=><button key={k} className={screen===k?"selected":""} aria-current={screen===k?"page":undefined} title={names[k]} onClick={()=>setScreen(k)}><span className="nav-icon"><VisualIcon name={k}/></span><span className="pro-nav-label">{names[k]}</span>{k==="jobs"&&activeJobs>0&&<span className="nav-count" aria-label={activeJobs+" активных заданий"}>{activeJobs}</span>}</button>)}</div>)}</nav>
       <div className="visual-project-header"><div className="side-caption">ПРОЕКТЫ И САЙТЫ</div><button className="visual-icon-button" aria-label="Управление проектами" onClick={()=>setScreen("projects")}><VisualIcon name="plus" size={17}/></button></div>
       <div className="visual-search"><VisualIcon name="search" size={16}/><input aria-label="Поиск проектов и сайтов" placeholder="Поиск проектов…" value={projectQuery} onChange={e=>setProjectQuery(e.target.value)}/></div>
       <div className="project-nav">{visibleProjects.map(p=><div key={p.id}><button className={"project-link "+(projectId===p.id?"active":"")} onClick={()=>chooseProject(p)}><VisualIcon name="projects" size={16}/><span>{p.name}{p.archived?" · архив":""}</span></button>{(projectId===p.id||!!query)&&p.sites.filter(s=>!query||p.name.toLocaleLowerCase().includes(query)||(s.name+" "+s.seed).toLocaleLowerCase().includes(query)).map(s=><button key={s.id} className={"site-link "+(siteId===s.id?"active":"")} onClick={()=>{setProjectId(p.id);chooseSite(s);}}><VisualIcon name="site" size={14}/>{s.name}</button>)}</div>)}{!visibleProjects.length&&<p className="visual-no-projects">{query?"Ничего не найдено":"Нет проектов"}</p>}</div>
       <div className="sidebar-foot"><span className="online-dot"/><b>Локальный режим</b><small>UI {UI_VERSION} · ядро {info?.version||"…"}</small></div>
     </aside>
     <main className="main">
-      <header className="topbar"><div className="visual-title-copy"><div className="breadcrumb">Рабочее пространство {project&&" / "+project.name}{site&&" / "+site.name}</div><h1>{names[screen]}</h1><p className="visual-screen-subtitle">{screenSubtitles[screen]}</p></div><div className="top-meta"><button type="button" className="secondary pro-command-trigger" onClick={()=>setCommandOpen(true)}><VisualIcon name="search" size={17}/> Команды <kbd>Ctrl K</kbd></button>{site&&<div className="visual-context-chip" title={site.seed}><VisualIcon name="site" size={17}/><span>{site.name}</span></div>}<button className="secondary" disabled={busy} onClick={()=>void act(async()=>{await refreshProjects();await refreshJobs();await refreshHistory();await refreshRun();await refreshComparisons();await refreshBackups();})}><VisualIcon name="refresh" size={17}/> Обновить</button></div></header>
+      <header className="topbar"><div className="pro-title-group"><button className="secondary pro-sidebar-toggle" type="button" aria-label="Свернуть или развернуть боковую панель" aria-pressed={sidebarMode==="collapsed"} onClick={()=>setSidebarMode(sidebarMode==="collapsed"?"expanded":"collapsed")}><VisualIcon name="menu" size={18}/></button><div className="visual-title-copy"><div className="breadcrumb">Рабочее пространство {project&&" / "+project.name}{site&&" / "+site.name}</div><h1>{names[screen]}</h1><p className="visual-screen-subtitle">{screenSubtitles[screen]}</p></div></div><div className="top-meta"><button type="button" className="secondary pro-command-trigger" onClick={()=>setCommandOpen(true)}><VisualIcon name="search" size={17}/> Команды <kbd>Ctrl K</kbd></button>{site&&<div className="visual-context-chip" title={site.seed}><VisualIcon name="site" size={17}/><span>{site.name}</span></div>}<button className="secondary" disabled={busy} onClick={()=>void act(async()=>{await refreshProjects();await refreshJobs();await refreshHistory();await refreshRun();await refreshComparisons();await refreshBackups();})}><VisualIcon name="refresh" size={17}/> Обновить</button></div></header>
       <div className="content">
       {error&&<div role="alert" className="error banner"><span>{error}</span><button className="link-button" onClick={()=>setError("")}>×</button></div>}
       {notice&&<div role="status" className="success banner"><span>{notice}</span><button className="link-button" onClick={()=>setNotice("")}>×</button></div>}
@@ -286,10 +308,10 @@ export default function App() {
         </Section>
         <Section title="Анализ и сравнения">{[...jobs.analyses,...jobs.comparisons].map(j=><div key={j.id} className="job-row"><div><b>{j.site_name}</b><small>{"profile" in j?"Анализ · "+profiles[j.profile]:"Сравнение"}</small>{j.error&&<p className="error small">{j.error}</p>}</div><Status state={j.state}/></div>)}{!jobs.analyses.length&&!jobs.comparisons.length&&<Empty>Нет ожидающих вычислений.</Empty>}</Section>
       </>}
-      {screen==="results"&&site&&<div className="visual-result-picker"><label>Снимок сайта · {site.name}<select aria-label="Выбрать обход" value={history.some(r=>r.id===runId)?runId:""} onChange={e=>{const r=history.find(r=>r.id===e.target.value);if(r)openRun(r);else setRunId("");}}><option value="">Выбери обход из истории</option>{history.map(r=><option key={r.id} value={r.id}>{dt(r.created)} · {stateNames[r.state]||r.state}</option>)}</select></label>{moreHistory&&<Button secondary onClick={()=>void act(async()=>{const result=await api<{runs:Run[];has_more:boolean}>("/sites/"+site.id+"/runs?before="+history[history.length-1].created);setHistory(h=>[...h,...result.runs]);setMoreHistory(result.has_more);})}>Более ранние</Button>}<Button secondary onClick={()=>setScreen("projects")}>Все обходы</Button></div>}
+      {screen==="results"&&site&&<div className="visual-result-picker pro-snapshot-bar"><label>Снимок сайта · {site.name}<select aria-label="Выбрать обход" value={history.some(r=>r.id===runId)?runId:""} onChange={e=>{const r=history.find(r=>r.id===e.target.value);if(r)openRun(r);else setRunId("");}}><option value="">Выбери обход из истории</option>{history.map(r=><option key={r.id} value={r.id}>{dt(r.created)} · {stateNames[r.state]||r.state}</option>)}</select></label>{run&&isSealed(run)&&<label>Версия анализа<select aria-label="Версия анализа" value={selectedAnalysis?.id||""} onChange={e=>{setAnalId(e.target.value);setHealthFocus(undefined);}}><option value="">Выбери анализ</option>{run.analyses?.map(a=><option key={a.id} value={a.id}>{profiles[a.profile]} · {a.engine_version} · {stateNames[a.state]||a.state}</option>)}</select></label>}{moreHistory&&<Button secondary onClick={()=>void act(async()=>{const result=await api<{runs:Run[];has_more:boolean}>("/sites/"+site.id+"/runs?before="+history[history.length-1].created);setHistory(h=>[...h,...result.runs]);setMoreHistory(result.has_more);})}>Более ранние</Button>}<Button secondary onClick={()=>setScreen("projects")}>Все обходы</Button></div>}
       {screen==="results"&&(!run?<Section title="Открыть обход"><Empty>Выбери сохранённый обход из истории проекта или диспетчера заданий.</Empty><Button onClick={()=>setScreen("projects")}>Перейти к проектам</Button></Section>:<>
         <ResultNavigator sealed={isSealed(run)} issues={selectedAnalysis?.state==="ready"&&!!selectedAnalysis.summary?.findings} active={resultView} onChange={navigateResult}/>
-        {isSealed(run)&&<div className="pro-analysis-picker"><label>Версия анализа<select aria-label="Версия анализа" value={selectedAnalysis?.id||""} onChange={e=>{setAnalId(e.target.value);setHealthFocus(undefined);}}><option value="">Выбери анализ</option>{run.analyses?.map(a=><option key={a.id} value={a.id}>{profiles[a.profile]} · {a.engine_version} · {stateNames[a.state]||a.state}</option>)}</select></label><label>Профиль нового анализа<select aria-label="Профиль нового анализа" value={newProfile} onChange={e=>setNewProfile(e.target.value)}>{Object.entries(profiles).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label><Button secondary disabled={busy} onClick={()=>void act(async()=>{await api("/runs/"+run.id+"/analysis","POST",{profile:newProfile});await refreshRun();},"Анализ поставлен в очередь.")}>Пересчитать без обхода</Button></div>}
+
         <ResultSection key={run.id+":overview"} active={resultView==="overview"}>
         <Section id="result-overview" title={"Обход · "+dt(run.created)} aside={<Status state={run.state}/>}>
           <p className="muted small">ID {run.id.slice(0,12)} · движок {run.engine_version} · {run.imported?"импортированный снимок":run.config.mode+" · "+profiles[run.config.analysis_profile]}</p>
@@ -303,12 +325,12 @@ export default function App() {
           {["paused","interrupted"].includes(run.state)&&<details><summary>Изменить эксплуатационные лимиты при продолжении</summary><div className="form-grid"><label>Общий лимит задач<input type="number" min={run.config.max_discovered} value={newLimit} onChange={e=>setNewLimit(+e.target.value)}/></label><label>Интервал, секунд<input type="number" min=".1" max="120" step=".05" value={newInterval} onChange={e=>setNewInterval(+e.target.value)}/></label><label>Лимит страниц (0 — снять отдельный лимит)<input type="number" min="0" value={newPages} onChange={e=>setNewPages(+e.target.value)}/></label><label>Лимит ресурсов (0 — снять отдельный лимит)<input type="number" min="0" value={newAssets} onChange={e=>setNewAssets(+e.target.value)}/></label></div><Button disabled={busy} onClick={()=>control(run,"resume",{max_discovered:newLimit,request_interval:newInterval,max_pages:newPages||null,max_assets:newAssets||null})}>Применить и продолжить</Button></details>}
         </Section>
         </ResultSection>
-        {isSealed(run)&&<ResultSection key={run.id+":health"} active={resultView==="health"}><Section id="result-analysis" title="Анализ и отчёты">
-          {selectedAnalysis?<><Status state={selectedAnalysis.state}/>{selectedAnalysis.error&&<p className="error">{selectedAnalysis.error}</p>}{selectedAnalysis.state==="ready"&&<SEOHealth key={selectedAnalysis.id} analysis={selectedAnalysis} run={run} onFocus={(category,status)=>{setHealthFocus(old=>({analysisId:selectedAnalysis.id,category,status,sequence:(old?.sequence??0)+1}));navigateResult("issues");}}/>}</>:<Empty>Анализ появится после выполнения задания. Для импорта можно создать его вручную.</Empty>}
+        {isSealed(run)&&<ResultSection key={run.id+":health"} active={resultView==="health"}><Section id="result-analysis" title="Анализ и отчёты"><div className="pro-analysis-picker"><label>Профиль нового анализа<select aria-label="Профиль нового анализа" value={newProfile} onChange={e=>setNewProfile(e.target.value)}>{Object.entries(profiles).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label><Button secondary disabled={busy} onClick={()=>void act(async()=>{await api("/runs/"+run.id+"/analysis","POST",{profile:newProfile});await refreshRun();},"Анализ поставлен в очередь.")}>Пересчитать без обхода</Button></div>
+          {selectedAnalysis?<><Status state={selectedAnalysis.state}/>{selectedAnalysis.error&&<p className="error">{selectedAnalysis.error}</p>}{selectedAnalysis.state==="ready"&&<SEOHealth key={selectedAnalysis.id} analysis={selectedAnalysis} run={run} onFocus={(category,status)=>{setHealthFocus(old=>({analysisId:selectedAnalysis.id,category,status,sequence:(old?.sequence??0)+1}));navigateResult("issues");}} onExplore={filter=>{setExplorerFilterFocus(old=>({...filter,runId:run.id,sequence:(old?.sequence??0)+1}));setExplorerFocus(undefined);navigateResult("explorer");}}/>}</>:<Empty>Анализ появится после выполнения задания. Для импорта можно создать его вручную.</Empty>}
         </Section></ResultSection>}
         {selectedAnalysis?.state==="ready"&&<ResultSection key={selectedAnalysis.id+":issues"} active={resultView==="issues"}><FindingsPanel key={selectedAnalysis.id} analysis={selectedAnalysis} run={run} focus={healthFocus?.analysisId===selectedAnalysis.id?healthFocus:undefined} onRun={r=>{void refreshProjects();void refreshJobs();openRun(r);}}/></ResultSection>}
-        <ResultSection key={run.id+":explorer"} active={resultView==="explorer"}><SiteExplorer key={run.id} run={run} analysis={selectedAnalysis} focus={explorerFocus?.runId===run.id?explorerFocus:undefined}/></ResultSection>
-        {isSealed(run)&&<ResultSection key={run.id+":graph"} active={resultView==="graph"}><GraphStudio key={run.id} run={run} onOpen={id=>{setExplorerFocus(old=>({runId:run.id,id,sequence:(old?.sequence??0)+1}));navigateResult("explorer");}}/></ResultSection>}
+        <ResultSection key={run.id+":explorer"} active={resultView==="explorer"}><SiteExplorer key={run.id} run={run} analysis={selectedAnalysis} focus={explorerFocus?.runId===run.id?explorerFocus:undefined} filterFocus={explorerFilterFocus?.runId===run.id?explorerFilterFocus:undefined}/></ResultSection>
+        {isSealed(run)&&<ResultSection key={run.id+":graph"} active={resultView==="graph"}><GraphStudio key={run.id} run={run} onOpen={id=>{setExplorerFilterFocus(undefined);setExplorerFocus(old=>({runId:run.id,id,sequence:(old?.sequence??0)+1}));navigateResult("explorer");}}/></ResultSection>}
         {isSealed(run)&&<ResultSection key={run.id+":reports"} active={resultView==="reports"}><Section id="result-reports" title="Отчёты и экспорт">{selectedAnalysis?.state==="ready"?<><h3>Технические отчёты</h3><div className="actions report-buttons">{["dashboard.html","audit.json","pages.csv","link-issues.csv","links.csv","sitemap.csv","resources.csv","manifest.json"].filter(f=>f!=="resources.csv"||selectedAnalysis.summary?.modules.resources!=="not_run").map(f=><Button key={f} secondary disabled={busy} onClick={()=>dl("/analyses/"+selectedAnalysis.id+"/download/"+f,f)}>{f}</Button>)}</div><ProfessionalExports key={selectedAnalysis.id} analysis={selectedAnalysis}/></>:<Empty>Выбери готовый анализ для скачивания отчётов.</Empty>}</Section></ResultSection>}
         <ResultSection key={run.id+":sessions"} active={resultView==="sessions"}>
         <Section id="result-sessions" title="История сеансов" aside={<span className="muted">Время работы: {duration(run.active_seconds)}</span>}><div className="table-wrap"><table><thead><tr><th>Начало</th><th>Окончание</th><th>Запросов в сеансе</th><th>Причина</th><th>Версия</th></tr></thead><tbody>{run.sessions?.map(s=><tr key={s.id}><td>{dt(s.started)}</td><td>{dt(s.ended)}</td><td>{s.requests_end==null?"—":n(s.requests_end-s.requests_start)}</td><td>{s.reason||"—"}</td><td>{s.engine_version}</td></tr>)}</tbody></table></div>{!run.sessions?.length&&<Empty>Сеансов пока нет.</Empty>}<details><summary>Журнал событий</summary>{run.events?.map(e=><div className="stat-row small" key={e.id}><span>{dt(e.time)} · {e.action}</span><span>{e.detail||""}</span></div>)}</details></Section>

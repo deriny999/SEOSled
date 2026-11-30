@@ -32,7 +32,7 @@ function Donut({values,items,selected}:{values:Counts;items:Item[];selected:stri
   const share=sum>0?(chosen/sum*100).toLocaleString("ru-RU",{maximumFractionDigits:1})+"%":"—";
   return <div className="visual-donut" aria-hidden="true"><svg viewBox="0 0 104 104"><circle cx="52" cy="52" r={radius} fill="none" stroke="#e9edf5" strokeWidth="12"/>{slices.filter(s=>s.length>0).map(({item,length,start})=><circle key={item.key} cx="52" cy="52" r={radius} fill="none" stroke={toneColors[item.tone]??"#a4abc0"} strokeOpacity={selected!==null&&item.key!==selected?0.22:1} strokeWidth="12" strokeDasharray={length+" "+(circumference-length)} strokeDashoffset={-start}/>)}</svg><div className="visual-donut-label"><strong>{short}</strong><small>{selected===null?"всего":share}</small></div></div>;
 }
-function Distribution({title,description,values,items,unit}:{title:string;description:string;values:Counts|null;items:Item[];unit:string}){
+function Distribution({title,description,values,items,unit,onExplore,exploreLabel}:{title:string;description:string;values:Counts|null;items:Item[];unit:string;onExplore?:(key:string)=>void;exploreLabel?:string}){
   const [selected,setSelected]=useState<string|null>(null);
   const sum=total(values)??0;
   return <section className="nexus-health-distribution"><div className="nexus-health-subhead"><h3>{title}</h3><b>{fmt(total(values))}</b></div><p className="nexus-note">{description}</p>
@@ -40,18 +40,19 @@ function Distribution({title,description,values,items,unit}:{title:string;descri
       <div className="visual-section-chart"><Donut values={values} items={items} selected={selected}/>
       <div className="nexus-health-legend visual-chart-legend">{items.map(i=><button key={i.key} type="button" aria-pressed={selected===i.key} onClick={()=>setSelected(v=>v===i.key?null:i.key)} aria-label={title+" · "+i.label}><span><i className={"health-tone-"+i.tone}/>{i.label}</span><b>{fmt(values[i.key])}</b></button>)}</div></div>
       <p className="visual-chart-selection" aria-live="polite">{selected!==null?((items.find(i=>i.key===selected)?.label??selected)+": "+fmt(values[selected]??0)+(sum>0?" · "+((values[selected]??0)/sum*100).toLocaleString("ru-RU",{maximumFractionDigits:1})+"%":"")):"Выбери категорию в легенде для детализации доли."}</p>
+      {onExplore&&selected!==null&&<button type="button" className="secondary pro-chart-drilldown" onClick={()=>onExplore(selected)}>{exploreLabel??"Открыть соответствующий фильтр"}</button>}
       <p className="nexus-note">Единица измерения: {unit}. {total(values)===0?"Нет записей в этой выборке.":""}</p>
     </>}
   </section>;
 }
-export function SEOHealth({analysis,run,onFocus}:{analysis:Analysis;run:Run;onFocus:(category:string,status:string)=>void}){
+export function SEOHealth({analysis,run,onFocus,onExplore}:{analysis:Analysis;run:Run;onFocus:(category:string,status:string)=>void;onExplore:(filter:{http?:string;rendering?:string})=>void}){
   const [health,setHealth]=useState<Health|null>(null),[error,setError]=useState(""),[loading,setLoading]=useState(true),[refresh,setRefresh]=useState(0);
-  useEffect(()=>{let active=true;setHealth(null);setLoading(true);setError("");
-    api<Health>("/analyses/"+analysis.id+"/health").then(h=>{
+  useEffect(()=>{let active=true;const controller=new AbortController();setHealth(null);setLoading(true);setError("");
+    api<Health>("/analyses/"+analysis.id+"/health","GET",undefined,controller.signal).then(h=>{
       if(h.analysis_id!==analysis.id||h.run_id!==run.id)throw new Error("Несоответствие выбранного снимка");
       if(active)setHealth(h);
     }).catch(e=>{if(active)setError(e instanceof Error?e.message:String(e));}).finally(()=>{if(active)setLoading(false);});
-    return()=>{active=false;};
+    return()=>{active=false;controller.abort();};
   },[analysis.id,run.id,refresh]);
   const c=health?.coverage;
   const matrix=health?.rule_categories;
@@ -66,11 +67,12 @@ export function SEOHealth({analysis,run,onFocus}:{analysis:Analysis;run:Run;onFo
         <p>{c.scope==="list"?"Проверялся список адресов; выводы о всём сайте не подтверждены.":"Показатели относятся к выбранному снимку, а не ко всем существующим URL."} {c.reasons.length?"Ограничения: "+c.reasons.join(" · "):""}</p>
       </div>
       <div className="nexus-health-kpis"><div><span>Технические находки</span><b>{fmt(health.rule_counts?.FAIL)}</b></div><div><span>Затронутые URL</span><b>{fmt(health.affected_urls)}</b></div><div><span>Высокая важность</span><b>{fmt(health.severity?.high)}</b></div><div><span>Неизвестные проверки</span><b>{fmt(health.rule_counts?.UNKNOWN)}</b></div></div>
+      <p className="nexus-note">Переход к фильтру URL открывает сохранённые задачи обхода; их состав может отличаться от выборки готового анализа.</p>
       <div className="nexus-health-distributions">
-        <Distribution title="HTTP-ответы" description="Только итоговые HTTP-наблюдения в выбранном анализе. Отсутствие кода не равно 404." values={health.http} items={httpItems} unit="URL страниц"/>
+        <Distribution title="HTTP-ответы" description="Только итоговые HTTP-наблюдения в выбранном анализе. Отсутствие кода не равно 404." values={health.http} items={httpItems} unit="URL страниц" onExplore={key=>onExplore({http:key})} exploreLabel="Открыть HTTP-фильтр в URL"/>
         <Distribution title="Техническая индексируемость" description="Признаки по сохранённым данным, не фактическое присутствие в индексе поисковика." values={health.indexability} items={indexItems} unit="URL страниц"/>
-        <Distribution title="Результаты SEO-правил" description="Один URL может иметь несколько проверок. UNKNOWN и NOT_RUN не являются PASS." values={health.rule_counts} items={checks} unit="результаты правил"/>
-        {c.rendering==="isolated_javascript"?<Distribution title="Покрытие JavaScript" description="Полученный DOM может быть частичным. Полный DOM относится только к изолированному режиму." values={c.render_counts} items={renderItems} unit="HTML-страницы"/>:
+        <Distribution title="Результаты SEO-правил" description="Один URL может иметь несколько проверок. UNKNOWN и NOT_RUN не являются PASS." values={health.rule_counts} items={checks} unit="результаты правил" onExplore={analysis.summary?.findings?key=>onFocus("",key):undefined} exploreLabel="Открыть результаты правила"/>
+        {c.rendering==="isolated_javascript"?<Distribution title="Покрытие JavaScript" description="Полученный DOM может быть частичным. Полный DOM относится только к изолированному режиму." values={c.render_counts} items={renderItems} unit="HTML-страницы" onExplore={key=>onExplore({rendering:key})} exploreLabel="Открыть фильтр DOM в URL"/>:
           <section className="nexus-health-distribution"><h3>Покрытие JavaScript</h3><p className="nexus-note">{c.rendering==="static_html"?"Снимок статического HTML: браузерный рендеринг не выполнялся.":"Режим рендеринга исторического снимка не установлен."}</p><p className="nexus-health-unavailable">Не оценивается как успешный JS-рендеринг.</p></section>}
       </div>
       {c.scope==="spider"&&<Distribution title="Наблюдаемая глубина страниц" description="Кратчайший сохранённый путь от стартового URL по ссылкам и редиректам. Не является точным числом кликов. Неизвестный путь не доказывает, что URL — сирота." values={health.depth} items={depthItems} unit="URL страниц"/>}

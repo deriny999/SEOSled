@@ -464,10 +464,10 @@ class Workspace:
                    UNION ALL SELECT 1 FROM comparison WHERE state IN ('queued','running') LIMIT 1"""
             ).fetchone())
 
-    def task_page(self,run_id,*,after_id=0,limit=100,kind="page",query="",state=None,http="all",rendering="all",sort="id",direction="asc"):
+    def task_page(self,run_id,*,after_id=0,limit=100,kind="page",query="",state=None,http="all",rendering="all",sort="id",direction="asc",search_by="url"):
         from .site_explorer import task_page,validate_filters,validate_sort
         validate_filters(http,rendering)
-        validate_sort(sort,direction)
+        validate_sort(sort,direction,search_by)
         run=self.get("run",run_id)
         if not 1<=limit<=1000 or after_id<0 or len(query)>512 or kind not in {None,"page","asset","sitemap","robots"}:
             raise ValueError("invalid task filter")
@@ -481,7 +481,7 @@ class Workspace:
             return {"tasks":[],"has_more":False,"next_after_id":after_id}
         with open_crawl_readonly(path) as db:
             return task_page(db,after_id=after_id,limit=limit,kind=kind,query=query,
-                             state=state,http=http,rendering=rendering,sort=sort,direction=direction)
+                             state=state,http=http,rendering=rendering,sort=sort,direction=direction,search_by=search_by)
 
     def graph_studio(self,run_id,*,limit=1000,depth=1,relation="link"):
         from .graph_studio import graph_studio

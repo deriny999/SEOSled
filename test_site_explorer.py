@@ -67,7 +67,7 @@ class SiteExplorerTests(unittest.TestCase):
         self.assertFalse(third["has_more"])
 
     def test_sort_all_filtered_rows_keyset_and_nulls(self):
-        for sort in ("url","http","attempts","state","id"):
+        for sort in ("url","http","attempts","state","id","title","reason","kind","rendering"):
             for direction in ("asc","desc"):
                 expected=[r["id"] for r in self.page(sort=sort,direction=direction)["tasks"]]
                 cursor=0;actual=[]
@@ -82,6 +82,17 @@ class SiteExplorerTests(unittest.TestCase):
         self.assertEqual([r["id"] for r in self.page(sort="url",http="2xx")["tasks"]],[1,2,6])
         for kw in ({"sort":"id;DROP TABLE task"},{"direction":"bad"},{"sort":"url","after_id":999}):
             with self.assertRaises(ValueError):self.page(**kw)
+
+    def test_title_search_unicode_and_filter_intersection(self):
+        self.assertEqual([r["id"] for r in self.page(query="HOME",search_by="title")["tasks"]],[1])
+        self.assertEqual(self.page(query="home",search_by="url")["tasks"],[])
+        self.db.execute("PRAGMA query_only=OFF")
+        self.db.execute("UPDATE task SET observation=? WHERE id=2",('{"title":"Пример СТРАНИЦЫ"}',))
+        self.db.execute("PRAGMA query_only=ON")
+        self.assertEqual([r["id"] for r in self.page(query="страницы",search_by="both",http="2xx")["tasks"]],[2])
+        self.assertEqual(self.page(query="страницы",search_by="title",http="4xx")["tasks"],[])
+        self.assertEqual(self.page(http="1xx")["tasks"],[])
+        with self.assertRaises(ValueError):self.page(search_by="bad")
 
     def test_graph_deduplicates_occurrences_and_preserves_missing_task(self):
         result=neighborhood(self.db,1)

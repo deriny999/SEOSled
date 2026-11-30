@@ -1,5 +1,6 @@
 import { createRoot } from "react-dom/client";
 import App from "./App";
+import "./visual/tokens.css";
 import "./styles.css";
 import "./visual/visual.css";
 import "./visual/professional.css";
