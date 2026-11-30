@@ -7,8 +7,23 @@ import {SiteExplorer} from "./nexus/SiteExplorer";
 import {SEOHealth,type HealthFocus} from "./nexus/SEOHealth";
 import type { Analysis, Backup, Comparison, Config, Info, Jobs, Project, Run, Site } from "./types";
 
-type Screen = "projects" | "jobs" | "results" | "compare" | "settings";
-const names: Record<Screen,string> = {projects:"Проекты",jobs:"Задания",results:"Результаты",compare:"Сравнение",settings:"Настройки"};
+import {BrandMark,VisualIcon,WorkspaceOverview} from "./visual/WorkspaceVisual";
+
+type Screen = "overview" | "projects" | "jobs" | "results" | "compare" | "settings";
+const names: Record<Screen,string> = {overview:"Обзор",projects:"Проекты",jobs:"Задания",results:"Результаты",compare:"Сравнение",settings:"Настройки"};
+const screenSubtitles:Record<Screen,string>={
+  overview:"Сводка проектов, истории аудитов и активных заданий.",
+  projects:"Управление сайтами, параметрами сканирования и историей.",
+  jobs:"Очередь обходов, анализов и сравнений.",
+  results:"Технические наблюдения и аналитика выбранного обхода.",
+  compare:"Сопоставление сохранённых снимков сайта.",
+  settings:"Локальное хранилище, резервное копирование и параметры среды."
+};
+const navGroups:{title:string;items:Screen[]}[]=[
+  {title:"РАБОЧЕЕ ПРОСТРАНСТВО",items:["overview","projects","jobs"]},
+  {title:"SEO-АНАЛИТИКА",items:["results","compare"]},
+  {title:"СИСТЕМА",items:["settings"]}
+];
 const stateNames: Record<string,string> = {
   queued:"В очереди",running:"Выполняется",pause_requested:"Приостановка",stop_requested:"Завершение",
   stop_queued:"Ожидает завершения",paused:"Пауза",interrupted:"Прерван",finalizing:"Сохранение снимка",
@@ -116,7 +131,9 @@ function CrawlForm({site,busy,onSave,onStart}:{site:Site;busy:boolean;onSave:(c:
 }
 
 export default function App() {
-  const [screen,setScreen]=useState<Screen>("projects");
+  const [screen,setScreen]=useState<Screen>("overview");
+  const [projectQuery,setProjectQuery]=useState("");
+  useEffect(()=>{window.scrollTo({top:0,behavior:"instant"});},[screen]);
   const [projects,setProjects]=useState<Project[]>([]);
   const [jobs,setJobs]=useState<Jobs>({runs:[],analyses:[],comparisons:[]});
   const [info,setInfo]=useState<Info>();
@@ -175,16 +192,16 @@ export default function App() {
     }
     const id=setInterval(()=>void poll(),2200);return()=>{alive=false;clearInterval(id);};
   },[authError,screen,siteId,runId,reportError]);
-  useEffect(()=>{if(screen==="projects"){void refreshProjects().catch(reportError);void refreshHistory().catch(reportError);}if(screen==="compare"){void refreshHistory().catch(reportError);void refreshComparisons().catch(reportError);}if(screen==="settings"){void refreshBackups().catch(reportError);}},[screen,siteId,refreshProjects,refreshHistory,refreshComparisons,refreshBackups,reportError]);
+  useEffect(()=>{if(screen==="projects"||screen==="overview"||screen==="results"){void refreshProjects().catch(reportError);void refreshHistory().catch(reportError);}if(screen==="compare"){void refreshHistory().catch(reportError);void refreshComparisons().catch(reportError);}if(screen==="settings"){void refreshBackups().catch(reportError);}},[screen,siteId,refreshProjects,refreshHistory,refreshComparisons,refreshBackups,reportError]);
   useEffect(()=>{setComparisons([]);setComparisonId("");setBefore("");setAfter("");setHistory([]);setMoreHistory(false);},[siteId]);
-  useEffect(()=>{setRun(undefined);setAnalId("");if(runId)void api<Run>("/runs/"+runId).then(r=>{setRun(r);setNewLimit(r.config.max_discovered);setNewInterval(r.config.request_interval);setNewPages(r.config.max_pages||0);setNewAssets(r.config.max_assets||0);}).catch(reportError);},[runId,reportError]);
+  useEffect(()=>{let active=true;setRun(undefined);setAnalId("");if(runId)void api<Run>("/runs/"+runId).then(r=>{if(active){setRun(r);setNewLimit(r.config.max_discovered);setNewInterval(r.config.request_interval);setNewPages(r.config.max_pages||0);setNewAssets(r.config.max_assets||0);}}).catch(e=>{if(active)reportError(e);});return()=>{active=false;};},[runId,reportError]);
   useEffect(()=>{if(!projectId&&projects.length){const p=projects.find(x=>!x.archived)||projects[0];setProjectId(p.id);if(p.sites.length)setSiteId(p.sites[0].id);}},[projects,projectId]);
   async function act(fn:()=>Promise<void>,message?:string){
     if(busyRef.current)return;busyRef.current=true;setBusy(true);setError("");setNotice("");
     try{await fn();if(message)setNotice(message);}catch(e){reportError(e);}finally{busyRef.current=false;setBusy(false);}
   }
-  function chooseProject(p:Project){setProjectId(p.id);setSiteId(p.sites[0]?.id||"");setRunId("");setHistory([]);setBefore("");setAfter("");setComparisons([]);setComparisonId("");setScreen("projects");}
-  function chooseSite(s:Site){setSiteId(s.id);setHistory([]);setBefore("");setAfter("");setComparisons([]);setComparisonId("");setScreen("projects");}
+  function chooseProject(p:Project){const next=p.sites[0]?.id||"";setProjectId(p.id);if(next!==siteId){setSiteId(next);setRunId("");}setScreen("projects");}
+  function chooseSite(s:Site){if(s.id!==siteId){setSiteId(s.id);setRunId("");}setScreen("projects");}
   function openRun(r:Run){setRunId(r.id);if(r.site_id!==siteId){const p=projects.find(p=>p.sites.some(s=>s.id===r.site_id));if(p){setProjectId(p.id);setSiteId(r.site_id);}}setScreen("results");}
   function control(r:Run,action:string,options?:Record<string,number|null>){void act(async()=>{await api("/runs/"+r.id+"/control","POST",{action,options});await refreshJobs();if(runId===r.id)await refreshRun();},"Команда сохранена.");}
   function createRun(config?:Config,parent?:Run){
@@ -200,22 +217,25 @@ export default function App() {
   const dl=(path:string,name:string)=>void act(()=>download(path,name));
   const sealedHistory=history.filter(isSealed);
   const activeJobs=jobs.runs.filter(r=>["queued","running","pause_requested","stop_requested","finalizing","stop_queued"].includes(r.state)).length+jobs.analyses.filter(x=>["queued","running"].includes(x.state)).length+jobs.comparisons.filter(x=>["queued","running"].includes(x.state)).length;
+  const query=projectQuery.trim().toLocaleLowerCase();
+  const visibleProjects=projects.filter(p=>!query||p.name.toLocaleLowerCase().includes(query)||p.sites.some(s=>(s.name+" "+s.seed).toLocaleLowerCase().includes(query)));
   if(authError)return <main className="login"><h1>SEOSled</h1><p>Локальная сессия недоступна. Открой ссылку из окна запуска программы. Токен не сохраняется на сервере вне текущего сеанса.</p></main>;
   return <div className="shell">
     <aside className="sidebar">
-      <div className="brand"><div className="logo">S</div><div><b>SEOSled</b><small>SEO WORKSPACE</small></div></div>
-      <div className="side-caption">УПРАВЛЕНИЕ</div>
-      <nav>{(Object.keys(names) as Screen[]).map(k=><button key={k} className={screen===k?"selected":""} onClick={()=>setScreen(k)}><span className="nav-icon">{({projects:"▤",jobs:"↻",results:"▦",compare:"⇄",settings:"⚙"})[k]}</span>{names[k]}{k==="jobs"&&activeJobs>0&&<span className="nav-count">{activeJobs}</span>}</button>)}</nav>
-      <div className="side-caption">ПРОЕКТЫ</div>
-      <div className="project-nav">{projects.map(p=><div key={p.id}><button className={"project-link "+(projectId===p.id?"active":"")} onClick={()=>chooseProject(p)}>{p.name}{p.archived?" · архив":""}</button>{projectId===p.id&&p.sites.map(s=><button key={s.id} className={"site-link "+(siteId===s.id?"active":"")} onClick={()=>chooseSite(s)}>{s.name}</button>)}</div>)}</div>
-      <div className="sidebar-foot"><span className="online-dot"/> Локальный режим <small>{info?.version||"…"}</small></div>
+      <div className="brand"><BrandMark/><div><b>SEOSled</b><small>NEXUS WORKSPACE</small></div></div>
+      <nav aria-label="Основная навигация">{navGroups.map(group=><div key={group.title} className="visual-nav-group"><div className="side-caption">{group.title}</div>{group.items.map(k=><button key={k} className={screen===k?"selected":""} aria-current={screen===k?"page":undefined} onClick={()=>setScreen(k)}><span className="nav-icon"><VisualIcon name={k}/></span>{names[k]}{k==="jobs"&&activeJobs>0&&<span className="nav-count" aria-label={activeJobs+" активных заданий"}>{activeJobs}</span>}</button>)}</div>)}</nav>
+      <div className="visual-project-header"><div className="side-caption">ПРОЕКТЫ И САЙТЫ</div><button className="visual-icon-button" aria-label="Управление проектами" onClick={()=>setScreen("projects")}><VisualIcon name="plus" size={17}/></button></div>
+      <div className="visual-search"><VisualIcon name="search" size={16}/><input aria-label="Поиск проектов и сайтов" placeholder="Поиск проектов…" value={projectQuery} onChange={e=>setProjectQuery(e.target.value)}/></div>
+      <div className="project-nav">{visibleProjects.map(p=><div key={p.id}><button className={"project-link "+(projectId===p.id?"active":"")} onClick={()=>chooseProject(p)}><VisualIcon name="projects" size={16}/><span>{p.name}{p.archived?" · архив":""}</span></button>{(projectId===p.id||!!query)&&p.sites.filter(s=>!query||p.name.toLocaleLowerCase().includes(query)||(s.name+" "+s.seed).toLocaleLowerCase().includes(query)).map(s=><button key={s.id} className={"site-link "+(siteId===s.id?"active":"")} onClick={()=>{setProjectId(p.id);chooseSite(s);}}><VisualIcon name="site" size={14}/>{s.name}</button>)}</div>)}{!visibleProjects.length&&<p className="visual-no-projects">{query?"Ничего не найдено":"Нет проектов"}</p>}</div>
+      <div className="sidebar-foot"><span className="online-dot"/><b>Локальный режим</b><small>UI 0.4.0-dev.1 · ядро {info?.version||"…"}</small></div>
     </aside>
     <main className="main">
-      <header className="topbar"><div><div className="breadcrumb">Рабочее пространство {project&&" / "+project.name}{site&&" / "+site.name}</div><h1>{names[screen]}</h1></div><div className="top-meta"><span className="status finished"><i/> Локально</span><button className="secondary" disabled={busy} onClick={()=>void act(async()=>{await refreshProjects();await refreshJobs();await refreshHistory();await refreshRun();await refreshComparisons();await refreshBackups();})}>Обновить</button></div></header>
+      <header className="topbar"><div className="visual-title-copy"><div className="breadcrumb">Рабочее пространство {project&&" / "+project.name}{site&&" / "+site.name}</div><h1>{names[screen]}</h1><p className="visual-screen-subtitle">{screenSubtitles[screen]}</p></div><div className="top-meta">{site&&<div className="visual-context-chip" title={site.seed}><VisualIcon name="site" size={17}/><span>{site.name}</span></div>}<button className="secondary" disabled={busy} onClick={()=>void act(async()=>{await refreshProjects();await refreshJobs();await refreshHistory();await refreshRun();await refreshComparisons();await refreshBackups();})}><VisualIcon name="refresh" size={17}/> Обновить</button></div></header>
       <div className="content">
       {error&&<div role="alert" className="error banner"><span>{error}</span><button className="link-button" onClick={()=>setError("")}>×</button></div>}
       {notice&&<div role="status" className="success banner"><span>{notice}</span><button className="link-button" onClick={()=>setNotice("")}>×</button></div>}
       {info?.scheduler_error&&<p className="error">Диспетчер: {info.scheduler_error}</p>}
+      {screen==="overview"&&<WorkspaceOverview projects={projects} site={site} history={history} jobs={jobs} activeJobs={activeJobs} ready={!!info} onProjects={()=>setScreen("projects")} onJobs={()=>setScreen("jobs")} onOpen={openRun}/>}
       {screen==="projects"&&<>
         <div className="metrics overview"><Metric label="Проекты" value={n(projects.length)}/><Metric label="Сайты" value={n(projects.reduce((x,p)=>x+p.sites.length,0))}/><Metric label="Обходы в истории" value={n(projects.reduce((x,p)=>x+p.sites.reduce((a,s)=>a+s.run_count,0),0))}/><Metric label="Активные задания" value={n(activeJobs)}/></div>
         <div className="split">
@@ -247,6 +267,7 @@ export default function App() {
         </Section>
         <Section title="Анализ и сравнения">{[...jobs.analyses,...jobs.comparisons].map(j=><div key={j.id} className="job-row"><div><b>{j.site_name}</b><small>{"profile" in j?"Анализ · "+profiles[j.profile]:"Сравнение"}</small>{j.error&&<p className="error small">{j.error}</p>}</div><Status state={j.state}/></div>)}{!jobs.analyses.length&&!jobs.comparisons.length&&<Empty>Нет ожидающих вычислений.</Empty>}</Section>
       </>}
+      {screen==="results"&&site&&<div className="visual-result-picker"><label>Снимок сайта · {site.name}<select aria-label="Выбрать обход" value={history.some(r=>r.id===runId)?runId:""} onChange={e=>{const r=history.find(r=>r.id===e.target.value);if(r)openRun(r);else setRunId("");}}><option value="">Выбери обход из истории</option>{history.map(r=><option key={r.id} value={r.id}>{dt(r.created)} · {stateNames[r.state]||r.state}</option>)}</select></label>{moreHistory&&<Button secondary onClick={()=>void act(async()=>{const result=await api<{runs:Run[];has_more:boolean}>("/sites/"+site.id+"/runs?before="+history[history.length-1].created);setHistory(h=>[...h,...result.runs]);setMoreHistory(result.has_more);})}>Более ранние</Button>}<Button secondary onClick={()=>setScreen("projects")}>Все обходы</Button></div>}
       {screen==="results"&&(!run?<Section title="Открыть обход"><Empty>Выбери сохранённый обход из истории проекта или диспетчера заданий.</Empty><Button onClick={()=>setScreen("projects")}>Перейти к проектам</Button></Section>:<>
         <ResultNavigator sealed={isSealed(run)} issues={selectedAnalysis?.state==="ready"&&!!selectedAnalysis.summary?.findings}/>
         <Section id="result-overview" title={"Обход · "+dt(run.created)} aside={<Status state={run.state}/>}>
@@ -282,7 +303,7 @@ export default function App() {
         </>}
       </Section>}
       {screen==="settings"&&<>
-        <Section title="Хранилище"><div className="stat-row"><span>Версия приложения</span><b>{info?.version||"—"}</b></div><div className="stat-row"><span>Каталог данных</span><b className="break">{info?.workspace||"—"}</b></div><div className="stat-row"><span>Свободно на диске</span><b>{info?size(info.disk_free):"—"}</b></div><div className="stat-row"><span>Активных workers</span><b>не более 1</b></div><div className="stat-row"><span>Браузерный компонент</span><b>{info?.browser_rendering_available?"Обнаружен (проверяется при запуске)":"Не обнаружен"}</b></div><p className="muted">Локальные данные не отправляются на сервер автора. Для обходов используется интернет; приложение не требует облачной учётной записи.</p></Section>
+        <Section title="Хранилище"><div className="stat-row"><span>Версия интерфейса</span><b>0.4.0-dev.1 · Nexus Visual</b></div><div className="stat-row"><span>Версия ядра</span><b>{info?.version||"—"}</b></div><div className="stat-row"><span>Каталог данных</span><b className="break">{info?.workspace||"—"}</b></div><div className="stat-row"><span>Свободно на диске</span><b>{info?size(info.disk_free):"—"}</b></div><div className="stat-row"><span>Активных workers</span><b>не более 1</b></div><div className="stat-row"><span>Браузерный компонент</span><b>{info?.browser_rendering_available?"Обнаружен (проверяется при запуске)":"Не обнаружен"}</b></div><p className="muted">Локальные данные не отправляются на сервер автора. Для обходов используется интернет; приложение не требует облачной учётной записи.</p></Section>
         <Section title="Резервные копии" aside={<Button disabled={busy} onClick={()=>void act(async()=>{await api("/backups","POST");await refreshBackups();},"Резервная копия создана.")}>Создать копию</Button>}><p className="notice">Сначала поставь активные обходы на паузу и дождись завершения анализа. Архив содержит приватную историю. Перенос — восстановление в новый каталог, без перезаписи текущего.</p>{backups.map(b=><div className="stat-row" key={b.id}><span>{dt(b.created)} · {size(b.bytes)}</span><div className="actions"><Button secondary disabled={busy} onClick={()=>dl("/backups/"+b.id+"/download",b.name)}>Скачать ZIP</Button><Button secondary disabled={busy} onClick={()=>{if(confirm("Восстановить эту копию в новый отдельный каталог? Текущее пространство не изменится."))void act(async()=>{const result=await api<{workspace:string}>("/backups/"+b.id+"/restore","POST");setNotice("Восстановлено в: "+result.workspace+". Запусти SEOSled с этим --workspace.");});}}>Восстановить отдельно</Button></div></div>)}{!backups.length&&<Empty>Резервных копий пока нет.</Empty>}<h3>Восстановление</h3><p className="muted small">Останови приложение. В терминале запусти восстановление, указав архив и новый каталог:</p><pre>python -m workspace_app --restore "backup.zip" --workspace "restored-data"</pre><p className="muted small">Затем запусти приложение с тем же новым --workspace. Восстановление текущего каталога поверх существующих данных запрещено.</p></Section>
       </>}
       </div>

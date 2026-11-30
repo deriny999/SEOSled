@@ -1,6 +1,7 @@
 import {useEffect,useState} from "react";
 import {api} from "../api";
 import type {Analysis,Run,TaskPage} from "../types";
+import {NeighborhoodGraph} from "../visual/NeighborhoodGraph";
 import {URLInspector} from "./URLInspector";
 import {RenderDiagnostics} from "./RenderDiagnostics";
 import "./nexus.css";
@@ -49,7 +50,7 @@ function SiteGraph({runId,taskId,onSelect}:{runId:string;taskId:number;onSelect:
     {loading&&<p role="status" className="nexus-note">Загрузка связей…</p>}
     {error&&<p role="alert" className="error">{error}</p>}
     {graph&&!graph.available&&<p className="nexus-note">{reasons[graph.reason??""]??"Связи недоступны."}</p>}
-    {graph?.available&&<div className="nexus-graph-layout">
+    {graph?.available&&<><NeighborhoodGraph center={graph.center} incoming={graph.incoming??[]} outgoing={graph.outgoing??[]} onSelect={onSelect}/><div className="nexus-graph-layout">
       <div className="nexus-graph-side"><div className="nexus-graph-side-head"><h4>Входящие</h4><span>{graph.incoming?.length??0}{graph.incoming_more?"+":""}</span></div>
         {(graph.incoming??[]).map((node,i)=><Node key={node.url+i} node={node} onSelect={onSelect}/>)}
         {!graph.incoming?.length&&<p className="nexus-note">В сохранённых данных не наблюдались.</p>}
@@ -61,7 +62,7 @@ function SiteGraph({runId,taskId,onSelect}:{runId:string;taskId:number;onSelect:
         {!graph.outgoing?.length&&<p className="nexus-note">В сохранённых данных не наблюдались.</p>}
         {graph.outgoing_more&&<p className="nexus-note">Показана часть соседей.</p>}
       </div>
-    </div>}
+    </div></>}
   </section>;
 }
 

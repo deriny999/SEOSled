@@ -21,11 +21,25 @@ function Bar({values,items}:{values:Counts;items:Item[]}){
   const sum=total(values)??0;
   return <div className="nexus-health-bar" aria-hidden="true">{sum>0&&items.map(i=>(values[i.key]??0)>0?<span key={i.key} className={"health-tone-"+i.tone} style={{flexGrow:values[i.key],flexBasis:0}}/>:null)}</div>;
 }
+const toneColors:Record<string,string>={pass:"#22966c",fail:"#d35a69",unknown:"#8995b0",neutral:"#b2b9cc",unrun:"#dfe3ec",warn:"#d99b36",server:"#9d4780",depth0:"#5145bf",depth1:"#7566d8",depth2:"#9989ed",depth3:"#b0a5f1",depth4:"#c8bff5"};
+function Donut({values,items,selected}:{values:Counts;items:Item[];selected:string|null}){
+  const sum=total(values)??0;
+  const radius=42, circumference=2*Math.PI*radius;
+  let offset=0;
+  const slices=items.map(item=>{const value=values[item.key]??0;const length=sum>0?value/sum*circumference:0;const start=offset;offset+=length;return {item,length,start};});
+  const chosen=selected===null?sum:values[selected]??0;
+  const short=chosen>=10000?new Intl.NumberFormat("ru-RU",{notation:"compact",maximumFractionDigits:1}).format(chosen):fmt(chosen);
+  const share=sum>0?(chosen/sum*100).toLocaleString("ru-RU",{maximumFractionDigits:1})+"%":"—";
+  return <div className="visual-donut" aria-hidden="true"><svg viewBox="0 0 104 104"><circle cx="52" cy="52" r={radius} fill="none" stroke="#e9edf5" strokeWidth="12"/>{slices.filter(s=>s.length>0).map(({item,length,start})=><circle key={item.key} cx="52" cy="52" r={radius} fill="none" stroke={toneColors[item.tone]??"#a4abc0"} strokeOpacity={selected!==null&&item.key!==selected?0.22:1} strokeWidth="12" strokeDasharray={length+" "+(circumference-length)} strokeDashoffset={-start}/>)}</svg><div className="visual-donut-label"><strong>{short}</strong><small>{selected===null?"всего":share}</small></div></div>;
+}
 function Distribution({title,description,values,items,unit}:{title:string;description:string;values:Counts|null;items:Item[];unit:string}){
+  const [selected,setSelected]=useState<string|null>(null);
+  const sum=total(values)??0;
   return <section className="nexus-health-distribution"><div className="nexus-health-subhead"><h3>{title}</h3><b>{fmt(total(values))}</b></div><p className="nexus-note">{description}</p>
     {values===null?<p className="nexus-health-unavailable">Данные не сохранены или недостаточны.</p>:<>
-      <Bar values={values} items={items}/>
-      <div className="nexus-health-legend">{items.map(i=><div key={i.key}><span><i className={"health-tone-"+i.tone}/>{i.label}</span><b>{fmt(values[i.key])}</b></div>)}</div>
+      <div className="visual-section-chart"><Donut values={values} items={items} selected={selected}/>
+      <div className="nexus-health-legend visual-chart-legend">{items.map(i=><button key={i.key} type="button" aria-pressed={selected===i.key} onClick={()=>setSelected(v=>v===i.key?null:i.key)} aria-label={title+" · "+i.label}><span><i className={"health-tone-"+i.tone}/>{i.label}</span><b>{fmt(values[i.key])}</b></button>)}</div></div>
+      <p className="visual-chart-selection" aria-live="polite">{selected!==null?((items.find(i=>i.key===selected)?.label??selected)+": "+fmt(values[selected]??0)+(sum>0?" · "+((values[selected]??0)/sum*100).toLocaleString("ru-RU",{maximumFractionDigits:1})+"%":"")):"Выбери категорию в легенде для детализации доли."}</p>
       <p className="nexus-note">Единица измерения: {unit}. {total(values)===0?"Нет записей в этой выборке.":""}</p>
     </>}
   </section>;
