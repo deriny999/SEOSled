@@ -14,6 +14,7 @@ import re
 import unicodedata
 from collections import defaultdict
 from html.parser import HTMLParser
+from html_source import source_attributes
 from urllib.parse import urlsplit, urlunsplit
 
 from url_resolution import resolve_reference
@@ -205,6 +206,7 @@ class _ContentParser(HTMLParser):
             self._close({"td", "th"}, frozenset({"tr", "table"}))
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attrs = source_attributes(self, attrs)
         self._implicit(tag)
         attr = dict(attrs)
         parent = self.stack[-1] if self.stack else {"suppressed": False, "heading_skip": False,

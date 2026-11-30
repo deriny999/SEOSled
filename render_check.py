@@ -18,6 +18,7 @@ import subprocess
 import sys
 import time
 from html.parser import HTMLParser
+from html_source import source_attributes
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
@@ -94,6 +95,7 @@ class _SourceScripts(HTMLParser):
         self.inactive = []
 
     def handle_starttag(self, tag, attrs):
+        attrs = source_attributes(self, attrs)
         attrs = dict(attrs)
         if tag in {"template", "noscript", "svg", "math"}:
             self.inactive.append(tag)

@@ -9,6 +9,7 @@ from __future__ import annotations
 import math
 import re
 from html.parser import HTMLParser
+from html_source import source_attributes
 from urllib.parse import urlsplit, urlunsplit
 
 
@@ -221,6 +222,7 @@ class _AccessibilityParser(HTMLParser):
             self.stack[-1]["content_hint"] |= frame["name_hint"] or frame["content_hint"]
 
     def handle_starttag(self, tag, attrs):
+        attrs = source_attributes(self, attrs)
         self.elements += 1
         if self.elements > MAX_ELEMENTS or len(self.stack) >= MAX_DEPTH:
             raise _LimitReached

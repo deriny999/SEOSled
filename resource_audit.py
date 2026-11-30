@@ -12,6 +12,7 @@ import zlib
 from bisect import bisect_right
 from collections import Counter, deque
 from html.parser import HTMLParser
+from html_source import source_attributes
 from urllib.parse import urlsplit
 
 from url_resolution import resolve_reference
@@ -261,6 +262,7 @@ class _ResourceParser(HTMLParser):
         self.in_style = False
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attrs = source_attributes(self, attrs)
         attributes = dict(attrs)
         line, column = self.getpos()
         base_context = {"html_line": str(line), "html_column": str(column + 1), "html_tag": tag}
