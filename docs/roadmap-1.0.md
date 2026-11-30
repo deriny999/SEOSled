@@ -1,0 +1,46 @@
+# SEOSled — final roadmap to 1.0
+
+Approved by the operator on 2026-11-30. This is the controlling acceptance plan. Stop expanding feature scope; close gates in priority order. Do not treat a development checkpoint, successful small fixture, or benchmark as proof of stable production behavior. Preserve old workspaces and sealed observations. Use separate fixture/review directories; never publish client data.
+
+## P0 — publish 0.5.0-rc.1 [DONE]
+
+- PR #9 merged to main (db0b697); packaged source aac2f25884574a1893795b49a53f5a553bc164d4.
+- Windows/Linux CI successful. Local clean installation and cross-engine upgrade accepted.
+- GitHub prerelease v0.5.0-rc.1 published; archive and checksum downloaded and verified.
+- SHA-256 53c0b98454c2d580d6d54e0dfa0505a2034bb5fd3e3253a535d817b42dbace5d.
+- Installed locally, separate review shortcut. No change to operator data.
+
+## P1 — operational and scale acceptance [IN PROGRESS]
+
+- P1.1 Durable synthetic 100,000-page crawl through actual scheduler/parser/SQLite path, not bulk-loaded projection. Pause, backup, injected crash before commit, resume, exact observation/edge parity against sequential reference, integrity and completed-attempt reconciliation. Retain metrics and frozen snapshot; record wall times, disk and memory. No live network during synthetic load.
+- P1.2 Full offline deep analysis and all six professional exports from a frozen 100k snapshot; verify counts, immutable source, file validity and resource use. Retain evidence; distinguish analysis/export throughput from crawl throughput.
+- P1.3 Representative bounded live reviews: ordinary HTML, e-commerce/catalog, JavaScript-heavy/public test sites. Respect robots, existing network isolation, pacing, stop/budget limits; user-authorized sites only when not public test fixtures. Compare matched URL populations and profiles, capture addresses, scope, HTTP outcomes, observed fields and reasons for unknown. Do not claim a full site audit from list sampling.
+- P1.4 Record acceptance evidence and limitations. A failure remains open with reproduction and severity, not silently converted to pass.
+
+'### Scale harness acceptance (0.5.0-rc.1)
+
+- Reproduce with `python -B experiments/scale_acceptance.py --pages 100000 --lanes 4 --output /new/local/fixture-directory`. The harness first proves durable pause/crash/restore parity and writes the actual frozen snapshot, then performs offline deep analysis and validates all exports. It writes atomic `status.json`, stage logs and combined `result.json` only on success. Keep raw evidence out of Git.
+- 500-page harness smoke passed: durable stage 21.657 s, analysis stage 4.844 s, 501 completed attempts including robots, 2 abandoned crash reservations, exact evidence parity, six validated exports. These results validate the harness, not the 100k gate. For larger runs the per-stage child deadline is 7,200 s; no durability settings are relaxed. An early 100k preflight was deliberately stopped in the isolated fixture after finding the prior 1,200 s test limit inadequate; it is not a completed acceptance run.
+
+## P2 — SEO accuracy and external comparison [OPEN]'
+
+- Matched URL samples and compatible settings against Screaming Frog (or another genuinely available independent crawler), plus deterministic fixtures with known expected results.
+- Audit HTTP, title/description/H1, canonical, indexing directives, redirects, internal links, depth and sitemap where applicable. Report denominators, evidence basis and real mismatches; distinguish unknown/not-run from PASS and compare identical source/DOM settings. Never assume an unavailable comparator has been executed.
+- Triage reproducible discrepancies; maintain versioned rule/engine identity; preserve earlier reports and decisions.
+
+## P3 — final optimization and quality [OPEN]
+
+- Resolve P1/P2 release-blocking defects. Profile measured hotspots, then optimize; Rust, async transport, DuckDB/Polars and other dependencies are optional only on measured benefit.
+- Practical UX review, component/style consolidation where it improves consistency, keyboard and manual accessibility review (automated axe is not full WCAG conformance).
+- Recheck graph budgets and render behavior, separate scope/evidence from arbitrary health scores. No blanket exemption for blocked resources. Keep adaptive mode experimental until representative evidence supports a broader claim.
+- Repeat affected tests and acceptance, keep changelog and technical documentation synchronized.
+
+## P4 — stable 1.0 [OPEN]
+
+- Acceptance report with remaining limitations and explicit release criteria. Clean builds, Windows/Linux CI, browser smoke, backup/restore and cross-engine upgrade tests. Validate any additionally advertised platform; otherwise disclose unverified platforms.
+- Version consistency, release notes, user installation/upgrade guide, verified package, published release. Do not release as stable while unresolved release-blocking correctness/data-loss/safety problems remain.
+- No automatic replacement of the user's existing working instance or data. Use verified backup/rollback procedure.
+
+## Working rules
+
+P0 through P4 are ordered gates, not a date estimate. Parallel independent checks are allowed only if they do not affect measurements. Synthetic and live results must remain clearly separated. Keep evidence in the repository as anonymized aggregates and reproducible scripts; raw captures, logs and private workspace paths stay local. Update the status and evidence at each completed gate.

@@ -103,8 +103,16 @@ def main():
     p.add_argument("--source",type=Path,required=True)
     p.add_argument("--scratch",type=Path,required=True)
     p.add_argument("--profile",choices=("quick","standard","deep"),default="deep")
+    p.add_argument("--output",type=Path,help="Retain workspace and acceptance result in a new directory")
     args=p.parse_args()
-    with TemporaryDirectory(dir=args.scratch,prefix="analysis-acceptance-") as tmp:
-        print(json.dumps(measure_snapshot(args.source.resolve(),Path(tmp)/"workspace",args.profile),indent=2),flush=True)
+    if args.output is not None:
+        output=args.output.resolve()
+        output.mkdir(parents=True,exist_ok=False)
+        result=measure_snapshot(args.source.resolve(),output/"workspace",args.profile)
+        (output/"result.json").write_text(json.dumps(result,indent=2),encoding="utf-8")
+        print(json.dumps(result,indent=2),flush=True)
+    else:
+        with TemporaryDirectory(dir=args.scratch,prefix="analysis-acceptance-") as tmp:
+            print(json.dumps(measure_snapshot(args.source.resolve(),Path(tmp)/"workspace",args.profile),indent=2),flush=True)
 
 if __name__=="__main__":main()

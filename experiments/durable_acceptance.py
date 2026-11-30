@@ -34,7 +34,7 @@ def profile(n,lanes):
                    resources=False,probe_sitemap=False,max_discovered=n+20)
 
 
-def child(root,n,lanes,mode,threshold):
+def child(root,n,lanes,mode,threshold,snapshot=None):
     path=root/"crawl.sqlite"
     if not (root/"fixture-only.marker").is_file():
         raise ValueError("refusing non-fixture directory")
@@ -76,7 +76,7 @@ def child(root,n,lanes,mode,threshold):
                     os._exit(CRASH_EXIT)
             crawl._apply_finish=interrupted
         result=run_concurrent(crawl,factory,max_requests=n+20,
-                    deadline=monotonic()+1200,stop_requested=lambda:"paused" if paused else None,
+                    deadline=monotonic()+(1200 if n<=10000 else 7200),stop_requested=lambda:"paused" if paused else None,
                     on_progress=progress)
         progress_state=progress_from_db(crawl.db)
         output={"event":"child_result","mode":mode,"seconds":monotonic()-t,
@@ -92,6 +92,14 @@ def child(root,n,lanes,mode,threshold):
             assert report["complete"] and len(pages)==n and status==expected
             output.update(digest=report_digest(report),status=dict(status),edges=len(report["links"]),
                           html_pages=report["html_pages"],peak_rss_bytes=peak_rss())
+            if snapshot is not None:
+                from crawler_cli import VERSION
+                from workspace_app.artifacts import atomic_json
+                report.update(crawler_version=VERSION,rendering="static_html")
+                t_snapshot=monotonic()
+                atomic_json(snapshot,report)
+                output["snapshot_seconds"]=monotonic()-t_snapshot
+                output["snapshot_bytes"]=snapshot.stat().st_size
         print(json.dumps(output),flush=True)
     return 0
 
@@ -139,9 +147,10 @@ def backup(source,destination):
         dst.close();src.close()
 
 
-def run_child(root,n,lanes,mode,threshold):
+def run_child(root,n,lanes,mode,threshold,snapshot=None):
     cmd=[sys.executable,"-B",str(Path(__file__).resolve()),"--child",mode,
          "--root",str(root),"--pages",str(n),"--lanes",str(lanes),"--threshold",str(threshold)]
+    if snapshot is not None:cmd.extend(["--snapshot",str(snapshot)])
     marker=None
     start=monotonic()
     with subprocess.Popen(cmd,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,
@@ -157,11 +166,11 @@ def run_child(root,n,lanes,mode,threshold):
     return {**marker,"process_seconds":monotonic()-start}
 
 
-def acceptance(root,n,lanes):
+def acceptance(root,n,lanes,snapshot=None):
     (root/"fixture-only.marker").write_text("synthetic durable acceptance\n",encoding="utf-8")
     path=root/"crawl.sqlite"
     start=monotonic()
-    reference=synthetic_crawl(root,n,1,False,0,180)
+    reference=synthetic_crawl(root,n,1,False,0,600)
     print(json.dumps({"event":"reference","pages":n,"digest":reference["digest"]}),flush=True)
     pause=run_child(root,n,lanes,"pause",max(100,n//4))
     assert pause["reason"]=="paused"
@@ -192,7 +201,7 @@ def acceptance(root,n,lanes):
     assert broken["progress"]["dispatch_summary"]["reserved"]==len(broken["leases"])
     print(json.dumps({"event":"crash_verified","committed_attempts":broken["attempts"],
                       "abandoned_leases":len(broken["leases"]),"rolled_back_task":crash["task_id"]}),flush=True)
-    resumed=run_child(root,n,lanes,"resume",0)
+    resumed=run_child(root,n,lanes,"resume",0,snapshot=snapshot)
     final=checkpoint(path)
     assert_retained(paused,final);assert_retained(broken,final)
     assert final["progress"]["queue_drained"] and final["attempts"]==n+1
@@ -222,13 +231,25 @@ def main():
     p.add_argument("--child",choices=("pause","crash","resume"))
     p.add_argument("--root",type=Path)
     p.add_argument("--threshold",type=int,default=0)
+    p.add_argument("--output",type=Path,help="New directory retaining fixture DB, backup and results")
+    p.add_argument("--snapshot",type=Path,help="New output file with final synthetic snapshot")
     args=p.parse_args()
-    if not 500<=args.pages<=10000:p.error("fixture bounds 500..10000")
+    if not 500<=args.pages<=100000:p.error("fixture bounds 500..100000")
     if args.child:
-        return child(args.root,args.pages,args.lanes,args.child,args.threshold)
-    if args.scratch is None:p.error("scratch directory required")
-    with tempfile.TemporaryDirectory(dir=args.scratch,prefix="durable-acceptance-") as folder:
-        print(json.dumps(acceptance(Path(folder),args.pages,args.lanes),indent=2),flush=True)
+        return child(args.root,args.pages,args.lanes,args.child,args.threshold,args.snapshot)
+    if args.snapshot is not None:
+        args.snapshot=args.snapshot.resolve()
+        if args.snapshot.exists():p.error("snapshot destination already exists")
+    if args.output is not None:
+        root=args.output.resolve()
+        root.mkdir(parents=True,exist_ok=False)
+        result=acceptance(root,args.pages,args.lanes,args.snapshot)
+        (root/"result.json").write_text(json.dumps(result,indent=2),encoding="utf-8")
+        print(json.dumps(result,indent=2),flush=True)
+    else:
+        if args.scratch is None:p.error("scratch directory required")
+        with tempfile.TemporaryDirectory(dir=args.scratch,prefix="durable-acceptance-") as folder:
+            print(json.dumps(acceptance(Path(folder),args.pages,args.lanes,args.snapshot),indent=2),flush=True)
     return 0
 
 if __name__=="__main__":raise SystemExit(main())
