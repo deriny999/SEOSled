@@ -153,6 +153,34 @@ def issue_overview(workspace,analysis_id):
             "actionable":counts["open"]+counts["in_progress"]}
 
 
+def link_target_review(workspace,analysis_id,*,limit=500):
+    """Read-only bounded list of targets without a final recorded HTTP code.
+    It does not assert that a request was never attempted, or launch a crawl."""
+    from crawler import origin
+    if type(limit) is not int or not 1<=limit<=500:
+        raise ValueError("link target review limit must be 1..500")
+    analysis,path=index_path(workspace,analysis_id)
+    run=workspace.get("run",analysis["run_id"])
+    site=workspace.get("site",run["site_id"])
+    scope=origin(site["seed"])
+    with open_index(path) as db,bounded_query(db):
+        rows=db.execute("""SELECT target,COUNT(*) AS pairs FROM result
+            WHERE status='UNKNOWN' AND rule_id='link.target' AND target IS NOT NULL
+            AND CASE WHEN json_valid(evidence) THEN json_type(evidence,'$.http_status') END='null'
+            GROUP BY target ORDER BY pairs DESC,target LIMIT ?""",(limit+1,)).fetchall()
+    targets=[];excluded=0
+    for row in rows[:limit]:
+        url=row["target"]
+        if (not isinstance(url,str) or len(url)>8192 or any(ord(c)<32 or ord(c)==127 for c in url)
+                or origin(url)!=scope):
+            excluded+=1
+            continue
+        targets.append({"url":url,"pairs":row["pairs"]})
+    return {"analysis_id":analysis["id"],"targets":targets,"limit":limit,
+            "truncated":len(rows)>limit,"excluded":excluded,
+            "basis":"unknown_link_target_without_final_http"}
+
+
 def results(workspace,analysis_id,*,status="FAIL",rule_id=None,severity=None,query="",after_id="",limit=100,group_id=None,workflow_state=None,category=None):
     if (status not in {*STATES,"all"} or severity not in {None,*SEVERITIES}
             or rule_id not in {None,*RULES} or workflow_state not in {None,*WORKFLOW_STATES}
@@ -289,7 +317,7 @@ def recheck(workspace,analysis_id,finding_ids,group_ids,request_id):
     if not targets:
         raise ValueError("no eligible same-origin URL to recheck")
     config={**site["defaults"],**{key:run["config"].get(key,default) for key,default in
-            (("rendering","static"),("render_timeout",60.0),("render_wait",1.0),("render_max_requests",40),("render_data_urls",[]),("concurrency",1))},
+            (("rendering","static"),("render_strategy","full"),("render_timeout",60.0),("render_wait",1.0),("render_max_requests",40),("render_data_urls",[]),("concurrency",1))},
             "mode":"list","entry_urls":sorted(targets),"sitemap_urls":[],
             "probe_sitemap":False,"canonical_targets":True,"max_pages":None,"max_assets":None,
             "resources":("resource.http" in rules) or run["config"].get("resources",False),

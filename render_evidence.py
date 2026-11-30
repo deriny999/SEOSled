@@ -7,6 +7,7 @@ silently treated as harmless. Older snapshots remain untouched.
 from __future__ import annotations
 
 from collections import Counter
+from render_strategy import resource_priority,resource_hint
 
 
 def _object(value):
@@ -97,16 +98,33 @@ def inspect_render_evidence(task):
         if status in {"complete","partial"} and info.get("basis")=="rendered_html" and _object(info.get("capture")).get("reason") in (None,"captured"):
             source=_view(info.get("initial"),"source_html")
             dom=_view(observation,"isolated_dom")
-        elif not info or (status=="fallback" and info.get("basis")=="static_html"):
+        elif not info or (status in {"fallback","source_only"} and info.get("basis")=="static_html"):
             source=_view(observation,"source_html")
     denied=_items(info.get("denied"))
     blocked=_items(info.get("blocked_resources"))
     errors=_items(info.get("errors"))
     captures=_object(info.get("capture"))
-    if not info:
+    final_url=captures.get("final_url")
+    if dom is not None:
+        if isinstance(final_url,str) and final_url and final_url!=task.get("url"):
+            address_verification="different_url"
+            # Explicitly contradictory capture cannot be attributed to this URL.
+            dom=None
+        elif captures.get("reason")=="captured" and final_url==task.get("url") and isinstance(final_url,str):
+            address_verification="verified_same_url"
+        else:
+            address_verification="legacy_unverified"
+    elif not info or status=="source_only":address_verification="not_run"
+    elif status=="fallback":address_verification="unavailable"
+    else:address_verification="unknown"
+    if address_verification=="different_url":
+        capture_state="unavailable"
+    elif not info:
         capture_state="not_run"
     elif dom is not None:
         capture_state="captured"
+    elif status=="source_only":
+        capture_state="not_run"
     elif status=="fallback":
         capture_state="unavailable"
     else:
@@ -126,15 +144,18 @@ def inspect_render_evidence(task):
         "diagnostics_incomplete":info.get("diagnostics_incomplete") is True,
     }
     # Include only stored samples. Raw observations retain the complete bounded log.
-    return {"version":2,"http_status":task.get("http_status"),"render_status":status if info else "not_run",
+    return {"version":3,"decision":info.get("decision") if isinstance(info.get("decision"),dict) else None,"http_status":task.get("http_status"),"render_status":status if info else "not_run",
             "field_observations":field_observations(source,dom,status),
             "blocked_navigation":blocked_navigation(info),
             "source":source,"dom":dom,
-            "dom_capture":{"state":capture_state,"reason":reason,
+            "dom_capture":{"state":capture_state,"reason":"document_url_changed" if address_verification=="different_url" else reason,
+                           "address_verification":address_verification,
                            "final_url":captures.get("final_url")},
             "dependency_coverage":"complete_within_isolation" if status=="complete" and dom is not None
-                                  else "limited" if info else "not_run",
+                                  else "limited" if info and status!="source_only" else "not_run",
             "diagnostics":diagnostics,
+            "replay_recovery":info.get("replay_recovery") if isinstance(info.get("replay_recovery"),dict) else None,
+            "review_priorities":dict(Counter(resource_priority(x) for x in blocked)),
             "changes":{key:source["fields"][key]!=dom["fields"][key]
                        if source["fields"][key] is not None and dom["fields"][key] is not None else None
                        for key in _FIELDS} if source is not None and dom is not None else None}

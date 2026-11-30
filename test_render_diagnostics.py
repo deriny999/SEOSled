@@ -15,11 +15,11 @@ SEED="https://fixture.test/"
 HTML={"content-type":"text/html"}
 
 
-def info(status="partial",**kwargs):
+def info(status="partial",page_url=SEED,**kwargs):
     return {"status":status,"basis":"static_html" if status=="fallback" else "rendered_html",
             "reason":"blocked_or_incomplete" if status=="partial" else "isolated_replay",
             "initial":{"titles":["A"],"h1":[],"canonical":[]},
-            "capture":{"reason":"captured","final_url":SEED},
+            "capture":{"reason":"captured","final_url":page_url},
             "blocked_resources":[],"denied":[],"errors":[],"events_truncated":False,**kwargs}
 
 
@@ -31,7 +31,7 @@ def task(identifier,data,**extra):
 class RenderDiagnosticTests(unittest.TestCase):
     def test_observed_fields_are_not_successful_checks(self):
         t=task(1,{"titles":["A"],"h1":["","B"],"descriptions":[],"canonical":[""],
-                 "rendering":info()})
+                 "rendering":info(page_url=SEED+"1")})
         e=inspect_render_evidence(t)
         self.assertEqual(e["field_observations"]["titles"],
                          {"source":"present","dom":"present","relation":"same","basis":"isolated_partial"})
@@ -63,9 +63,9 @@ class RenderDiagnosticTests(unittest.TestCase):
         db.execute("CREATE TABLE task(id INTEGER PRIMARY KEY,kind TEXT,url TEXT,state TEXT,http_status INTEGER,reason TEXT,observation TEXT)")
         block={"type":"script","url":"https://outside.test/tag.js"}
         old={"type":"document","url":SEED+"next"}
-        rows=[task(1,{"titles":["A"],"h1":[],"rendering":info(blocked_resources=[block,block])}),
-              task(2,{"titles":["B"],"rendering":info(blocked_resources=[block,{"type":"image","url":SEED+"image.png"}])}),
-              task(3,{"titles":["A"],"rendering":info("complete")}),
+        rows=[task(1,{"titles":["A"],"h1":[],"rendering":info(page_url=SEED+"1",blocked_resources=[block,block])}),
+              task(2,{"titles":["B"],"rendering":info(page_url=SEED+"2",blocked_resources=[block,{"type":"image","url":SEED+"image.png"}])}),
+              task(3,{"titles":["A"],"rendering":info("complete",page_url=SEED+"3")}),
               task(4,{"titles":["A"],"rendering":info("fallback",blocked_resources=[old],
                    capture={"reason":"document_url_changed","final_url":SEED+"next"},events_truncated=True)}),
               task(5,{}),task(6,{},http_status=404,reason="http_response")]
@@ -81,6 +81,7 @@ class RenderDiagnosticTests(unittest.TestCase):
         self.assertEqual(r["blocked_type_pages"]["script"],2)
         self.assertEqual(r["blocked_scope_pages"]["outside_origin"],2)
         self.assertEqual(r["log_counts"]["legacy_ambiguous"],1)
+        self.assertEqual(r["capture_address_counts"],{"verified_same_url":3,"unavailable":1,"unknown":1})
         self.assertEqual(r["fallback_reasons"]["document_url_changed"],1)
         self.assertEqual(r["partial_fields"]["titles"]["relation"],{"same":1,"different":1})
         self.assertEqual(r["navigation_frame_pages"],{"unknown":1})

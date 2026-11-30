@@ -322,6 +322,7 @@ class Workspace:
             plan=db.execute("SELECT analysis_id,selection FROM recheck_plan WHERE run_id=?",(run["id"],)).fetchone()
             if plan:
                 run["recheck_plan"]={"analysis_id":plan["analysis_id"],**json.loads(plan["selection"])}
+        run["engine_blocked"]=not run["imported"] and run["state"] not in SEALED and run["engine_version"]!=ENGINE_VERSION
         # Read durable counters directly for recoverable states; never turn a
         # missing or corrupt file into an empty completed crawl.
         if run["state"] in RESUMABLE or run["state"] in WORKING:
@@ -352,6 +353,8 @@ class Workspace:
             state=run["state"]
             if run["imported"]:
                 raise ValueError("imported history cannot be resumed")
+            if run["engine_version"]!=ENGINE_VERSION and action in {"resume","finish","prioritize"}:
+                raise ValueError("crawl engine version differs; use the previous engine on a backup copy or start a new crawl")
             config=run["config"]
             if action=="pause" and state in {"queued","running"}:
                 new="paused" if state=="queued" else "pause_requested"
@@ -454,14 +457,20 @@ class Workspace:
             comparisons=[row_dict(r) for r in db.execute(
                 "SELECT comparison.*,site.name AS site_name FROM comparison JOIN run ON comparison.after_id=run.id JOIN site ON run.site_id=site.id WHERE comparison.state IN ('queued','running','failed') ORDER BY comparison.created"
             )]
+        for run in runs:
+            run["engine_blocked"]=not run["imported"] and run["engine_version"]!=ENGINE_VERSION
+        for item in analysis+comparisons:
+            item["engine_blocked"]=item["state"] in {"queued","running"} and item["engine_version"]!=ENGINE_VERSION
         return {"runs":runs,"analyses":analysis,"comparisons":comparisons}
 
     def has_work(self):
         with self.read() as db:
             return bool(db.execute(
-                """SELECT 1 FROM run WHERE state IN ('queued','stop_queued','running','pause_requested','stop_requested','finalizing')
-                   UNION ALL SELECT 1 FROM analysis WHERE state IN ('queued','running')
-                   UNION ALL SELECT 1 FROM comparison WHERE state IN ('queued','running') LIMIT 1"""
+                """SELECT 1 FROM run WHERE state IN ('running','pause_requested','stop_requested','finalizing')
+                      OR (state IN ('queued','stop_queued') AND engine_version=?)
+                   UNION ALL SELECT 1 FROM analysis WHERE state='running' OR (state='queued' AND engine_version=?)
+                   UNION ALL SELECT 1 FROM comparison WHERE state='running' OR (state='queued' AND engine_version=?) LIMIT 1""",
+                (ENGINE_VERSION,ENGINE_VERSION,ENGINE_VERSION)
             ).fetchone())
 
     def task_page(self,run_id,*,after_id=0,limit=100,kind="page",query="",state=None,http="all",rendering="all",sort="id",direction="asc",search_by="url"):

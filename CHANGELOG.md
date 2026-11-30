@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.5.0-rc.1 — Hybrid Rendering 2.0
+
+- All dev.1–dev.3 changes: opt-in adaptive rendering, bounded resource priority and replay resilience, capture-address provenance, positive HTTP canonical/link evidence, expanded graph and target-review export.
+- Explicit engine upgrade guard: preserve but do not execute queued jobs of other engine versions; reject mixed-engine crawl resume/finish. New calculations use separate identities, and historical results remain readable.
+- No claim of full DOM coverage or general UNKNOWN reduction. See docs/hybrid-rendering-05.md and experiments/engine_upgrade_acceptance.py.
+
+## 0.5.0-dev.3 — scaled graph and targeted HTTP review (development)
+
+- Graph sample tiers up to 100k saved page tasks / 500k link occurrences, streamed aggregation and directional cluster table.
+- Read-only ranked TXT review of up to 500 unknown link targets without final HTTP response.
+- Bounded live paired comparison and positive partial-DOM link failure confirmation, synthetic graph-scale benchmark. Engine identity retained at dev.2.
+
+## 0.5.0-dev.2 — replay resilience and link evidence (development)
+
+- Prioritize approved scripts/data before media under the same dependency budget.
+- Preserve earlier verified partial DOM after a later worker failure; never substitute a document from another address.
+- Detect observed internal link target errors despite incomplete DOM without manufacturing PASS; preserve source-link evidence in comparison.
+- Show capture-address verification, replay failure details and limited source evidence in diagnostics and findings.
+- Historical review and real Chromium regression; see docs/hybrid-rendering-05.md. Not a release.
+
+## 0.5.0-dev.1 ? Hybrid Rendering 2.0 (development)
+
+- Experimental adaptive source triage with explicit DOM-not-run evidence, preserved strategy in rechecks/comparisons, and unchanged default full JS strategy.
+- Exact declared same-origin ICO replay under existing isolation and transport policies.
+- Resource review priorities, bounded recheck TXT samples, and positive HTTP canonical evidence independent of DOM completeness.
+- Controlled Chromium and bounded real-site acceptance. See docs/hybrid-rendering-05.md. Not a published release.
+
 ## 0.4.0-rc.1 — Nexus Professional
 
 - Independent snapshot views, configurable theme/density, command palette and collapsible sidebar.

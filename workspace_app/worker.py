@@ -108,6 +108,8 @@ def process_run(workspace, run_id, *, fetch_factory=default_fetch, finish_only=F
     directory=workspace.run_dir(run)
     if run["imported"] or run["state"] in SEALED:
         raise ValueError("historical snapshots are immutable")
+    if run["engine_version"]!=ENGINE_VERSION:
+        raise ValueError("crawl engine version differs; continuation is blocked")
     if (directory/"snapshot.json").exists():
         raise ValueError("unpublished snapshot requires recovery")
     directory.mkdir(parents=True,exist_ok=True)
@@ -206,12 +208,12 @@ def _claim_job(workspace):
     with workspace.write() as db:
         # A finished crawl's first analysis becomes available promptly.
         for table in ("analysis","comparison"):
-            row=db.execute("SELECT id FROM "+table+" WHERE state='queued' ORDER BY created,id LIMIT 1").fetchone()
+            row=db.execute("SELECT id FROM "+table+" WHERE state='queued' AND engine_version=? ORDER BY created,id LIMIT 1",(ENGINE_VERSION,)).fetchone()
             if row:
                 db.execute("UPDATE "+table+" SET state='running' WHERE id=?",(row[0],))
                 return table,row[0],False
-        row=db.execute("""SELECT id,state FROM run WHERE state IN ('queued','stop_queued')
-                          ORDER BY priority DESC,queued,id LIMIT 1""").fetchone()
+        row=db.execute("""SELECT id,state FROM run WHERE state IN ('queued','stop_queued') AND engine_version=?
+                          ORDER BY priority DESC,queued,id LIMIT 1""",(ENGINE_VERSION,)).fetchone()
         if row:
             db.execute("""UPDATE run SET state='running',started=COALESCE(started,?),heartbeat=?
                           WHERE id=?""",(time(),time(),row["id"]))

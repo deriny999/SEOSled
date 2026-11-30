@@ -95,7 +95,7 @@ export function MissionControl({run}: {run: Run}) {
     </div>
     {jsMode&&renderCounts&&(Object.keys(renderCounts).length>0||run.coverage?.html_pages===0)?<div className="nexus-render-summary">
       <h4>Покрытие рендеринга</h4><span>Полный DOM: <b>{count(renderCounts.complete??0)}</b></span>
-      <span>Частичный: <b>{count(renderCounts.partial??0)}</b></span><span>Fallback: <b>{count(renderCounts.fallback??0)}</b></span>
+      <span>Частичный: <b>{count(renderCounts.partial??0)}</b></span><span>Fallback: <b>{count(renderCounts.fallback??0)}</b></span>{renderCounts.source_only!==undefined&&<span>DOM не запускался: <b>{count(renderCounts.source_only)}</b></span>}
     </div>:<div className="nexus-render-summary"><h4>JavaScript</h4><span>{staticMode?"Браузерный рендеринг не выполнялся":jsMode?"Итоговая сводка DOM пока недоступна":"Режим исторического снимка не подтверждён"}</span></div>}
     <div className="nexus-diagnostics">
       {running&&activeTasks.length>0&&<div className="nexus-active-list"><b>Активные задания</b>{activeTasks.map((task,i)=><p key={task.kind+":"+task.url+":"+i}>{kindNames[task.kind]??task.kind} · {task.url}</p>)}</div>}

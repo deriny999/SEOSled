@@ -330,6 +330,7 @@ def build_dashboard(report: dict, audit: dict) -> str:
     render_counts = _object(report.get("rendering_counts"))
     render_note = ("Изолированный JavaScript; полный DOM: "+str(render_counts.get("complete",0))+
                    "; частичный DOM: "+str(render_counts.get("partial",0))+"; fallback: "+str(render_counts.get("fallback",0))
+                   + ("; DOM не запускался: "+str(render_counts["source_only"]) if "source_only" in render_counts else "")
                    if rendering=="isolated_javascript" else "Статический HTML")
     links = _object(audit.get("links"))
     broken, redirects = links.get("broken_404"), links.get("redirects")

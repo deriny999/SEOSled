@@ -19,7 +19,7 @@ export const validSize=(v:unknown):v is 50|100|200=>v===50||v===100||v===200;
 function validFilters(v:unknown):v is Filters{
  if(!v||typeof v!=="object")return false;
  const f=v as Partial<Filters>;
- return typeof f.kind==="string"&&["all","page","asset","robots","sitemap"].includes(f.kind)&&typeof f.state==="string"&&["","done","failed","pending","leased","skipped"].includes(f.state)&&typeof f.http==="string"&&httpFilters.includes(f.http)&&typeof f.rendering==="string"&&["all","complete","partial","fallback","unrecorded"].includes(f.rendering)&&typeof f.query==="string"&&f.query.length<=512&&["url","title","both"].includes(f.searchBy??"");
+ return typeof f.kind==="string"&&["all","page","asset","robots","sitemap"].includes(f.kind)&&typeof f.state==="string"&&["","done","failed","pending","leased","skipped"].includes(f.state)&&typeof f.http==="string"&&httpFilters.includes(f.http)&&typeof f.rendering==="string"&&["all","complete","partial","fallback","source_only","unrecorded"].includes(f.rendering)&&typeof f.query==="string"&&f.query.length<=512&&["url","title","both"].includes(f.searchBy??"");
 }
 function validViews(v:unknown):v is ExplorerView[]{
  return Array.isArray(v)&&v.length<=20&&v.every(x=>x&&typeof x.id==="string"&&x.id.length<=80&&typeof x.name==="string"&&x.name.trim().length>0&&x.name.length<=60&&validFilters(x.filters)&&Object.hasOwn(sortLabels,x.sort)&&["asc","desc"].includes(x.direction)&&validColumns(x.columns)&&validWidths(x.widths)&&validSize(x.pageSize))&&new Set(v.map(x=>x.id)).size===v.length;

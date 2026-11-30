@@ -93,6 +93,10 @@ class WorkspaceBrowserTests(unittest.TestCase):
                     expect(page.get_by_role("button",name="Запустить новый обход",exact=True)).to_be_visible()
                     page.get_by_label("Рендеринг",exact=True).select_option("javascript")
                     expect(page.get_by_label("Параллельные HTTP-задания").locator("option")).to_have_count(2)
+                    expect(page.get_by_label("Стратегия JavaScript")).to_have_value("full")
+                    page.get_by_label("Стратегия JavaScript").select_option("adaptive")
+                    expect(page.get_by_text("Страницы без обнаруженных сигналов выполнения",exact=False)).to_be_visible()
+                    page.get_by_label("Стратегия JavaScript").select_option("full")
                     page.get_by_label("Параллельные HTTP-задания").select_option("2")
                     page.get_by_label("Рендеринг",exact=True).select_option("static")
                     page.get_by_label("Параллельные HTTP-задания").select_option("3")
@@ -248,6 +252,9 @@ class WorkspaceBrowserTests(unittest.TestCase):
                     expect(page.get_by_text('"title": "Item 0"',exact=False).first).to_be_visible()
                     nav.get_by_role("button",name="Site Graph",exact=True).click()
                     expect(page.get_by_role("group",name="Кластеры URL и наблюдаемые связи")).to_be_visible()
+                    with page.expect_response(lambda r:"/graph-studio?" in r.url and "limit=100000" in r.url and r.status==200):
+                        page.get_by_label("Объём выборки").select_option("100000")
+                    expect(page.get_by_role("group",name="Кластеры URL и наблюдаемые связи")).to_be_visible()
                     page.locator(".pro-graph-node").first.focus()
                     page.keyboard.press("Enter")
                     expect(page.locator(".pro-graph-example").first).to_be_visible()
@@ -325,6 +332,12 @@ class WorkspaceBrowserTests(unittest.TestCase):
                     diag=page.get_by_role("region",name="Диагностика JavaScript")
                     expect(diag).to_contain_text("https://outside.test/tag.js")
                     expect(diag).to_contain_text("SEO-поля в частичном DOM")
+                    expect(diag).to_contain_text("Приоритет ручной перепроверки")
+                    with page.expect_download() as recheck_download:
+                        diag.get_by_role("button",name="Скачать TXT",exact=True).first.click()
+                    recheck_path=Path(folder)/"render-recheck.txt"
+                    recheck_download.value.save_as(recheck_path)
+                    self.assertTrue(recheck_path.read_text(encoding="utf-8").startswith("https://fixture.test/"))
                     diag.get_by_role("button",name="Открыть пример",exact=True).click()
                     expect(page.locator("#result-explorer-detail")).to_be_focused()
                     expect(page.locator(".nexus-inspector")).to_contain_text("Частичное наблюдение")

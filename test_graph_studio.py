@@ -1,6 +1,7 @@
 """Bounded graph studio never infers links outside the stored sample."""
 import sqlite3
 import unittest
+from unittest.mock import patch
 from workspace_app.graph_studio import graph_studio
 
 class GraphStudioTests(unittest.TestCase):
@@ -53,6 +54,33 @@ class GraphStudioTests(unittest.TestCase):
         self.assertEqual(sum(c["pages"] for c in r["clusters"]),250)
         self.assertTrue(r["edges_truncated"])
         self.assertEqual(r["sampled_occurrences"],10000)
+
+    def test_expanded_graph_streams_counts_and_caps(self):
+        self.db.execute("PRAGMA query_only=OFF")
+        self.db.executemany("INSERT INTO task VALUES(?,?,?,?)",[(i,"page",f"https://fixture.test/catalog/{i}",200) for i in range(6,12006)])
+        self.db.executemany("INSERT INTO edge VALUES(?,?,?,?,?)",[(i,j,"link","https://fixture.test/catalog/a",1) for i in range(6,12006) for j in range(5)])
+        self.db.commit()
+        self.db.execute("PRAGMA query_only=ON")
+        r=graph_studio(self.db,limit=10000)
+        self.assertEqual(r["total_saved_pages"],12004)
+        self.assertEqual(r["sampled_pages"],10000)
+        self.assertTrue(r["pages_truncated"])
+        self.assertEqual(r["edge_limit"],50000)
+        self.assertEqual(r["sampled_occurrences"],49984)
+        self.assertFalse(r["edges_truncated"])
+        self.assertEqual(sum(x["occurrences"] for x in r["links"])+r["outside_sample_occurrences"],r["sampled_occurrences"])
+        r=graph_studio(self.db,limit=50000)
+        self.assertEqual(r["sampled_pages"],12004)
+        self.assertFalse(r["pages_truncated"])
+        self.assertEqual(r["sampled_occurrences"],60004)
+        self.assertEqual(sum(x["pages"] for x in r["clusters"]),12004)
+        self.assertFalse(r["page_byte_limit_reached"])
+        with patch("workspace_app.graph_studio.ADDRESS_BUDGET",300):
+            capped=graph_studio(self.db,limit=10000)
+        self.assertTrue(capped["page_byte_limit_reached"])
+        self.assertTrue(capped["pages_truncated"])
+        self.assertLess(capped["sampled_pages"],10000)
+        self.assertEqual(sum(x["occurrences"] for x in capped["links"])+capped["outside_sample_occurrences"],capped["sampled_occurrences"])
 
     def test_missing_index_and_invalid_parameters(self):
         self.db.execute("PRAGMA query_only=OFF")

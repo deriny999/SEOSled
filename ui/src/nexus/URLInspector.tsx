@@ -11,11 +11,14 @@ type Fields = {
 };
 type Evidence = {
   version: number;
+  decision?:{strategy:string;action:string;reason:string}|null;
+  replay_recovery?:{captured_pass:number;failed_pass:number;reason:string}|null;
+  review_priorities?:Record<string,number>;
   http_status: number | null;
   render_status?: string | null;
   source?: {basis: string; fields: Fields} | null;
   dom?: {basis: string; fields: Fields} | null;
-  dom_capture: {state:string; reason?:string|null; final_url?:string|null};
+  dom_capture: {state:string; address_verification?:string; reason?:string|null; final_url?:string|null};
   dependency_coverage: string;
   diagnostics: {
     blocked_types?: Record<string,number>|null;
@@ -32,7 +35,7 @@ type Evidence = {
 type Inspection = {url?:string;kind?:string;state?:string;http_status?:number|null;attempts?:number;reason?:string;render_evidence?:Evidence;};
 
 const labels: Record<string,string>={
-  complete:"Полный в изоляции",partial:"Частичный DOM",fallback:"Статический fallback",
+  complete:"Полный в изоляции",partial:"Частичный DOM",fallback:"Статический fallback",adaptive_dom_not_run:"DOM не запускался по выборочной стратегии",replay_recovered_partial:"Сохранён предыдущий проход DOM",
   not_run:"Не запускался",captured:"DOM получен",unavailable:"DOM недоступен",unknown:"Неизвестно",
   complete_within_isolation:"Полное в рамках изоляции",limited:"Ограниченное",
   document_url_changed:"Изменился адрес документа",document_size_limit:"Лимит размера DOM",
@@ -97,6 +100,10 @@ export function URLInspector({detail}:{detail:unknown}) {
         {e.dom_capture.reason&&<span>Диагностика: <b>{local(e.dom_capture.reason)}</b></span>}
         {e.dom_capture.final_url&&e.dom_capture.final_url!==task.url&&<span>Адрес после выполнения: <b>{e.dom_capture.final_url}</b></span>}
       </div>
+      {e.dom_capture.address_verification==="legacy_unverified"&&<p className="notice small">Исторический DOM: конечный адрес захвата не подтверждён сохранённым журналом. Это наблюдение прежнего движка, а не новая проверка соответствия URL.</p>}
+      {e.dom_capture.address_verification==="different_url"&&<p className="notice small">Адрес захваченного документа отличается от проверяемого URL. Его DOM не используется в этой карточке.</p>}
+      {e.replay_recovery&&<p className="notice small">Сохранён DOM прохода {e.replay_recovery.captured_pass}; проход {e.replay_recovery.failed_pass} не завершился ({e.replay_recovery.reason}). Это промежуточное наблюдение, не итоговый полный DOM.</p>}
+      {e.decision&&<p className="nexus-note">Стратегия: {e.decision.strategy==="adaptive"?"выборочный DOM":"полный DOM"} · {e.decision.action==="source_only"?"сохранён исходный HTML без запуска браузера":"назначен запуск браузера"} ({e.decision.reason}).</p>}
       {(e.source||e.dom)&&<>
         <h4>Исходный HTML и наблюдаемый DOM</h4>
         <div className="table-wrap" tabIndex={0} aria-label="SEO evidence table"><table className="nexus-evidence-table">
@@ -113,7 +120,7 @@ export function URLInspector({detail}:{detail:unknown}) {
       </>}
       {!!e.blocked_navigation?.length&&<><h4>Заблокированные переходы</h4><p className="nexus-note">Зафиксированные браузером попытки. Не подтверждают HTTP-редирект или доступность цели.</p><div className="table-wrap" tabIndex={0} aria-label="SEO evidence table"><table><thead><tr><th>Фрейм</th><th>Запрошенный URL</th></tr></thead><tbody>{e.blocked_navigation.map((x,i)=><tr key={i}><td>{local(x.frame)}</td><td className="url">{x.url}</td></tr>)}</tbody></table></div></>}
       {e.render_status!=="not_run"&&<><h4>Диагностика зависимостей</h4><div className="nexus-diagnostic-grid">
-        <Counts title="Блокировки в финальном replay" values={e.diagnostics.blocked_types}/>
+        <Counts title={e.replay_recovery?"Блокировки сохранённого промежуточного прохода":"Блокировки в финальном replay"} values={e.diagnostics.blocked_types}/>
         <Counts title="Причины отказа в загрузке" values={e.diagnostics.denied_reasons}/>
         <Counts title="Ошибки браузера" values={e.diagnostics.error_types}/>
       </div>{e.diagnostics.diagnostics_incomplete&&<p className="nexus-warning nexus-note">Часть диагностических данных отсутствует или некорректна.</p>}{e.diagnostics.events_truncated&&<p className="nexus-warning nexus-note">{e.render_status==="fallback"&&e.diagnostics.event_log_version!==2?"Исторический флаг ограничения мог обозначать сбой захвата DOM; полнота журнала неизвестна.":"Журнал событий ограничен; показанные числа не являются полным счётчиком."}</p>}</>}

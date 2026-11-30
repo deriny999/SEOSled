@@ -1,5 +1,5 @@
 import {useEffect,useState,useRef} from "react";
-import {api,requestId,download} from "./api";
+import {api,requestId,download,saveBlob} from "./api";
 import type {Analysis,Run} from "./types";
 import "./nexus/nexus.css";
 import type {HealthFocus} from "./nexus/SEOHealth";
@@ -15,7 +15,7 @@ const decisionLabel:Record<string,string>={open:"Открыта",in_progress:"В
 type IssueOverview={analysis_id:string;counts:Record<string,number>;by_severity:Record<string,Record<string,number>>;total_fail:number;actionable:number};
 const categoryLabel:Record<string,string>={http:"HTTP",rendering:"Рендеринг",indexing:"Индексация",metadata:"Метаданные",canonical:"Canonical",links:"Ссылки",duplicates:"Дубли",content:"Контент",markup:"Разметка",resources:"Ресурсы",sitemap:"Sitemap",graph:"Структура"};
 const needsSpider=(id:string)=>["sitemap.invalid","sitemap.target","graph.orphan"].includes(id);
-const evidenceLabels:Record<string,string>={http_status:"HTTP-статус",source:"Источник",target:"Цель",status:"Статус",reason:"Причина",observed:"Наблюдение",title:"Title",titles:"Title",descriptions:"Description",h1:"H1",canonical:"Canonical",occurrences:"Вхождения",count:"Количество"};
+const evidenceLabels:Record<string,string>={http_status:"HTTP-статус",source:"Источник",target:"Цель",status:"Статус",reason:"Причина",observed:"Наблюдение",title:"Title",titles:"Title",descriptions:"Description",h1:"H1",canonical:"Canonical",occurrences:"Вхождения",count:"Количество",source_basis:"Источник ссылки",source_coverage:"Покрытие источника",basis:"Основание",dom_coverage:"Покрытие DOM"};
 const fmt=(x:number|undefined)=>x===undefined?"—":x.toLocaleString("ru-RU");
 function useRules(){
   const [rules,setRules]=useState<Record<string,Rule>>({});
@@ -28,8 +28,27 @@ function RuleText({rule}:{rule?:Rule}){
 function EvidenceSummary({row}:{row:Finding}){
   const entries=Object.entries(row.evidence??{});
   const display=(value:unknown):string=>value===null?"Нет наблюдения":typeof value==="boolean"?(value?"Да":"Нет"):typeof value==="object"?Array.isArray(value)?(value.length+" записей"):"Структурированные данные":String(value);
-  return <><div className="nexus-finding-evidence">{entries.slice(0,12).map(([k,v])=><div key={k}><small>{evidenceLabels[k]||k}</small><b>{display(v).slice(0,400)}</b></div>)}
+  const basis=row.evidence?.source_basis;
+  const limited=row.evidence?.source_coverage==="limited";
+  return <>{limited&&<p className="notice small">{basis==="isolated_partial"?"Ссылка зафиксирована в частичном DOM.":"Ссылка зафиксирована в исходном HTML."} HTTP-ответ или сетевой сбой цели проверяется отдельно. Полнота ссылок страницы не подтверждена.</p>}{row.evidence?.basis==="http_link"&&row.evidence?.dom_coverage==="limited"&&<p className="notice small">Доказательство из HTTP Link. Полнота DOM не подтверждена.</p>}<div className="nexus-finding-evidence">{entries.slice(0,12).map(([k,v])=><div key={k}><small>{evidenceLabels[k]||k}</small><b>{display(v).slice(0,400)}</b></div>)}
   {!entries.length&&<p className="muted small">Дополнительные поля доказательства не сохранены.</p>}</div><details><summary>Исходные доказательства (JSON)</summary><pre>{JSON.stringify(row.evidence,null,2)}</pre></details></>;
+}
+type TargetReview={analysis_id:string;targets:{url:string;pairs:number}[];limit:number;truncated:boolean;excluded:number};
+function LinkTargetReview({analysisId}:{analysisId:string}){
+  const [result,setResult]=useState<TargetReview|null>(null),[loading,setLoading]=useState(false),[error,setError]=useState("");
+  async function load(){
+    setLoading(true);setError("");
+    try{setResult(await api<TargetReview>("/analyses/"+analysisId+"/link-target-review"));}
+    catch(e){setResult(null);setError(e instanceof Error?e.message:String(e));}
+    finally{setLoading(false);}
+  }
+  return <details className="advanced"><summary>Цели ссылок без итогового HTTP-ответа</summary>
+    <p className="muted small">Выборка до 500 уникальных URL того же origin из сохранённых UNKNOWN по правилу link.target, сначала наиболее частые цели. Отсутствие итогового HTTP-кода не означает, что попытки запросов не было. Экспорт предназначен для отдельной List-проверки и ничего не запускает.</p>
+    <div className="actions"><button type="button" className="secondary" disabled={loading} onClick={()=>void load()}>{loading?"Чтение…":"Подготовить выборку целей"}</button>
+    <button type="button" className="secondary" disabled={!result?.targets.length||loading} onClick={()=>{if(result)saveBlob(new Blob([result.targets.map(x=>x.url).join("\n")+"\n"],{type:"text/plain;charset=utf-8"}),"link-targets-review.txt");}}>Скачать цели TXT</button></div>
+    {error&&<p role="alert" className="error">{error}</p>}{result&&<><p role="status" className="muted small">Подготовлено {fmt(result.targets.length)} URL. {result.truncated?"Достигнут лимит выборки. ":""}{result.excluded?"Исключено небезопасных или внешних адресов: "+result.excluded+". ":""}Показано до 12 примеров.</p>
+    {result.targets.length>0&&<div className="table-wrap" tabIndex={0} aria-label="Цели без HTTP-ответа"><table><thead><tr><th scope="col">Цель</th><th scope="col">Пар источник–цель</th></tr></thead><tbody>{result.targets.slice(0,12).map(r=><tr key={r.url}><td className="url">{r.url}</td><td>{fmt(r.pairs)}</td></tr>)}</tbody></table></div>}</>}
+  </details>;
 }
 function ErrorLine({error}:{error:string}){return error?<p role="alert" className="error">{error}</p>:null;}
 
@@ -112,6 +131,7 @@ export function FindingsPanel({analysis,run,onRun,focus}:{analysis:Analysis;run:
     <div className="severity-strip">{["high","medium","low","info"].map(key=>[key,summary.severity[key]] as const).map(([key,value])=><button key={key} className={"severity-filter "+key+(severity===key?" active":"")} onClick={()=>{setView("findings");setStatus("FAIL");setWorkflowState("");setSeverity(severity===key?"":key);reset();}}><span>{sevLabel[key]}</span><b>{fmt(value)}</b></button>)}</div>
     <p className="notice small">Находка — наблюдение или рекомендация, не всегда ошибка. Группы объединены по правилу и цели/значению; общий шаблон нужно подтвердить. Принятое исключение не меняет технический результат. UNKNOWN и NOT_RUN не считаются успешной проверкой.</p>
     <details><summary>Покрытие правил (PASS / FAIL / UNKNOWN / NOT_APPLICABLE / NOT_RUN)</summary><div className="table-wrap"><table><thead><tr><th>Правило</th>{["PASS","FAIL","UNKNOWN","NOT_APPLICABLE","NOT_RUN"].map(s=><th key={s}>{stateLabel[s]}</th>)}</tr></thead><tbody>{Object.entries(summary.by_rule).map(([id,values])=><tr key={id}><td><button className="link-button" onClick={()=>{setView("findings");setRuleId(id);setStatus("all");setWorkflowState("");setSeverity("");setGroup("");setCategory("");reset();}}>{rules[id]?.title||id}</button></td>{["PASS","FAIL","UNKNOWN","NOT_APPLICABLE","NOT_RUN"].map(s=><td key={s}>{fmt(values[s])}</td>)}</tr>)}</tbody></table></div></details>
+    <LinkTargetReview key={analysis.id} analysisId={analysis.id}/>
     <div className="actions"><button className={view==="findings"?"primary":"secondary"} onClick={()=>{setView("findings");reset();}}>Находки</button><button className={view==="groups"?"primary":"secondary"} onClick={()=>{setView("groups");setWorkflowState("");setGroup("");reset();}}>Группы задач</button></div>
     <div className="filters findings-filters"><select aria-label="Категория правил" value={category} onChange={e=>{setCategory(e.target.value);setRuleId("");setGroup("");reset();}}><option value="">Все категории правил</option>{Object.entries(categoryLabel).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select><select aria-label="Правило" value={ruleId} onChange={e=>{setRuleId(e.target.value);setGroup("");reset();}}><option value="">Все правила</option>{Object.values(rules).filter(r=>!category||r.category===category).map(r=><option key={r.id} value={r.id}>{r.title}</option>)}</select>{view==="findings"&&<>
       <select aria-label="Результат правила" value={status} onChange={e=>{setStatus(e.target.value);setWorkflowState("");reset();}}>{Object.entries(stateLabel).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select><select aria-label="Важность" value={severity} onChange={e=>{setSeverity(e.target.value);reset();}}><option value="">Любая важность</option>{Object.entries(sevLabel).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select><select aria-label="Рабочий статус" disabled={status!=="FAIL"} value={workflowState} onChange={e=>{setWorkflowState(e.target.value);reset();}}><option value="">Все решения</option>{Object.entries(decisionLabel).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select><input aria-label="Поиск находок" placeholder="URL или цель" maxLength={512} value={query} onChange={e=>{setQuery(e.target.value);reset();}}/></>}{group&&<button className="secondary" onClick={()=>{setGroup("");reset();}}>Снять группу</button>}</div>

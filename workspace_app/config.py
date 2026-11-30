@@ -97,7 +97,7 @@ def make_config(seed: str, options: dict | None = None) -> dict:
         "request_interval": 1.05, "timeout_seconds": 10.0, "max_attempts": 3, "max_discovered": 25000,
         "max_requests": 100000, "max_seconds": 86400, "max_asset_bytes": DEFAULT_ASSET_BYTES,
         "max_pages":None,"max_assets":None,
-        "rendering":"static","render_timeout":60.0,"render_wait":1.0,"render_max_requests":40,"render_data_urls":[],
+        "rendering":"static","render_strategy":"full","render_timeout":60.0,"render_wait":1.0,"render_max_requests":40,"render_data_urls":[],
         "analysis_profile": "standard", "reuse_connections": True, "reuse_responses": True,
         "concurrency":1,
     }
@@ -106,7 +106,7 @@ def make_config(seed: str, options: dict | None = None) -> dict:
     config = {**defaults, **options}
     if config["mode"] not in {"spider", "list"} or config["analysis_profile"] not in ANALYSIS_PROFILES:
         raise ValueError("invalid crawl or analysis profile")
-    if config["rendering"] not in {"static","javascript"}:
+    if config["rendering"] not in {"static","javascript"} or config["render_strategy"] not in {"full","adaptive"} or (config["rendering"]!="javascript" and config["render_strategy"]!="full"):
         raise ValueError("invalid rendering mode")
     _number(config["concurrency"],"concurrency",1,8,integer=True)
     if config["rendering"]=="javascript" and config["concurrency"]>2:
@@ -173,7 +173,7 @@ def profile_for(seed: str, config: dict) -> Profile:
         probe_sitemap=config["probe_sitemap"], canonical_targets=config["canonical_targets"],
         mode=config["mode"], page_first=config["page_first"],
         max_pages=config.get("max_pages"),max_assets=config.get("max_assets"),
-        rendering=config.get("rendering","static"),render_timeout=config.get("render_timeout",60.0),
+        rendering=config.get("rendering","static"),render_strategy=config.get("render_strategy","full"),render_timeout=config.get("render_timeout",60.0),
         render_wait=config.get("render_wait",1.0),render_max_requests=config.get("render_max_requests",40),
         render_data_urls=tuple(config.get("render_data_urls",[])),concurrency=config.get("concurrency",1),
     )

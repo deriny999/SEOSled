@@ -334,7 +334,7 @@ def _run_browser(payload, timeout):
         raise
 
 
-def _declared_image_urls(page_url, response):
+def _declared_media_urls(page_url, response):
     """Collect exact image declarations using the document's effective base."""
     from resource_audit import extract_html_resources
 
@@ -349,7 +349,17 @@ def _declared_image_urls(page_url, response):
     images = {_wire_url(target) for _, target, context in found
               if context.get("resource_role") == "image" and context.get("html_tag") in {"img", "source"}
               and context.get("attribute") in {"src", "srcset"} and len(target) <= 4096}
-    return images, truncated
+    # Only explicitly declared link/image ICO addresses from the original
+    # HTML. An arbitrary Chromium "other" request is never a fetch candidate.
+    icons={_wire_url(target) for _,target,context in found
+           if context.get("resource_role")=="image" and context.get("html_tag")=="link"
+           and context.get("attribute")=="href" and len(target)<=4096
+           and origin(target)==origin(page_url) and urlsplit(target).path.lower().endswith(".ico")}
+    return images,icons,truncated
+
+def _declared_image_urls(page_url,response):
+    images,_,truncated=_declared_media_urls(page_url,response)
+    return images,truncated
 
 
 def _next_image_source(url):
@@ -397,6 +407,27 @@ def _asset_url_reason(page_url, url, resource_type, declared_images=frozenset())
     return ""
 
 
+def _dependency_order(item):
+    # Stable sort inside one discovery pass. Do not infer actual SEO impact
+    # or authorize a request here: all candidates still pass parent checks.
+    kind=item.get("type") if isinstance(item,dict) else None
+    if kind in ("script","xhr","fetch"):return 0
+    if kind=="stylesheet":return 1
+    if kind in ("font","image","media"):return 2
+    return 3
+
+
+def _verified_replay(result, document_url):
+    if not isinstance(result,dict) or result.get("error"):
+        return False
+    capture=result.get("capture")
+    html=result.get("rendered_html")
+    if not isinstance(capture,dict) or capture.get("reason")!="captured" or capture.get("final_url")!=document_url:
+        return False
+    try:return isinstance(html,str) and bool(html) and len(html.encode("utf-8"))<=MAX_DOCUMENT_BYTES
+    except UnicodeError:return False
+
+
 def _render_with_assets(payload, policy, budget, declared_images=frozenset(), *, browser_call=None):
     """Discover offline, fetch through the parent, then start a fresh replay.
 
@@ -404,22 +435,50 @@ def _render_with_assets(payload, policy, budget, declared_images=frozenset(), *,
     of candidate URLs and types, all of which are checked again here.
     """
     assets, seen, discoveries, denied = [], set(), [], []
+    approved_icons=set(payload.get("icon_urls",[])) if payload.get("full_crawl") is True else set()
+    icon_types={"image/x-icon","image/vnd.microsoft.icon","image/ico"}
     total_bytes = 0
     attempts = 0
     truncated = False
     browser_result = None
+    last_verified=None
+    last_verified_pass=0
+    full_crawl=payload.get("full_crawl") is True
+    def failed_replay(reason,pass_number):
+        # Only a transport/worker failure without a newer document capture
+        # may retain the previous verified DOM. Never recover an explicit
+        # wrong-address capture or mislabel the retained DOM as final.
+        if full_crawl and last_verified is not None:
+            recovered={**last_verified,"replay_recovery":{"captured_pass":last_verified_pass,
+                "failed_pass":pass_number,"reason":reason}}
+            return recovered,"",discoveries,denied,truncated,pass_number
+        return None,reason,discoveries,denied,truncated,pass_number
     for pass_number in range(1, MAX_REPLAY_PASSES + 1):
         payload["assets"] = assets
         browser_result, error = (browser_call or _run_browser)(payload, budget.remaining())
         if error:
-            return None, error, discoveries, denied, truncated, pass_number
+            return failed_replay(error,pass_number)
         if not isinstance(browser_result, dict) or browser_result.get("error"):
             error = (browser_result.get("error", "browser_worker_invalid_output")
                      if isinstance(browser_result, dict) else "browser_worker_invalid_output")
-            return None, error, discoveries, denied, truncated, pass_number
+            return failed_replay(error,pass_number)
         truncated = truncated or bool(browser_result.get("events_truncated"))
+        if full_crawl:
+            capture=browser_result.get("capture")
+            if _verified_replay(browser_result,payload["document"]["url"]):
+                last_verified=browser_result
+                last_verified_pass=pass_number
+            elif isinstance(capture,dict):
+                # Explicit failed/moved/oversized capture is a new observation;
+                # do not retry dependencies or substitute an earlier document.
+                return browser_result,"",discoveries,denied,truncated,pass_number
         added = 0
-        for item in browser_result.get("discovered_resources", []):
+        candidates=browser_result.get("discovered_resources",[])
+        if not isinstance(candidates,list):
+            candidates=[]
+            truncated=True
+        if full_crawl:candidates=sorted(candidates,key=_dependency_order)
+        for item in candidates:
             if not isinstance(item, dict):
                 truncated = True
                 continue
@@ -442,7 +501,10 @@ def _render_with_assets(payload, policy, budget, declared_images=frozenset(), *,
                 continue
             data_request = (payload.get("full_crawl") is True and resource_type in {"fetch","xhr"}
                             and url in set(payload.get("data_urls",[])))
-            reason = ("" if data_request and origin(raw_url)==origin(payload["document"]["url"])
+            icon_request=(resource_type=="other" and url in approved_icons and isinstance(url,str)
+                          and origin(url)==origin(payload["document"]["url"])
+                          and urlsplit(url).path.lower().endswith(".ico"))
+            reason = ("" if (data_request and origin(raw_url)==origin(payload["document"]["url"])) or icon_request
                       else _asset_url_reason(payload["document"]["url"], raw_url, resource_type, declared_images))
             if not reason and not policy.can_fetch(raw_url):
                 reason = "robots"
@@ -471,7 +533,9 @@ def _render_with_assets(payload, policy, budget, declared_images=frozenset(), *,
                     reason = "asset_bytes_limit"
                 elif data_request and response.header("content-type").split(";",1)[0].strip().lower() not in {"application/json","application/ld+json"}:
                     reason = "data_content_type"
-                elif not data_request and response.header("content-type").split(";", 1)[0].strip().lower() not in _ASSET_TYPES[resource_type][1]:
+                elif icon_request and response.header("content-type").split(";",1)[0].strip().lower() not in icon_types:
+                    reason = "asset_content_type"
+                elif not data_request and not icon_request and response.header("content-type").split(";", 1)[0].strip().lower() not in _ASSET_TYPES[resource_type][1]:
                     reason = "asset_content_type"
                 else:
                     entry = _entry(raw_url, response)
@@ -795,6 +859,7 @@ def _worker(payload, shared_browser=None):
     extended = payload.get("mode") == "browser"
     full_crawl = payload.get("full_crawl") is True
     allowed_data = set(payload.get("data_urls",[])) if full_crawl else set()
+    allowed_icons = set(payload.get("icon_urls",[])) if full_crawl else set()
     rendered_html = None
     capture = None
     assets = {(row["url"], row["type"]): row for row in payload.get("assets", [])}
@@ -851,7 +916,8 @@ def _worker(payload, shared_browser=None):
                     else:
                         if (extended and request.method == "GET" and not request.is_navigation_request()
                                 and (request.resource_type in _ASSET_TYPES
-                                     or (full_crawl and request.resource_type in {"fetch","xhr"} and url in allowed_data))):
+                                     or (full_crawl and request.resource_type in {"fetch","xhr"} and url in allowed_data)
+                                     or (full_crawl and request.resource_type=="other" and url in allowed_icons))):
                             key = (url, request.resource_type)
                             if len(request.url) > 4096:
                                 truncated[0] = True
