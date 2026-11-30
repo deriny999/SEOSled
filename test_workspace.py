@@ -62,6 +62,47 @@ class WorkspaceTests(unittest.TestCase):
                 return
         self.fail("scheduler did not drain")
 
+    def test_previous_engine_queue_is_preserved_not_executed(self):
+        from workspace_app.config import ENGINE_VERSION
+        old=self.enqueue(max_requests=2)
+        self.assertTrue(process_one(self.ws,fetch_factory=factory()))
+        old=self.ws.run_detail(old["id"])
+        self.assertEqual(old["state"],"paused")
+        pending=self.enqueue()
+        with self.ws.write() as db:
+            db.execute("UPDATE run SET engine_version='previous-fixture-engine' WHERE id IN (?,?)",(old["id"],pending["id"]))
+        path=self.ws.run_dir(old)/"crawl.sqlite"
+        frozen=sha256(path)
+        self.assertFalse(self.ws.has_work())
+        self.assertFalse(process_one(self.ws,fetch_factory=lambda *a:self.fail("old queue executed")))
+        self.assertTrue(self.ws.run_detail(old["id"])["engine_blocked"])
+        self.assertTrue(all(r["engine_blocked"] for r in self.ws.jobs()["runs"]))
+        for action in ("resume","finish"):
+            with self.assertRaisesRegex(ValueError,"engine version differs"):
+                self.ws.control(old["id"],action)
+        self.assertEqual(self.ws.get("run",pending["id"])["state"],"queued")
+        self.assertEqual(sha256(path),frozen)
+        replacement=self.ws.create_run(self.site["id"],{**old["config"],"max_requests":100},parent_id=old["id"])
+        self.drain()
+        self.assertEqual(self.ws.get("run",replacement["id"])["state"],"finished")
+        self.assertEqual(self.ws.get("run",replacement["id"])["engine_version"],ENGINE_VERSION)
+        self.assertEqual(self.ws.get("run",old["id"])["state"],"paused")
+        self.assertEqual(sha256(path),frozen)
+        # An older queued derived job must not block a new-engine job or
+        # be overwritten by it.
+        ready=self.ws.run_detail(replacement["id"])
+        a=ready["analyses"][0]
+        with self.ws.write() as db:
+            db.execute("UPDATE analysis SET state='queued',engine_version='previous-fixture-engine' WHERE id=?",(a["id"],))
+        self.assertFalse(self.ws.has_work())
+        self.assertTrue(self.ws.jobs()["analyses"][0]["engine_blocked"])
+        new=self.ws.queue_analysis(ready["id"],a["profile"])
+        self.assertNotEqual(new["id"],a["id"])
+        self.drain()
+        self.assertEqual(self.ws.get("analysis",new["id"])["state"],"ready")
+        self.assertEqual(self.ws.get("analysis",a["id"])["state"],"queued")
+        self.assertFalse(self.ws.has_work())
+
     def test_five_projects_history_isolation_and_comparison(self):
         sites=[self.site]
         for number in range(1,5):

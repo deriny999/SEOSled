@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0-rc.1 — Hybrid Rendering 2.0
+
+- All dev.1–dev.3 changes: opt-in adaptive rendering, bounded resource priority and replay resilience, capture-address provenance, positive HTTP canonical/link evidence, expanded graph and target-review export.
+- Explicit engine upgrade guard: preserve but do not execute queued jobs of other engine versions; reject mixed-engine crawl resume/finish. New calculations use separate identities, and historical results remain readable.
+- No claim of full DOM coverage or general UNKNOWN reduction. See docs/hybrid-rendering-05.md and experiments/engine_upgrade_acceptance.py.
+
 ## 0.5.0-dev.3 — scaled graph and targeted HTTP review (development)
 
 - Graph sample tiers up to 100k saved page tasks / 500k link occurrences, streamed aggregation and directional cluster table.

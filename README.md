@@ -2,7 +2,7 @@
 
 SEOSled is a standalone local workspace and command-line crawler for technical SEO audits. It saves HTTP observations in SQLite, tracks link evidence, manages immutable crawl history and SEO findings, and builds reports you can compare between runs.
 
-This development branch is SEOSled 0.5.0-dev.3 (engine 0.5.0-dev.2), Hybrid Rendering 2.0. The last published candidate is 0.4.0-rc.1. Both application and engine identities change in this development checkpoint; historical analysis identities remain unchanged. See docs/hybrid-rendering-05.md for validation and limitations. It is not a stable release. For installation, see the release candidate section below.
+SEOSled 0.5.0-rc.1 is the Hybrid Rendering 2.0 release candidate. Both application and engine identities are 0.5.0-rc.1. It is not a stable release. See docs/hybrid-rendering-05.md and the installation section below.
 
 SEOSled contains program code and synthetic fixtures only. There are no preconfigured customer sites, prior crawl results, credentials, or dependencies on the maintainer's hosting. Operators choose their own target and local data directory; no account or service on the maintainer's infrastructure is required.
 
@@ -216,12 +216,12 @@ The professional workspace has independent snapshot views, light/dark/system the
 
 If the chosen port is occupied, close the existing instance or use its existing browser tab. For a different workspace choose another port (or --port 0). A second process cannot own the same workspace even on a different port. An occupied port is checked before opening the workspace; the program never kills the process holding it.
 
-The engine identity in old and new runs/analyses remains unchanged for this interface-only release; existing ready analyses and comparisons are reused where their original inputs match. Use `python -B -m workspace_app --version` to print both identities. The command-line crawler's --version still reports the engine identity.
+The engine identity changes in 0.5. Existing sealed snapshots and ready analyses/comparisons remain readable and immutable; reanalysis and recomparison create separate current-engine artifacts. Unfinished jobs from a different engine are not automatically executed. Complete older work with the matching previous application on a restored backup copy, or explicitly start a new crawl with the previous settings. Use `python -B -m workspace_app --version` to print both identities. The command-line crawler's --version still reports the engine identity.
 
 Maintainers: from a clean Git checkout with Python dependencies and Node 24, run:
 
 ~~~sh
-python release_build.py --output ../SEOSled-0.4.0-rc.1.zip
+python release_build.py --output ../SEOSled-0.5.0-rc.1.zip
 ~~~
 
 The release builder recompiles the UI using npm ci, includes only whitelisted source and required assets/licenses, and emits commit and SHA-256. Do not distribute an entire development directory. CI checks on public standard GitHub runners use synthetic fixtures, never customer sites.
@@ -256,7 +256,7 @@ Controlled acceptance exercised the crawler up to 100,000 synthetic page URLs wi
 
 ### Upgrade and rollback
 
-Create a verified workspace ZIP while the worker is idle. Install into a new app directory; restore the backup into a separate workspace and test there. Older sealed snapshots and ready artifacts stay immutable; recalculate analysis or comparison when you need current-version features. A paused older crawl can resume with its original operational/semantic profile and default concurrency 1; newer schema structures may be created on writable open. Never use an older executable to write a workspace that a newer version has migrated. Roll back by selecting the old application and the original untouched data or restoring the pre-upgrade backup to a new directory. An imported snapshot is historical and cannot be resumed.
+Create a verified workspace ZIP while the worker is idle. Install into a new app directory; restore the backup into a separate workspace and test there. Older sealed snapshots and ready artifacts stay immutable; recalculate analysis or comparison when you need current-version features. A paused crawl can resume with its original semantic profile only when its engine identity matches the running application. Across different engines, unfinished work is preserved but blocked from continuation/finish in the new engine. Queued analyses/comparisons of the older engine are preserved and not automatically executed; enqueue current-engine calculations explicitly. Reconciliation of abandoned running jobs follows normal recovery; an already published valid snapshot can be sealed without network requests. Newer schema structures may be created on writable open. Never use an older executable to write a workspace that a newer version has migrated. Roll back by selecting the old application and the original untouched data or restoring the pre-upgrade backup to a new directory. An imported snapshot is historical and cannot be resumed.
 
 ### Endpoint timeout isolation (0.2.0-rc.2)
 
