@@ -13,10 +13,12 @@ from uuid import UUID
 
 from crawler import Profile, origin
 from crawler_cli import DEFAULT_ASSET_BYTES, PRODUCT_TOKEN, VERSION
+from release_version import RELEASE_VERSION
 from url_resolution import normalize_retrieval_url, resolve_reference
 
 SOURCE = Path(__file__).resolve().parents[1]
-APP_VERSION = VERSION
+ENGINE_VERSION = VERSION
+APP_VERSION = RELEASE_VERSION
 ANALYSIS_PROFILES = {"quick", "standard", "deep"}
 
 

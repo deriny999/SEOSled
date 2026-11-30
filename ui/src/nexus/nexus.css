@@ -1,17 +1,5 @@
 /* Nexus design tokens. The first component intentionally uses no external
    fonts, UI-kit runtime or JS charting library. */
-:root{
-  --nexus-canvas:#f4f6fa;
-  --nexus-surface:#fff;
-  --nexus-ink:#182536;
-  --nexus-muted:#607086;
-  --nexus-line:#dce3ec;
-  --nexus-dark:#111d2e;
-  --nexus-accent:#52e2bc;
-  --nexus-amber:#efb860;
-  --nexus-fail:#ce5263;
-  --nexus-radius:12px;
-}
 .nexus-mission{display:flex;flex-direction:column;gap:12px;margin:14px 0;color:var(--nexus-ink);min-width:0}
 .nexus-mission-hero{background:radial-gradient(ellipse at 95% 0%,#233d4c 0%,transparent 52%),var(--nexus-dark);border:1px solid #26384f;border-radius:var(--nexus-radius);padding:18px 22px;color:#f5f8fc}
 .nexus-hero-head,.nexus-hero-foot,.nexus-completion,.nexus-subhead{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}

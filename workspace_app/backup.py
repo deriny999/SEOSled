@@ -14,7 +14,7 @@ from time import time
 from uuid import uuid4
 
 from .catalog import Workspace, APPLICATION_ID, SCHEMA_VERSION, SEALED, sha256
-from .config import APP_VERSION, workspace_path, uid
+from .config import ENGINE_VERSION, workspace_path, uid
 
 _UUID = r"[0-9a-f]{32}"
 _PREFIX = rf"projects/{_UUID}/sites/{_UUID}/runs/{_UUID}/"
@@ -67,7 +67,7 @@ def create_backup(workspace):
             root=Path(folder)
             copied=root/"copy"
             copied.mkdir()
-            manifest={"format":"seosled-workspace","schema_version":SCHEMA_VERSION,"engine_version":APP_VERSION,
+            manifest={"format":"seosled-workspace","schema_version":SCHEMA_VERSION,"engine_version":ENGINE_VERSION,
                       "created":time(),"files":[]}
             total=0
             temporary=root/"backup.zip"

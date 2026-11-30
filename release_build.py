@@ -11,7 +11,8 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-from crawler_cli import VERSION
+from crawler_cli import VERSION as ENGINE_VERSION
+from release_version import RELEASE_VERSION
 
 ROOT=Path(__file__).resolve().parent
 DOCS={"README.md","CHANGELOG.md","LICENSE","SECURITY.md","THIRD-PARTY.md","CONTRIBUTING.md"}
@@ -21,7 +22,7 @@ PRODUCTION={
     "crawl_status.py","concurrent_runner.py","dashboard.py","demo.py","findings.py","http_transport.py","markup_audit.py",
     "professional_exports.py","render_check.py","render_evidence.py","report_bundle.py","report_export.py","resource_audit.py",
     "robots_rfc9309.py","seo_evidence.py","sitemap_export.py","site_audit.py","url_audit.py","url_resolution.py",
-    "web_quality.py","install_release.py"
+    "web_quality.py","install_release.py","release_version.py"
 }
 
 
@@ -43,6 +44,10 @@ def build(destination):
     if git("status","--porcelain"):
         raise ValueError("release requires a clean tracked checkout")
     commit=git("rev-parse","HEAD")
+    package=json.loads((ROOT/"ui"/"package.json").read_text(encoding="utf-8"))
+    lock=json.loads((ROOT/"ui"/"package-lock.json").read_text(encoding="utf-8"))
+    if any(v!=RELEASE_VERSION for v in (package.get("version"),lock.get("version"),lock["packages"][""].get("version"))):
+        raise ValueError("release and frontend package versions disagree")
     tracked=set(git("ls-files").splitlines())
     wanted=DOCS|REQUIREMENTS|PRODUCTION|{p for p in tracked if re.fullmatch(r"workspace_app/[a-z_]+\.py",p)}
     if not wanted<=tracked:
@@ -75,7 +80,7 @@ def build(destination):
         # Include license notices for the libraries embedded in the JS bundle.
         for package in ("react","react-dom","scheduler"):
             files["licenses/"+package+".txt"]=build_ui/"node_modules"/package/"LICENSE"
-        manifest={"format":"seosled-release","version":VERSION,"commit":commit,"files":[]}
+        manifest={"format":"seosled-release","version":RELEASE_VERSION,"engine_version":ENGINE_VERSION,"commit":commit,"files":[]}
         temporary=folder/"release.zip"
         with zipfile.ZipFile(temporary,"w",zipfile.ZIP_DEFLATED,compresslevel=6) as archive:
             for name,path in sorted(files.items()):
@@ -87,7 +92,7 @@ def build(destination):
         if destination.exists():
             raise ValueError("release destination already exists")
         os.rename(temporary,destination)
-    return {"path":str(destination),"version":VERSION,"commit":commit,"sha256":sha(destination),"files":len(manifest["files"])}
+    return {"path":str(destination),"version":RELEASE_VERSION,"engine_version":ENGINE_VERSION,"commit":commit,"sha256":sha(destination),"files":len(manifest["files"])}
 
 
 def main():

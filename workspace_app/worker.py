@@ -17,7 +17,7 @@ from http_transport import HttpTransport
 
 from .artifacts import atomic_json, seal_existing, analyze, compare, finish_analysis
 from .catalog import Workspace, WORKING, SEALED
-from .config import APP_VERSION, SOURCE, json_text, profile_for
+from .config import ENGINE_VERSION, SOURCE, json_text, profile_for
 
 
 def actual_progress(workspace, run):
@@ -117,8 +117,8 @@ def process_run(workspace, run_id, *, fetch_factory=default_fetch, finish_only=F
     with workspace.write() as db:
         db.execute("""INSERT INTO session(id,run_id,started,requests_start,reused_start,engine_version,config)
                       VALUES(?,?,?,?,?,?,?)""",
-                   (session,run_id,time(),start["network_attempts"],start["reused_observations"],APP_VERSION,json_text(config)))
-        workspace.event(db,run_id,"session_started",APP_VERSION)
+                   (session,run_id,time(),start["network_attempts"],start["reused_observations"],ENGINE_VERSION,json_text(config)))
+        workspace.event(db,run_id,"session_started",ENGINE_VERSION)
     final_state=None
     stop_reason=None
 
@@ -191,7 +191,7 @@ def process_run(workspace, run_id, *, fetch_factory=default_fetch, finish_only=F
         reasons=report["coverage"]["reasons"]
         if "operator_finished" not in reasons:
             reasons.append("operator_finished")
-    report.update(crawler_version=APP_VERSION,workspace_run_id=run_id,workspace_terminal_state=final_state,
+    report.update(crawler_version=ENGINE_VERSION,workspace_run_id=run_id,workspace_terminal_state=final_state,
                   workspace_finished_at=time(),workspace_stop_reason=stop_reason,
                   workspace_config=config,workspace_started_at=run["started"],
                   rendering="isolated_javascript" if config.get("rendering")=="javascript" else "static_html")
