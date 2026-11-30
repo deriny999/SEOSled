@@ -25,3 +25,11 @@ Optional link comparison compares observed unique source-target hyperlink pairs 
 ## Verification
 
 Five offline regression tests pass, covering matched/mismatched fields, missing and unobserved values, duplicate URL identities, explicit source rendering, canonical/robots applicability, UTF-8 BOM, quoted multiline CSV, malformed or missing headers and sample scope. Static reference profile and all 24 sample URL identities validated without network. Independent live execution and accuracy triage remain open. Raw captures and client data must stay outside Git.
+
+## Local CLI preflight (2026-11-30)
+
+Installed Windows SEO Spider 23.0 CLI --help returned exit 0 and listed --crawl-list, --config, --headless, --output-folder, --export-tabs, --bulk-export and --project-name. No existing .seospiderconfig was found in the checked user configuration, Documents or Desktop locations (bounded directory search). This neither proves a missing licence nor confirms that headless crawling is licensed. No licence key or private configuration contents were read. Official configuration instructions distinguish request UA and robots UA; match both explicitly where supported. A separately saved known configuration is required before launching the independent crawl; never rely on the unknown existing defaults.
+
+## SEOSled reference acquisition (2026-11-30)
+
+The fixed 24-URL public sample was collected with the installed release's source-equivalent 0.5.0-rc.1 engine: 30.594 s, 25 network attempts including robots.txt, 15 HTTP 200, 3 HTTP 404, 1 HTTP 410, 2 HTTP 301, 2 HTTP 302, 1 HTTP 308. No rate/outage stop or request/time-budget stop. Snapshot SHA-256: 0e439a267255268e8fbc87023800b27b78e1acf8a988f1f9d8cb607a73903eef. This is only the SEOSled reference, not an independent comparison. Raw captures stay local. Repeat the reference if the external collection is not sufficiently contemporaneous to attribute discrepancies; use matched profiles and account for remote content changes.

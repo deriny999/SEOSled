@@ -10,20 +10,23 @@ Approved by the operator on 2026-11-30. This is the controlling acceptance plan.
 - SHA-256 53c0b98454c2d580d6d54e0dfa0505a2034bb5fd3e3253a535d817b42dbace5d.
 - Installed locally, separate review shortcut. No change to operator data.
 
-## P1 — operational and scale acceptance [IN PROGRESS]
+## P1 — operational and scale acceptance [DONE — documented scope]
 
-- P1.1 Durable synthetic 100,000-page crawl through actual scheduler/parser/SQLite path, not bulk-loaded projection. Pause, backup, injected crash before commit, resume, exact observation/edge parity against sequential reference, integrity and completed-attempt reconciliation. Retain metrics and frozen snapshot; record wall times, disk and memory. No live network during synthetic load.
-- P1.2 Full offline deep analysis and all six professional exports from a frozen 100k snapshot; verify counts, immutable source, file validity and resource use. Retain evidence; distinguish analysis/export throughput from crawl throughput.
-- P1.3 Representative bounded live reviews: ordinary HTML, e-commerce/catalog, JavaScript-heavy/public test sites. Respect robots, existing network isolation, pacing, stop/budget limits; user-authorized sites only when not public test fixtures. Compare matched URL populations and profiles, capture addresses, scope, HTTP outcomes, observed fields and reasons for unknown. Do not claim a full site audit from list sampling.
-- P1.4 Record acceptance evidence and limitations. A failure remains open with reproduction and severity, not silently converted to pass.
+- P1.1 [DONE] Durable synthetic 100,000-page crawl through actual scheduler/parser/SQLite path, not bulk-loaded projection. Pause, backup, injected crash before commit, resume, exact observation/edge parity against sequential reference, integrity and completed-attempt reconciliation. Retain metrics and frozen snapshot; record wall times, disk and memory. No live network during synthetic load.
+- P1.2 [DONE] Full offline deep analysis and all six professional exports from a frozen 100k snapshot; verify counts, immutable source, file validity and resource use. Retain evidence; distinguish analysis/export throughput from crawl throughput.
+- P1.3 [DONE — bounded public fixtures] Representative bounded live reviews: ordinary HTML, e-commerce/catalog, JavaScript-heavy/public test sites. Respect robots, existing network isolation, pacing, stop/budget limits; user-authorized sites only when not public test fixtures. Compare matched URL populations and profiles, capture addresses, scope, HTTP outcomes, observed fields and reasons for unknown. Do not claim a full site audit from list sampling.
+- P1.4 [DONE] Record acceptance evidence and limitations. A failure remains open with reproduction and severity, not silently converted to pass.
 
 ### Scale harness acceptance (0.5.0-rc.1)
+
+Full 100k pipeline completed with both exit codes zero; durable 4698.688 s, analysis acceptance 286.609 s, 3,383,294 rule rows, six valid exports. See [acceptance evidence](scale-acceptance-1.0.md) for exact scope, checksums, live samples and limitations.
 
 - Reproduce with `python -B experiments/scale_acceptance.py --pages 100000 --lanes 4 --output /new/local/fixture-directory`. The harness first proves durable pause/crash/restore parity and writes the actual frozen snapshot, then performs offline deep analysis and validates all exports. It writes atomic `status.json`, stage logs and combined `result.json` only on success. Keep raw evidence out of Git.
 - 500-page harness smoke passed: durable stage 21.657 s, analysis stage 4.844 s, 501 completed attempts including robots, 2 abandoned crash reservations, exact evidence parity, six validated exports. These results validate the harness, not the 100k gate. For larger runs the per-stage child deadline is 7,200 s; no durability settings are relaxed. An early 100k preflight was deliberately stopped in the isolated fixture after finding the prior 1,200 s test limit inadequate; it is not a completed acceptance run.
 
-## P2 — SEO accuracy and external comparison [OPEN]
+## P2 — SEO accuracy and external comparison [IN PROGRESS]
 
+- Preparation: [external comparison protocol](external-comparison.md), fixed 24-URL sample and offline comparison module validated by five regression tests. Installed Screaming Frog 23.0 CLI help verified; independent crawl remains open pending an explicitly verified separate profile and licence availability.
 - Matched URL samples and compatible settings against Screaming Frog (or another genuinely available independent crawler), plus deterministic fixtures with known expected results.
 - Audit HTTP, title/description/H1, canonical, indexing directives, redirects, internal links, depth and sitemap where applicable. Report denominators, evidence basis and real mismatches; distinguish unknown/not-run from PASS and compare identical source/DOM settings. Never assume an unavailable comparator has been executed.
 - Triage reproducible discrepancies; maintain versioned rule/engine identity; preserve earlier reports and decisions.
