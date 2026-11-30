@@ -9,7 +9,7 @@ import sqlite3
 from time import monotonic
 
 HTTP_FILTERS={"all","1xx","2xx","3xx","4xx","5xx","none"}
-RENDER_FILTERS={"all","complete","partial","fallback","unrecorded"}
+RENDER_FILTERS={"all","complete","partial","fallback","source_only","unrecorded"}
 RELATIONS={"link","static_link","canonical","redirect"}
 MAX_NEIGHBORS=20
 RENDER_STATUS="CASE WHEN json_valid(observation) THEN json_extract(observation,'$.rendering.status') END"

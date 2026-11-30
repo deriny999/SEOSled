@@ -116,6 +116,7 @@ class Profile:
     render_wait: float = 1.0
     render_max_requests: int = 40
     render_data_urls: tuple[str,...] = ()
+    render_strategy: str = "full"
     concurrency: int = 1
 
 
@@ -704,7 +705,8 @@ class Crawl:
         if any(value is not None and (type(value) is not int or value < 1)
                for value in (profile.max_pages, profile.max_assets)):
             raise ValueError("invalid page or asset budget")
-        if (profile.rendering not in {"static","javascript"} or type(profile.render_timeout) not in {int,float}
+        if (profile.rendering not in {"static","javascript"} or profile.render_strategy not in {"full","adaptive"}
+                or (profile.rendering!="javascript" and profile.render_strategy!="full") or type(profile.render_timeout) not in {int,float}
                 or not 1<=profile.render_timeout<=180 or type(profile.render_wait) not in {int,float}
                 or not 0<=profile.render_wait<=10 or type(profile.render_max_requests) is not int
                 or not 0<=profile.render_max_requests<=100 or not isinstance(profile.render_data_urls,(tuple,list))
@@ -978,6 +980,7 @@ class Crawl:
                 old_profile.setdefault("max_pages", None)
                 old_profile.setdefault("max_assets", None)
                 old_profile.setdefault("rendering","static")
+                old_profile.setdefault("render_strategy","full")
                 old_profile.setdefault("render_timeout",60.0)
                 old_profile.setdefault("render_wait",1.0)
                 old_profile.setdefault("render_max_requests",40)
@@ -1760,8 +1763,10 @@ class Crawl:
                 if task["kind"]=="page" and task["reason"]=="html":
                     status=task["observation"].get("rendering",{}).get("status","fallback")
                     rendering_counts[status]=rendering_counts.get(status,0)+1
-            if any(status!="complete" and count for status,count in rendering_counts.items()):
+            if any(status not in {"complete","source_only"} and count for status,count in rendering_counts.items()):
                 limits.append("javascript_rendering_incomplete")
+            if rendering_counts.get("source_only"):
+                limits.append("adaptive_dom_not_run")
         complete = not any(counts[key] for key in ("pending", "leased", "failed")) and not sitemap_gaps and not limits
         html_pages = sum(row["kind"] == "page" and row["reason"] == "html" for row in tasks)
         return dict(

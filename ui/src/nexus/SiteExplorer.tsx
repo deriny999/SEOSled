@@ -10,7 +10,7 @@ import "./nexus.css";
 
 const kinds:Record<string,string>={all:"Все типы",page:"Страницы",asset:"Ресурсы",sitemap:"Sitemap",robots:"Robots.txt"};
 const states:Record<string,string>={done:"Обработан",failed:"Ошибка",pending:"Ожидает",leased:"В работе",skipped:"Пропущен"};
-const renders:Record<string,string>={complete:"Полный DOM",partial:"Частичный DOM",fallback:"Fallback",unrecorded:"Нет записи о рендеринге"};
+const renders:Record<string,string>={complete:"Полный DOM",partial:"Частичный DOM",fallback:"Fallback",source_only:"Только исходный HTML",unrecorded:"Нет записи о рендеринге"};
 const relations:Record<string,string>={link:"Гиперссылки",static_link:"Только исходный HTML",canonical:"Canonical",redirect:"Редиректы"};
 type Neighbor={id:number|null;url:string;state:string|null;http_status:number|null;reason:string|null;occurrences?:number};
 type Graph={available:boolean;reason?:string;center:Neighbor;relation?:string;incoming?:Neighbor[];outgoing?:Neighbor[];incoming_more?:boolean;outgoing_more?:boolean;limit?:number;coverage?:string};

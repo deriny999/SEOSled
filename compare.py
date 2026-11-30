@@ -25,7 +25,7 @@ _PROFILE_FIELDS = frozenset({
     "schema", "seed", "product_token", "lease_seconds", "request_interval",
     "max_attempts", "max_discovered", "entry_urls",
     "resources", "sitemap_urls", "probe_sitemap", "canonical_targets", "mode", "page_first", "max_pages", "max_assets",
-    "rendering","render_timeout","render_wait","render_max_requests","render_data_urls","concurrency",
+    "rendering","render_strategy","render_timeout","render_wait","render_max_requests","render_data_urls","concurrency",
 })
 
 
@@ -56,6 +56,8 @@ def _report_parts(report: dict, label: str) -> tuple[dict[str, dict], list[dict]
 def _valid_profile_value(key: str, value: Any) -> bool:
     if key=="concurrency":
         return type(value) is int and 1<=value<=8
+    if key=="render_strategy":
+        return isinstance(value,str) and value in {"full","adaptive"}
     if key=="rendering":
         return value in {"static","javascript"} if isinstance(value,str) else False
     if key in {"render_timeout","render_wait"}:
@@ -85,7 +87,7 @@ def _valid_profile_value(key: str, value: Any) -> bool:
 def _profile_comparison(before: dict, after: dict) -> dict:
     defaults = {"resources": False, "sitemap_urls": [], "probe_sitemap": False, "canonical_targets": False,
                 "mode": "spider", "page_first": False,"max_pages":None,"max_assets":None,
-                "rendering":"static","render_timeout":60.0,"render_wait":1.0,"render_max_requests":40,"render_data_urls":[],"concurrency":1}
+                "rendering":"static","render_strategy":"full","render_timeout":60.0,"render_wait":1.0,"render_max_requests":40,"render_data_urls":[],"concurrency":1}
     left = {**defaults, **before["profile"]} if isinstance(before.get("profile"), dict) else {}
     right = {**defaults, **after["profile"]} if isinstance(after.get("profile"), dict) else {}
     keys = _PROFILE_FIELDS | set(left) | set(right)

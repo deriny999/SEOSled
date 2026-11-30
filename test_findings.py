@@ -93,6 +93,11 @@ class RuleTests(unittest.TestCase):
         alt=dict(after,profile={**after["profile"],"product_token":"OtherCrawler"})
         delta=compare_findings(before,alt,old,rows(alt))
         self.assertEqual(next(x for x in delta["items"] if x["id"]==title)["status"],"not_rechecked")
+        # A different JavaScript strategy cannot resolve a former finding.
+        before_js=dict(before,profile={**before["profile"],"rendering":"javascript","render_strategy":"full"})
+        after_js=dict(after,profile={**after["profile"],"rendering":"javascript","render_strategy":"adaptive"})
+        delta=compare_findings(before_js,after_js,old,rows(after_js))
+        self.assertEqual(next(x for x in delta["items"] if x["id"]==title)["status"],"not_rechecked")
 
     def test_removed_link_confirmed_and_no_false_pass_for_legacy_fields(self):
         before=self.report("before")

@@ -11,6 +11,8 @@ type Fields = {
 };
 type Evidence = {
   version: number;
+  decision?:{strategy:string;action:string;reason:string}|null;
+  review_priorities?:Record<string,number>;
   http_status: number | null;
   render_status?: string | null;
   source?: {basis: string; fields: Fields} | null;
@@ -32,7 +34,7 @@ type Evidence = {
 type Inspection = {url?:string;kind?:string;state?:string;http_status?:number|null;attempts?:number;reason?:string;render_evidence?:Evidence;};
 
 const labels: Record<string,string>={
-  complete:"Полный в изоляции",partial:"Частичный DOM",fallback:"Статический fallback",
+  complete:"Полный в изоляции",partial:"Частичный DOM",fallback:"Статический fallback",adaptive_dom_not_run:"DOM не запускался по выборочной стратегии",
   not_run:"Не запускался",captured:"DOM получен",unavailable:"DOM недоступен",unknown:"Неизвестно",
   complete_within_isolation:"Полное в рамках изоляции",limited:"Ограниченное",
   document_url_changed:"Изменился адрес документа",document_size_limit:"Лимит размера DOM",
@@ -97,6 +99,7 @@ export function URLInspector({detail}:{detail:unknown}) {
         {e.dom_capture.reason&&<span>Диагностика: <b>{local(e.dom_capture.reason)}</b></span>}
         {e.dom_capture.final_url&&e.dom_capture.final_url!==task.url&&<span>Адрес после выполнения: <b>{e.dom_capture.final_url}</b></span>}
       </div>
+      {e.decision&&<p className="nexus-note">Стратегия: {e.decision.strategy==="adaptive"?"выборочный DOM":"полный DOM"} · {e.decision.action==="source_only"?"сохранён исходный HTML без запуска браузера":"назначен запуск браузера"} ({e.decision.reason}).</p>}
       {(e.source||e.dom)&&<>
         <h4>Исходный HTML и наблюдаемый DOM</h4>
         <div className="table-wrap" tabIndex={0} aria-label="SEO evidence table"><table className="nexus-evidence-table">

@@ -13,7 +13,7 @@ from .findings_store import bounded_query
 HTTP_BUCKETS=("1xx","2xx","3xx","4xx","5xx","none")
 DEPTH_BUCKETS=("0","1","2","3","4plus","unknown")
 INDEXABILITY=("eligible","alternate","conditional","blocked","ineligible","unknown")
-RENDER_STATES=("complete","partial","fallback")
+RENDER_STATES=("complete","partial","fallback","source_only")
 
 
 def count(value):
@@ -133,6 +133,7 @@ def project_health(analysis,run,http,depth=None):
         if (recorded is not None and html is not None and sum(recorded.values())<=html
                 and set(stored["rendering_counts"])<=set(RENDER_STATES)):
             render={**recorded,"unrecorded":html-sum(recorded.values())}
+            if "source_only" not in stored["rendering_counts"]:render.pop("source_only",None)
     return {"schema_version":1,"analysis_id":analysis["id"],"run_id":run["id"],
             "pages":pages,"http":http,"indexability":indexability,"depth":depth,
             "rule_counts":counts(findings.get("counts"),STATES),

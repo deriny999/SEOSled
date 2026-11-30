@@ -20,7 +20,7 @@ from crawl_status import read_progress, read_tasks
 from url_resolution import normalize_retrieval_url
 
 
-VERSION = "0.3.0-rc.1"
+VERSION = "0.5.0-dev.1"
 PRODUCT_TOKEN = "SeoAuditCrawler"
 DEFAULT_ASSET_BYTES = 8 * 1024 * 1024
 
@@ -143,7 +143,7 @@ def run_live(args: argparse.Namespace) -> int:
         mode=getattr(args, "mode", "spider"),
         page_first=not getattr(args, "resources_first", False),
         max_pages=getattr(args,"max_pages",None),max_assets=getattr(args,"max_assets",None),
-        rendering=rendering,render_timeout=render_timeout,render_wait=getattr(args,"render_wait",1.0),
+        rendering=rendering,render_strategy=getattr(args,"render_strategy","full"),render_timeout=render_timeout,render_wait=getattr(args,"render_wait",1.0),
         render_max_requests=getattr(args,"render_max_requests",40),render_data_urls=data_urls,
         concurrency=getattr(args,"concurrency",1),
     )
@@ -354,6 +354,7 @@ def main() -> int:
     crawl.add_argument("--entry", action="append", default=[], help="Same-origin priority URL or path.")
     crawl.add_argument("--mode", choices=("spider", "list"), default="spider")
     crawl.add_argument("--rendering",choices=("static","javascript"),default="static")
+    crawl.add_argument("--render-strategy",choices=("full","adaptive"),default="full",help="Experimental adaptive source triage; skipped DOM remains unverified (requires JavaScript mode).")
     crawl.add_argument("--concurrency",type=int,choices=range(1,9),default=1,
                        help="Experimental concurrent lanes: up to 8 static or 2 JavaScript. Shared pacing; default 1.")
     crawl.add_argument("--render-timeout",type=float,default=60.0,help="Per-page isolated browser deadline (seconds).")

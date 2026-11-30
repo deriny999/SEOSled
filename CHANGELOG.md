@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0-dev.1 ? Hybrid Rendering 2.0 (development)
+
+- Experimental adaptive source triage with explicit DOM-not-run evidence, preserved strategy in rechecks/comparisons, and unchanged default full JS strategy.
+- Exact declared same-origin ICO replay under existing isolation and transport policies.
+- Resource review priorities, bounded recheck TXT samples, and positive HTTP canonical evidence independent of DOM completeness.
+- Controlled Chromium and bounded real-site acceptance. See docs/hybrid-rendering-05.md. Not a published release.
+
 ## 0.4.0-rc.1 — Nexus Professional
 
 - Independent snapshot views, configurable theme/density, command palette and collapsible sidebar.

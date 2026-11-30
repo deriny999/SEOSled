@@ -20,9 +20,10 @@ from time import monotonic, time, sleep
 from urllib.parse import urlsplit
 
 from crawler import Claim, MAX_DOCUMENT_BYTES, origin
-from render_check import (_entry, _wire_url, _render_with_assets, _declared_image_urls,
+from render_check import (_entry, _wire_url, _render_with_assets, _declared_media_urls,
                           _ASSET_TYPES, _next_image_source)
 from url_resolution import normalize_retrieval_url
+from render_strategy import render_decision
 
 
 @lru_cache(maxsize=1)
@@ -219,8 +220,12 @@ def render_page(crawl,claim,response,fetch,*,deadline_seconds,max_requests,stop_
     if (profile.rendering!="javascript" or claim.kind!="page" or response.status!=200 or response.error
             or response.header("content-type").split(";",1)[0].strip().lower() not in {"text/html","application/xhtml+xml"}):
         return response,0,0
+    decision=render_decision(response,profile.render_strategy)
+    if decision["action"]=="source_only":
+        return replace(response,render_info={"version":2,"status":"source_only","basis":"static_html",
+                                             "reason":"adaptive_dom_not_run","decision":decision}),0,0
     def fallback(reason,**extra):
-        return replace(response,render_info={"version":1,"status":"fallback","basis":"static_html","reason":reason,**extra})
+        return replace(response,render_info={"version":1,"status":"fallback","basis":"static_html","reason":reason,"decision":decision,**extra})
     limit=min(profile.render_timeout,deadline_seconds)
     if limit<=0.1 or max_requests<0:
         return fallback("render_time_budget"),0,0
@@ -235,12 +240,13 @@ def render_page(crawl,claim,response,fetch,*,deadline_seconds,max_requests,stop_
              "accessibility":False,"full_crawl":True,
              "data_urls":[_wire_url(url) for url in profile.render_data_urls]}
     try:
-        declared,truncated=_declared_image_urls(claim.url,response)
+        declared,icons,truncated=_declared_media_urls(claim.url,response)
+        payload["icon_urls"]=sorted(icons)
         kwargs={"browser_call":browser_call} if browser_call is not None else {}
         result,error,discoveries,denied,more_truncated,passes=renderer(payload,policy,budget,declared,**kwargs)
     except Exception as exc:
         return fallback("browser_error:"+type(exc).__name__,requests=budget.requests),budget.network_attempts,budget.reused
-    info={"requests":budget.requests,"discoveries":discoveries,"denied":denied,"replay_passes":passes,
+    info={"decision":decision,"requests":budget.requests,"discoveries":discoveries,"denied":denied,"replay_passes":passes,
           "events_truncated":bool(truncated or more_truncated)}
     if error or not isinstance(result,dict):
         return fallback(error or "invalid_browser_result",**info),budget.network_attempts,budget.reused
