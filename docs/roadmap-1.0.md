@@ -26,6 +26,8 @@ Full 100k pipeline completed with both exit codes zero; durable 4698.688 s, anal
 
 ## P2 — SEO accuracy and external comparison [IN PROGRESS]
 
+**Expanded operator requirement (2026-11-30):** [large-comparison-plan-1.0.md](large-comparison-plan-1.0.md). Small samples and the P1 100k durability fixture do not close P2. Require large independent complex content/structure tests and representative real-site collections, including stratified JavaScript checks. Explicitly retain missing/partial observations and investigated discrepancies.
+
 - Preparation: [external comparison protocol](external-comparison.md), fixed 24-URL sample and offline comparison module validated by five regression tests. Installed Screaming Frog 23.0 CLI help verified; independent crawl remains open pending an explicitly verified separate profile and licence availability.
 - Matched URL samples and compatible settings against Screaming Frog (or another genuinely available independent crawler), plus deterministic fixtures with known expected results.
 - Audit HTTP, title/description/H1, canonical, indexing directives, redirects, internal links, depth and sitemap where applicable. Report denominators, evidence basis and real mismatches; distinguish unknown/not-run from PASS and compare identical source/DOM settings. Never assume an unavailable comparator has been executed.
