@@ -1,8 +1,8 @@
 # SEOSled
 
-SEOSled is a command-line crawler for technical SEO audits. It saves HTTP observations in SQLite, tracks where links were found, and builds reports you can compare between runs.
+SEOSled is a standalone local workspace and command-line crawler for technical SEO audits. It saves HTTP observations in SQLite, tracks link evidence, manages immutable crawl history and SEO findings, and builds reports you can compare between runs.
 
-The first standalone release is 0.1.0. The current release candidate is 0.2.0-rc.2.
+This is SEOSled 0.3.0-rc.1, the Hybrid Engine / Nexus release candidate. It is not a stable release. For installation, see the release candidate section below.
 
 SEOSled contains program code and synthetic fixtures only. There are no preconfigured customer sites, prior crawl results, credentials, or dependencies on the maintainer's hosting. Operators choose their own target and local data directory; no account or service on the maintainer's infrastructure is required.
 
@@ -17,7 +17,7 @@ SEOSled contains program code and synthetic fixtures only. There are no preconfi
 
 ## Quick start
 
-Use Python 3.10 or later. From this repository’s root, install the dependencies and run the offline demo.
+Use Python 3.11 or later. From this repository’s root, install the dependencies and run the offline demo.
 
 ~~~sh
 python -m venv .venv
@@ -99,7 +99,7 @@ For commercial licensing, contact the maintainer. [GitHub profile](https://githu
 Please keep client details private.
 
 
-## Engine controls (development build)
+## Engine controls
 
 All data paths below are user-chosen, outside the source tree. Existing crawl and report commands remain supported.
 
@@ -123,9 +123,9 @@ python -B crawler_cli.py bundle ../seosled-data/list.json --directory ../seosled
 The SQLite schema migrates on open (back up first); repeated link container strings use a dictionary while legacy edge context remains readable. JSON report generation still materializes the full snapshot. No global response cache or cross-project data is used. No mandatory cloud, server, browser service or telemetry is required. Full snapshot streaming and unrestricted live browser rendering remain future work.
 
 
-## Local workspace application (development preview)
+## Local workspace application — Nexus
 
-A separate optional application provides a Russian-language graphical workspace. The CLI remains supported. No external account, hosting, telemetry or cloud service is required. A new workspace is empty.
+The optional local application provides the Russian-language Nexus graphical workspace. The CLI remains supported. No external account, hosting, telemetry or cloud service is required. A new workspace is empty.
 
 ### Build and start
 
@@ -140,7 +140,7 @@ cd ..
 python -m workspace_app
 ~~~
 
-The application opens a local browser at 127.0.0.1:8765. Use --workspace /path/to/local-data to choose a separate directory, --port to choose another local port, or --no-browser to print a private session URL. Default data directory follows the OS (LocalAppData on Windows, Application Support on macOS, XDG_DATA_HOME or ~/.local/share on Linux). Do not store the live workspace inside the source tree, on a network share or in a sync folder. Keep the terminal running while the application works. Closing a browser tab does not stop jobs; normal server shutdown requests a cooperative pause. A subsequent startup recovers interrupted jobs without re-running sealed snapshots. Only one workspace worker executes at a time.
+The application opens a local browser at 127.0.0.1:8765. Use --workspace /path/to/local-data to choose a separate directory, --port to choose another local port, or --no-browser to print a private session URL. Default data directory follows the OS (LocalAppData on Windows, Application Support on macOS, XDG_DATA_HOME or ~/.local/share on Linux). Do not store the live workspace inside the source tree, on a network share or in a sync folder. Keep the terminal running while the application works. Closing a browser tab does not stop jobs; normal server shutdown requests a cooperative pause. A subsequent startup recovers interrupted jobs without re-running sealed snapshots. Only one workspace job worker executes at a time; inside a crawl it may use bounded concurrent HTTP/browser lanes.
 
 ### What is available
 
@@ -156,6 +156,14 @@ The application opens a local browser at 127.0.0.1:8765. Use --workspace /path/t
 python -m workspace_app --restore /path/to/backup.zip --workspace /path/to/new-workspace
 python -m workspace_app --workspace /path/to/new-workspace
 ~~~
+
+### Nexus results workspace
+
+- Mission Control: task counts, observed rate, known-queue ETA, recovery and rendering diagnostics.
+- Site Explorer and URL Inspector: paginated URL filters, separate source/DOM evidence, bounded observed link neighborhoods, and on-demand JavaScript diagnostics.
+- Issue Center: severity and workflow filters, observed findings, remediation and acceptance criteria, targeted List rechecks.
+- SEO Health: measured coverage, HTTP, technical indexability, observed depth and five-state rule summaries; no synthetic health score.
+- Compare Studio: selected snapshot pair, profile/coverage diagnostics, indexed URL and graph differences, and before/after finding evidence. Older comparisons can be recomputed without crawling to get the new URL index.
 
 ### Storage and security
 
@@ -202,12 +210,12 @@ python install_release.py
 
 The installer verifies the release manifest, copies only its listed files into a new versioned app directory, creates a private venv and installs the pinned application dependencies from the public package index. Internet access is needed during installation. Node.js is **not** required to run the compiled UI. Use --destination to choose a new local installation directory. If the machine has no supported Chrome/Edge, use --download-browser to install Playwright Chromium; on Linux system browser libraries may need to be installed by the OS administrator. No elevated permissions are requested by the installer. The installer refuses to overwrite an existing directory.
 
-Open Start-SEOSled.cmd on Windows (or start-seosled.sh on macOS/Linux). The application creates a separate empty workspace by default; existing default workspace data is preserved when installing a newer app version. To use a different existing workspace, start with --workspace /path/to/data. Back up before upgrading. This is an installable ZIP/venv distribution, not a signed native installer or self-contained executable. Windows is tested locally; the other platforms require their own installation validation. Browser sandbox protections are never disabled to make a launch succeed.
+Open Start-SEOSled.cmd on Windows (or start-seosled.sh on macOS/Linux). On first use, a new default workspace is empty; if a default workspace already exists, it will be opened by the new version. For an isolated trial, explicitly select a new --workspace directory. Prefer a verified backup restored into a new directory when testing an upgrade. To use a different existing workspace, start with --workspace /path/to/data. Back up before upgrading. This is an installable ZIP/venv distribution, not a signed native installer or self-contained executable. Windows is tested locally; the other platforms require their own installation validation. Browser sandbox protections are never disabled to make a launch succeed.
 
 Maintainers: from a clean Git checkout with Python dependencies and Node 24, run:
 
 ~~~sh
-python release_build.py --output ../SEOSled-0.2.0-rc.2.zip
+python release_build.py --output ../SEOSled-0.3.0-rc.1.zip
 ~~~
 
 The release builder recompiles the UI using npm ci, includes only whitelisted source and required assets/licenses, and emits commit and SHA-256. Do not distribute an entire development directory. CI checks on public standard GitHub runners use synthetic fixtures, never customer sites.
@@ -216,7 +224,7 @@ The release builder recompiles the UI using npm ci, includes only whitelisted so
 
 Choose JavaScript in the crawl form, or use --rendering javascript with the crawl command. Each successfully fetched HTML page is replayed in a fresh offline Chromium context. The parent transport discovers and retrieves bounded typed same-origin dependencies; the browser has no direct network route. The initial title, headings, directives and selected content/markup observations are preserved separately, and rendered HTML is parsed with the same extractors. DOM-only links are queued; initial-only links remain separate discovery evidence. DOM coordinates refer to serialized DOM, not original source line numbers. Raw HTML bodies are not persisted.
 
-The crawler uses one browser worker per invocation, recreates contexts on each replay and periodically recycles the process. Timeouts terminate its process tree; repeated failures open a circuit and fall back to static HTML. The source HTTP code is preserved. Rendered observations are complete, partial or fallback **within this isolated mode**. Blocked resources, JavaScript errors and exhausted replay/dependency/body budgets are recorded. Partial DOM/fallback does not prove that an element is absent or that a previous finding is resolved. The registry includes a rendering completeness rule, and reports distinguish rendering coverage.
+The crawler defaults to one browser worker per invocation; experimental concurrency allows at most two isolated browser lanes. Each owns a persistent browser process, recreates contexts on every replay, and periodically recycles its process. Timeouts terminate its process tree; repeated failures open a circuit and fall back to static HTML. The source HTTP code is preserved. Rendered observations are complete, partial or fallback **within this isolated mode**. Blocked resources, JavaScript errors and exhausted replay/dependency/body budgets are recorded. Partial DOM/fallback does not prove that an element is absent or that a previous finding is resolved. The registry includes a rendering completeness rule, and reports distinguish rendering coverage.
 
 Same-origin static assets are type/extension checked. External origins, service workers, WebSockets, POST, forms and other uncontrolled network requests are blocked. Optionally approve exact same-origin JSON GET addresses via --render-data-url or the UI; only JSON media types are replayed. Do not approve endpoints that perform changes, authentication or other actions. Arbitrary XHR/fetch and third-party CDN access are not supported. No browser clicks, scrolling, login or unrestricted live JS crawling are performed.
 
@@ -228,7 +236,17 @@ For example:
 python -B crawler_cli.py crawl https://example.com/ --rendering javascript --render-wait 1 --max-requests 1000 --db ../seosled-data/js.sqlite --output ../seosled-data/js.json
 ~~~
 
-This release candidate is validated on synthetic controlled fixtures. It is not a claim of parity with Screaming Frog's unrestricted browser configuration, Googlebot, a real external site, or an independently validated large live crawl. Compare like-for-like rendering settings and report the blocked/partial coverage. The licensing terms in LICENSE remain unchanged.
+This release candidate has been exercised with controlled synthetic fixtures and a matched-profile external diagnostic comparison with partial coverage. It is not a claim of parity with unrestricted browsers, Screaming Frog or Googlebot. Third-party resources remain blocked. Captured partial DOM and source observations do not establish complete rendering; a changed document address is not attributed to the original URL. Compare like-for-like profiles and report coverage limits. The licensing terms in LICENSE remain unchanged.
+
+### Hybrid Engine and measured limits
+
+Use --concurrency 2..8 for experimental static HTTP scheduling or --concurrency 2 for JavaScript (default 1). Per-origin request pacing, robots, retries, deadlines and shared request budgets remain enforced. The SQLite owner commits completions and reservations atomically; an interrupted request may need to be sent again if its response was never committed. Concurrency is part of a run's frozen profile: select it when starting a new run, not while resuming an old one.
+
+Controlled acceptance exercised the crawler up to 100,000 synthetic page URLs with SQLite in memory, full offline deep analysis and professional export at 100,000 URLs, and durable disk crawl plus real process-crash recovery at 10,000 URLs. The 100,000-page offline analysis peaked at approximately 1.55 GiB process RSS and required about 3.19 GiB of workspace storage on its fixture. These are measured fixture results, not resource ceilings or live-site speed promises. Durable 100,000-page ingestion and unrestricted JS coverage are not certified. SQLite is the only mandatory store; no DuckDB, Polars, Rust extension or cloud service is needed.
+
+### Upgrade and rollback
+
+Create a verified workspace ZIP while the worker is idle. Install into a new app directory; restore the backup into a separate workspace and test there. Older sealed snapshots and ready artifacts stay immutable; recalculate analysis or comparison when you need current-version features. A paused older crawl can resume with its original operational/semantic profile and default concurrency 1; newer schema structures may be created on writable open. Never use an older executable to write a workspace that a newer version has migrated. Roll back by selecting the old application and the original untouched data or restoring the pre-upgrade backup to a new directory. An imported snapshot is historical and cannot be resumed.
 
 ### Endpoint timeout isolation (0.2.0-rc.2)
 

@@ -1,7 +1,8 @@
 # SEOSled 0.3 — Hybrid Engine / Nexus: implementation contract
 
-Status: local development proposal, not a released architecture. The RC2 worktree and
-operator workspace remain independent. All tests in this branch use synthetic fixtures.
+Status: implementation contract for the 0.3.0-rc.1 candidate. RC2 remains
+an independent baseline. Automated regressions use synthetic fixtures; a local
+external diagnostic comparison was completed without committing its raw data.
 
 ## Non-negotiable boundaries
 
@@ -14,7 +15,7 @@ operator workspace remain independent. All tests in this branch use synthetic fi
 - Keep complete / partial / unknown / not-run separate. Do not convert missing evidence
   into a PASS. Distinguish network, HTML, rendering and analysis coverage.
 - No private crawl data, local paths, logs, session tokens, or client names in source.
-- The currently running RC acceptance test must not load this branch's code or DB.
+- RC acceptance and upgrade verification must not mutate the original operator workspace.
 
 ## Engine workstreams
 

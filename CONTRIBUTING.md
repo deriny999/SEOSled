@@ -1,6 +1,6 @@
 # Contributing to SEOSled
 
-Set up a Python 3.10+ environment and install the requirements before running tests.
+Set up a Python 3.11+ environment and install the requirements before running tests.
 
 ~~~sh
 python -m pip install -r requirements.txt

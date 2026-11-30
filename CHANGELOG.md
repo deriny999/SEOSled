@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — Hybrid Engine / Nexus (0.3.0-dev.11)
+## 0.3.0-rc.1 — Hybrid Engine / Nexus
 
 - Compare SQLite with optional columnar analytics candidates; retain SQLite as
   the authoritative and only mandatory backend.
@@ -59,9 +59,10 @@
   over a sealed task database, including historical imports. Label individual
   source/DOM field observations without upgrading partial rendering to PASS.
 - Record comparative real-site acceptance with matched sequential profiles.
-- Still experimental: default one lane; no publication, no RC2 migration,
-  no live-site performance claim. Larger durable and external comparative
-  acceptance and release validation remain to be completed.
+- Release candidate, not stable. Default one lane; bounded concurrent modes
+  remain experimental. Full 100k durable ingestion and unrestricted JS rendering
+  remain unvalidated. Preserve source snapshots, require backups before upgrades,
+  and do not infer live-site speed guarantees from synthetic measurements.
 
 ## 0.2.0-rc.2 — timeout isolation
 
