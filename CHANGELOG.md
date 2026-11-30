@@ -1,5 +1,69 @@
 # Changelog
 
+## 0.3.0-rc.1 — Hybrid Engine / Nexus
+
+- Compare SQLite with optional columnar analytics candidates; retain SQLite as
+  the authoritative and only mandatory backend.
+- Add opt-in bounded concurrent HTTP scheduling, atomic completion/claim
+  batches, and up to two isolated Chromium workers with a common budget.
+- Introduce Mission Control, URL Inspector, and paginated Site Explorer with
+  bounded observed internal URL neighborhoods. No inferred global coverage.
+- Introduce Issue Center with live site-specific workflow counts over the
+  selected immutable analysis, category and workflow filters, prioritization
+  by stored severity, and a structured evidence preview.
+- Join the read-only catalog to the read-only findings index on site, finding
+  identity and rule version. Do not materialize all site decisions for each
+  results page. Bound query work cooperatively; retain legacy index support.
+- Distinguish technical FAIL from accepted/excluded decisions. Targeted recheck
+  selection is capped at 500; rules requiring sitemap/graph coverage are not
+  offered for List recheck. Preserve existing exports, decision history,
+  immutable evidence and comparison semantics.
+- Add SEO Health for the selected analysis: final observed HTTP status, technical
+  indexability, five-state rule counts, rendering coverage, observed link/redirect
+  depth and module execution state. Keep page, rule-result and affected-URL counts
+  distinct; no synthetic score. Missing/inconsistent data remain unavailable.
+- Read only the selected page index, with a bounded SQL query. Navigate from rule
+  categories and individual result-state counts to the filtered Issue Center.
+- Add Compare Studio with snapshot identity and coverage diagnostics, finding
+  changes by category and state, paginated filters, and before/after evidence.
+- Index observed page-field differences, unavailable fields, URL coverage and
+  graph changes in new comparison SQLite artifacts. Keep exact values and
+  distinguish absent observations from null/empty saved values. Bound graph
+  neighbor samples; the existing JSON remains the full evidence artifact.
+- Do not alter historical classification, source snapshots or old indexes.
+  Legacy finding indexes support the filters; new URL views require a new
+  comparison of the same snapshots. No live-site network requests.
+- Add reproducible controlled acceptance fixtures for actual synthetic crawl
+  scaling, separate large read models, Chromium parity and code-first layout
+  review. Record measured bounds in the development contract.
+- Add sticky result-section shortcuts; distinguish not-run JavaScript from
+  zero DOM counts, order severity filters by priority, show snapshot seconds.
+- Reuse one validated report and audit for fresh analysis and derived
+  indexing; reuse the published snapshot report after verifying its bytes.
+  Preserve independent crash recovery and immutable artifacts.
+- Reuse workbook cell styles during streaming exports; validate the full
+  offline analysis and all six professional exports up to 100k synthetic
+  page URLs. Record paired 1k/10k output parity and memory/time measurements.
+- Validate durable crawl recovery on 10k synthetic page URLs with actual
+  child-process exit inside a transaction, online backup, resume, complete
+  evidence parity and SQLite integrity checks.
+- Verify full workspace backup/restore of an interrupted concurrent run,
+  including session continuity and analysis after resumption.
+- Correct historic import attempt accounting for completed JS dependencies,
+  reused observations and unfinished reservations; disclose incomplete logs
+  and avoid inferring old executor settings from current defaults.
+- Distinguish verified DOM capture, address-change fallback, event-log
+  truncation, and missing diagnostic evidence; record blocked main/subframe
+  navigation without fetching its target. Preserve source observations.
+- Add on-demand rendering diagnostics and affected-page resource counts
+  over a sealed task database, including historical imports. Label individual
+  source/DOM field observations without upgrading partial rendering to PASS.
+- Record comparative real-site acceptance with matched sequential profiles.
+- Release candidate, not stable. Default one lane; bounded concurrent modes
+  remain experimental. Full 100k durable ingestion and unrestricted JS rendering
+  remain unvalidated. Preserve source snapshots, require backups before upgrades,
+  and do not infer live-site speed guarantees from synthetic measurements.
+
 ## 0.2.0-rc.2 — timeout isolation
 
 - Separate HTTP response wait, connection, body and local budget failures; record failure stage in attempt evidence.

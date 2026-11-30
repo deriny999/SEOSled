@@ -464,7 +464,9 @@ class Workspace:
                    UNION ALL SELECT 1 FROM comparison WHERE state IN ('queued','running') LIMIT 1"""
             ).fetchone())
 
-    def task_page(self,run_id,*,after_id=0,limit=100,kind="page",query="",state=None):
+    def task_page(self,run_id,*,after_id=0,limit=100,kind="page",query="",state=None,http="all",rendering="all"):
+        from .site_explorer import task_page,validate_filters
+        validate_filters(http,rendering)
         run=self.get("run",run_id)
         if not 1<=limit<=1000 or after_id<0 or len(query)>512 or kind not in {None,"page","asset","sitemap","robots"}:
             raise ValueError("invalid task filter")
@@ -477,14 +479,18 @@ class Workspace:
                 raise ValueError("task database is missing")
             return {"tasks":[],"has_more":False,"next_after_id":after_id}
         with open_crawl_readonly(path) as db:
-            rows=db.execute(
-                """SELECT id,kind,url,state,attempts,http_status,reason FROM task
-                   WHERE id>? AND (? IS NULL OR kind=?) AND (? IS NULL OR state=?)
-                     AND (?='' OR instr(lower(url),lower(?))>0)
-                   ORDER BY id LIMIT ?""",(after_id,kind,kind,state,state,query,query,limit+1)
-            ).fetchall()
-            tasks=[dict(r) for r in rows[:limit]]
-        return {"tasks":tasks,"has_more":len(rows)>limit,"next_after_id":tasks[-1]["id"] if tasks else after_id}
+            return task_page(db,after_id=after_id,limit=limit,kind=kind,query=query,
+                             state=state,http=http,rendering=rendering)
+
+    def task_graph(self,run_id,task_id,*,relation="link",limit=10):
+        from .site_explorer import neighborhood
+        run=self.get("run",run_id)
+        path=self.safe_path(self.run_dir(run).relative_to(self.root),
+                            "import_tasks.sqlite" if run["imported"] else "crawl.sqlite")
+        if not path.is_file():
+            raise KeyError("task database not found")
+        with open_crawl_readonly(path) as db:
+            return neighborhood(db,task_id,relation=relation,limit=limit)
 
     def task_detail(self,run_id,task_id):
         run=self.get("run",run_id)
@@ -497,4 +503,8 @@ class Workspace:
                 raise KeyError("task not found")
             result=dict(task)
             result["observation"]=json.loads(result["observation"] or "{}")
+        # This is a read-only projection. Do not rewrite legacy observations
+        # or reinterpret incomplete DOM as a passed SEO check.
+        from render_evidence import inspect_render_evidence
+        result["render_evidence"]=inspect_render_evidence(result)
         return result

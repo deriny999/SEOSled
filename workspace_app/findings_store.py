@@ -101,52 +101,116 @@ def index_path(workspace, analysis_id):
     return analysis,path
 
 
-def workflow(workspace,site_id):
-    with workspace.read() as db:
-        return {r["finding_id"]:dict(r) for r in db.execute(
-            "SELECT * FROM finding_workflow WHERE site_id=?",(site_id,))}
+WORKFLOW_STATES=("open","in_progress","accepted","excluded")
+CATEGORIES=frozenset(rule.category for rule in RULES.values())
 
 
-def _attach(row, decisions):
-    decision=decisions.get(row["id"])
-    if decision is not None and decision["rule_version"]==row["rule_version"]:
-        row["workflow"]={"state":decision["state"],"note":decision["note"],"updated":decision["updated"]}
-    else:
-        row["workflow"]={"state":"open","note":""}
-    return row
+@contextmanager
+def bounded_query(db):
+    from time import monotonic
+    deadline=monotonic()+5.0
+    db.set_progress_handler(lambda:int(monotonic()>deadline),2000)
+    try:
+        yield
+    except sqlite3.OperationalError as exc:
+        if "interrupted" in str(exc).lower():
+            raise ValueError("finding query exceeded the local read budget; narrow the filters") from exc
+        raise
+    finally:
+        db.set_progress_handler(None,0)
 
 
-def results(workspace,analysis_id,*,status="FAIL",rule_id=None,severity=None,query="",after_id="",limit=100,group_id=None):
-    if status not in {*STATES,"all"} or severity not in {None,*SEVERITIES} or rule_id not in {None,*RULES}:
+@contextmanager
+def open_workflow_index(workspace,path):
+    # Attach the catalog read-only to the read-only evidence index. Join only
+    # matching site/identity/rule-version decisions, never load every note
+    # in the site into the Python heap for a page of 50 findings.
+    with open_index(path) as db:
+        db.execute("ATTACH DATABASE ? AS workflow_catalog",
+                   (workspace.catalog.resolve().as_uri()+"?mode=ro",))
+        with bounded_query(db):
+            yield db
+
+
+_WORKFLOW_JOIN="""LEFT JOIN workflow_catalog.finding_workflow w
+ ON w.site_id=? AND w.finding_id=r.id AND w.rule_version=r.rule_version"""
+_WORKFLOW_STATE="COALESCE(w.state,'open')"
+
+
+def issue_overview(workspace,analysis_id):
+    analysis,path=index_path(workspace,analysis_id)
+    run=workspace.get("run",analysis["run_id"])
+    counts=dict.fromkeys(WORKFLOW_STATES,0)
+    by_severity={key:dict.fromkeys(WORKFLOW_STATES,0) for key in SEVERITIES}
+    with open_workflow_index(workspace,path) as db:
+        for level,state,n in db.execute(f"""SELECT r.severity,{_WORKFLOW_STATE},COUNT(*)
+                   FROM result r {_WORKFLOW_JOIN} WHERE r.status='FAIL'
+                   GROUP BY r.severity,{_WORKFLOW_STATE}""",(run["site_id"],)):
+            counts[state]+=n
+            by_severity[level][state]+=n
+    return {"schema_version":1,"analysis_id":analysis["id"],"counts":counts,
+            "by_severity":by_severity,"total_fail":sum(counts.values()),
+            "actionable":counts["open"]+counts["in_progress"]}
+
+
+def results(workspace,analysis_id,*,status="FAIL",rule_id=None,severity=None,query="",after_id="",limit=100,group_id=None,workflow_state=None,category=None):
+    if (status not in {*STATES,"all"} or severity not in {None,*SEVERITIES}
+            or rule_id not in {None,*RULES} or workflow_state not in {None,*WORKFLOW_STATES}
+            or category not in {None,*CATEGORIES}):
         raise ValueError("invalid finding filter")
+    if workflow_state is not None and status!="FAIL":
+        raise ValueError("workflow filter requires observed findings (FAIL)")
     if len(query)>512 or not 1<=limit<=500 or len(after_id)>64 or (group_id is not None and len(group_id)!=64):
         raise ValueError("invalid finding pagination")
     analysis,path=index_path(workspace,analysis_id)
     run=workspace.get("run",analysis["run_id"])
-    decisions=workflow(workspace,run["site_id"])
-    with open_index(path) as db:
-        rows=db.execute("""SELECT * FROM result WHERE id>? AND (?='all' OR status=?)
-                     AND (? IS NULL OR rule_id=?) AND (? IS NULL OR severity=?)
-                     AND (? IS NULL OR group_id=?)
-                     AND (?='' OR instr(lower(url),lower(?))>0 OR instr(lower(COALESCE(target,'')),lower(?))>0)
-                     ORDER BY id LIMIT ?""",
-                     (after_id,status,status,rule_id,rule_id,severity,severity,group_id,group_id,
-                      query,query,query,limit+1)).fetchall()
-        items=[_attach(_decode(r),decisions) for r in rows[:limit]]
+    clauses=["r.id>?"];params=[run["site_id"],after_id]
+    for key,value in (("status",None if status=="all" else status),("rule_id",rule_id),
+                      ("severity",severity),("group_id",group_id)):
+        if value is not None:
+            clauses.append("r."+key+"=?");params.append(value)
+    if category is not None:
+        identifiers=[r.id for r in RULES.values() if r.category==category]
+        clauses.append("r.rule_id IN ("+",".join("?" for _ in identifiers)+")")
+        params.extend(identifiers)
+    if query:
+        clauses.append("(instr(lower(r.url),lower(?))>0 OR instr(lower(COALESCE(r.target,'')),lower(?))>0)")
+        params.extend((query,query))
+    if workflow_state is not None:
+        clauses.append(_WORKFLOW_STATE+"=?");params.append(workflow_state)
+    with open_workflow_index(workspace,path) as db:
+        rows=db.execute(f"""SELECT r.*,w.state AS workflow_state,w.note AS workflow_note,
+                      w.updated AS workflow_updated FROM result r {_WORKFLOW_JOIN}
+                      WHERE {' AND '.join(clauses)} ORDER BY r.id LIMIT ?""",(*params,limit+1)).fetchall()
+        items=[]
+        for raw in rows[:limit]:
+            row=_decode(raw)
+            state=row.pop("workflow_state")
+            note=row.pop("workflow_note")
+            updated=row.pop("workflow_updated")
+            row["workflow"]={"state":state,"note":note,"updated":updated} if state is not None else {"state":"open","note":""}
+            items.append(row)
     return {"items":items,"has_more":len(rows)>limit,"next_after_id":items[-1]["id"] if items else after_id}
 
 
-def groups(workspace,analysis_id,*,rule_id=None,after_id="",limit=100):
-    if rule_id not in {None,*RULES} or len(after_id)>64 or not 1<=limit<=500:
+def groups(workspace,analysis_id,*,rule_id=None,after_id="",limit=100,category=None):
+    if rule_id not in {None,*RULES} or category not in {None,*CATEGORIES} or len(after_id)>64 or not 1<=limit<=500:
         raise ValueError("invalid group filter")
     analysis,path=index_path(workspace,analysis_id)
-    with open_index(path) as db:
-        rows=db.execute("""SELECT group_id,rule_id,MAX(target) AS target,COUNT(*) AS findings,
+    clauses=["status='FAIL'","group_id>?"];params=[after_id]
+    if rule_id is not None:
+        clauses.append("rule_id=?");params.append(rule_id)
+    if category is not None:
+        identifiers=[r.id for r in RULES.values() if r.category==category]
+        clauses.append("rule_id IN ("+",".join("?" for _ in identifiers)+")")
+        params.extend(identifiers)
+    with open_index(path) as db,bounded_query(db):
+        rows=db.execute(f"""SELECT group_id,rule_id,MAX(target) AS target,COUNT(*) AS findings,
                      COUNT(DISTINCT url) AS urls,
                      MAX(CASE severity WHEN 'high' THEN 3 WHEN 'medium' THEN 2 WHEN 'low' THEN 1 ELSE 0 END) AS rank
-                     FROM result WHERE status='FAIL' AND group_id>? AND (? IS NULL OR rule_id=?)
+                     FROM result WHERE {' AND '.join(clauses)}
                      GROUP BY group_id,rule_id ORDER BY group_id LIMIT ?""",
-                     (after_id,rule_id,rule_id,limit+1)).fetchall()
+                     (*params,limit+1)).fetchall()
         items=[{**dict(r),"severity":("info","low","medium","high")[r["rank"]]} for r in rows[:limit]]
     return {"items":items,"has_more":len(rows)>limit,"next_after_id":items[-1]["group_id"] if items else after_id}
 
@@ -225,7 +289,7 @@ def recheck(workspace,analysis_id,finding_ids,group_ids,request_id):
     if not targets:
         raise ValueError("no eligible same-origin URL to recheck")
     config={**site["defaults"],**{key:run["config"].get(key,default) for key,default in
-            (("rendering","static"),("render_timeout",60.0),("render_wait",1.0),("render_max_requests",40),("render_data_urls",[]))},
+            (("rendering","static"),("render_timeout",60.0),("render_wait",1.0),("render_max_requests",40),("render_data_urls",[]),("concurrency",1))},
             "mode":"list","entry_urls":sorted(targets),"sitemap_urls":[],
             "probe_sitemap":False,"canonical_targets":True,"max_pages":None,"max_assets":None,
             "resources":("resource.http" in rules) or run["config"].get("resources",False),
@@ -240,7 +304,7 @@ DELTA_ID=0x53454F44
 DELTA_STATES={"new","persists","resolved","not_rechecked","regression"}
 
 
-def build_delta_index(path,delta,identity):
+def build_delta_index(path,delta,identity,*,result=None):
     if path.exists():
         with open_delta(path) as db:
             if json.loads(db.execute("SELECT identity FROM meta").fetchone()[0])!=identity:
@@ -257,7 +321,12 @@ def build_delta_index(path,delta,identity):
             db.execute("CREATE TABLE delta(id TEXT PRIMARY KEY,status TEXT NOT NULL,payload TEXT NOT NULL)")
             db.executemany("INSERT INTO delta VALUES(?,?,?)",((r["id"],r["status"],json_text(r)) for r in delta["items"]))
             db.execute("CREATE INDEX delta_status ON delta(status,id)")
+            if result is not None:
+                from .compare_studio import add_url_index
+                add_url_index(db,result)
             db.commit()
+            if db.execute("PRAGMA quick_check").fetchone()[0]!="ok":
+                raise ValueError("comparison index integrity failure")
         finally:
             db.close()
         os.rename(tmp,path)
@@ -278,15 +347,35 @@ def open_delta(path):
         db.close()
 
 
-def delta_page(workspace,comparison_id,*,status="all",after_id="",limit=100):
-    if status not in {"all",*DELTA_STATES} or len(after_id)>64 or not 1<=limit<=500:
+def delta_page(workspace,comparison_id,*,status="all",after_id="",limit=100,category=None,rule_id=None,severity=None,query=""):
+    if (status not in {"all",*DELTA_STATES} or len(after_id)>64 or not 1<=limit<=500
+            or category not in {None,*CATEGORIES} or rule_id not in {None,*RULES}
+            or severity not in {None,*SEVERITIES} or len(query)>512):
         raise ValueError("invalid comparison filter")
     comparison=workspace.get("comparison",comparison_id)
     path=workspace.comparison_path(comparison).with_suffix(".sqlite")
     if comparison["state"]!="ready" or not path.is_file():
         raise ValueError("comparison rule index unavailable")
-    with open_delta(path) as db:
-        rows=db.execute("SELECT id,payload FROM delta WHERE id>? AND (?='all' OR status=?) ORDER BY id LIMIT ?",
-                        (after_id,status,status,limit+1)).fetchall()
+    # Existing delta files contain the full saved evidence. Do not migrate
+    # historical indexes for new filters. SQL evaluates only stored payloads.
+    rule="COALESCE(json_extract(payload,'$.after.rule_id'),json_extract(payload,'$.before.rule_id'))"
+    level="COALESCE(json_extract(payload,'$.after.severity'),json_extract(payload,'$.before.severity'))"
+    clauses=["id>?"];params=[after_id]
+    if status!="all":
+        clauses.append("status=?");params.append(status)
+    if category is not None:
+        ids=[r.id for r in RULES.values() if r.category==category]
+        clauses.append(rule+" IN ("+",".join("?" for _ in ids)+")");params.extend(ids)
+    if rule_id is not None:
+        clauses.append(rule+"=?");params.append(rule_id)
+    if severity is not None:
+        clauses.append(level+"=?");params.append(severity)
+    if query:
+        clauses.append("""(instr(lower(COALESCE(json_extract(payload,'$.after.url'),json_extract(payload,'$.before.url'),'')),lower(?))>0
+                         OR instr(lower(COALESCE(json_extract(payload,'$.after.target'),json_extract(payload,'$.before.target'),'')),lower(?))>0)""")
+        params.extend((query,query))
+    with open_delta(path) as db,bounded_query(db):
+        rows=db.execute(f"SELECT id,payload FROM delta WHERE {' AND '.join(clauses)} ORDER BY id LIMIT ?",
+                        (*params,limit+1)).fetchall()
         items=[json.loads(r["payload"]) for r in rows[:limit]]
     return {"items":items,"has_more":len(rows)>limit,"next_after_id":items[-1]["id"] if items else after_id}

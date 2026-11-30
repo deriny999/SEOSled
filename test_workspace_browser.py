@@ -26,6 +26,10 @@ class WorkspaceBrowserTests(unittest.TestCase):
         from workspace_app.api import create_app
         from workspace_app.catalog import Workspace
         from workspace_app.worker import process_one
+        from concurrent.futures import ThreadPoolExecutor
+        def execute_job(workspace,fetch_factory):
+            with ThreadPoolExecutor(max_workers=1) as worker:
+                return worker.submit(process_one,workspace,fetch_factory=fetch_factory).result(timeout=30)
         executable=_browser_executable(None)
         if not executable:
             self.skipTest("no configured Chrome/Edge")
@@ -63,6 +67,11 @@ class WorkspaceBrowserTests(unittest.TestCase):
                     page.get_by_label("Стартовый URL").fill("https://fixture.test/")
                     page.get_by_role("button",name="Добавить сайт",exact=True).click()
                     expect(page.get_by_role("button",name="Запустить новый обход",exact=True)).to_be_visible()
+                    page.get_by_label("Рендеринг",exact=True).select_option("javascript")
+                    expect(page.get_by_label("Параллельные HTTP-задания").locator("option")).to_have_count(2)
+                    page.get_by_label("Параллельные HTTP-задания").select_option("2")
+                    page.get_by_label("Рендеринг",exact=True).select_option("static")
+                    page.get_by_label("Параллельные HTTP-задания").select_option("3")
                     page.get_by_label("Интервал, секунд").fill("0.1")
                     page.get_by_label("Искать sitemap.xml").uncheck()
                     page.get_by_label("Профиль анализа").select_option("quick")
@@ -70,18 +79,37 @@ class WorkspaceBrowserTests(unittest.TestCase):
                     expect(page.get_by_role("heading",name="Результаты",exact=True)).to_be_visible()
                     expect(page.get_by_text("Обход добавлен в очередь.",exact=True)).to_be_visible()
                     first=ws.projects()[0]["sites"][0]["last_run_id"]
+                    self.assertEqual(ws.get("run",first)["config"]["concurrency"],3)
                     page.close()
                     # Browser is absent; separate job execution is independent.
-                    self.assertTrue(process_one(ws,fetch_factory=factory()))
-                    self.assertTrue(process_one(ws,fetch_factory=factory()))
+                    self.assertTrue(execute_job(ws,fetch_factory=factory()))
+                    self.assertTrue(execute_job(ws,fetch_factory=factory()))
                     page=context.new_page()
                     page.on("pageerror",lambda exc:errors.append(str(exc)))
                     page.goto(url)
                     expect(page.get_by_role("button",name="Открыть",exact=True)).to_be_visible(timeout=10000)
                     page.get_by_role("button",name="Открыть",exact=True).click()
                     expect(page.get_by_role("heading",name="Анализ и отчёты",exact=True)).to_be_visible()
+                    nav=page.get_by_role("navigation",name="Разделы результатов")
+                    expect(nav).to_be_visible()
+                    nav.get_by_role("button",name="URL",exact=True).click()
+                    expect(page.locator("#result-explorer")).to_be_focused()
+                    nav.get_by_role("button",name="Обход",exact=True).click()
+                    expect(page.locator("#result-overview")).to_be_focused()
+                    expect(page.get_by_text("Браузерный рендеринг не выполнялся",exact=True)).to_be_visible()
+                    expect(page.locator(".severity-strip button").first).to_contain_text("Высокая")
+                    expect(page.locator(".severity-strip button").nth(1)).to_contain_text("Средняя")
+                    expect(page.get_by_text("Конкурентный HTML · эксперимент",exact=True)).to_be_visible()
                     expect(page.get_by_role("button",name="pages.csv",exact=True)).to_be_visible()
                     expect(page.get_by_role("heading",name="Реестр SEO-находок",exact=True)).to_be_visible()
+                    expect(page.get_by_role("heading",name="Техническое состояние сайта",exact=True)).to_be_visible()
+                    expect(page.get_by_role("heading",name="Карта SEO-проверок по категориям")).to_be_visible()
+                    expect(page.locator(".nexus-health-hero")).to_contain_text("URL страниц в анализе")
+                    expect(page.get_by_role("heading",name="Наблюдаемая глубина страниц",exact=True)).to_be_visible()
+                    page.get_by_role("button",name="Внутренние ссылки · Находки",exact=True).click()
+                    expect(page.get_by_label("Категория правил",exact=True)).to_have_value("links")
+                    expect(page.get_by_label("Результат правила",exact=True)).to_have_value("FAIL")
+                    expect(page.locator(".nexus-issue-center tbody").last).to_contain_text("Проблемная внутренняя ссылка")
                     page.get_by_role("button",name="Группы задач",exact=True).click()
                     page.get_by_label("Правило",exact=True).select_option("link.target")
                     expect(page.get_by_role("button",name="Проблемная внутренняя ссылка",exact=True)).to_be_visible()
@@ -92,6 +120,11 @@ class WorkspaceBrowserTests(unittest.TestCase):
                     page.get_by_label("Комментарий",exact=True).fill("Synthetic workflow note")
                     page.get_by_role("button",name="Сохранить решение",exact=True).click()
                     expect(page.get_by_role("cell",name="В работе",exact=True)).to_be_visible()
+                    expect(page.locator(".nexus-issue-hero")).to_contain_text("Требуют решения")
+                    page.get_by_label("Рабочий статус",exact=True).select_option("in_progress")
+                    expect(page.locator(".nexus-issue-center tbody").last).to_contain_text("В работе")
+                    expect(page.get_by_label("Рабочий статус",exact=True)).to_have_value("in_progress")
+                    page.get_by_label("Рабочий статус",exact=True).select_option("")
                     # Actual browser download, not merely an API status.
                     with page.expect_download() as download_event:
                         page.get_by_role("button",name="JSON · обезличенный",exact=True).click()
@@ -99,32 +132,101 @@ class WorkspaceBrowserTests(unittest.TestCase):
                     saved=Path(folder)/"share.json"
                     downloaded.save_as(saved)
                     self.assertNotIn("fixture.test",saved.read_text(encoding="utf-8"))
+                    page.get_by_role("button",name="Проблемная внутренняя ссылка",exact=True).click()
+                    expect(page.get_by_role("heading",name="Доказательство и задача")).to_be_visible()
                     page.get_by_role("button",name="Закрыть",exact=True).click()
                     expect(page.get_by_role("button",name="https://fixture.test/item",exact=True)).to_be_visible()
                     page.get_by_role("button",name="https://fixture.test/item",exact=True).click()
                     expect(page.get_by_role("heading",name="Карточка URL · сохранённые данные")).to_be_visible()
+                    expect(page.get_by_role("heading",name="Исходный HTML и наблюдаемый DOM")).to_be_visible()
+                    expect(page.locator(".nexus-evidence-table").get_by_role("row").filter(has_text="Item 0").first).to_be_visible()
+                    expect(page.get_by_role("heading",name="Связи выбранного URL")).to_be_visible()
+                    page.get_by_role("button",name="Открыть узел https://fixture.test/",exact=True).click()
+                    expect(page.get_by_role("button",name="Открыть узел https://fixture.test/missing",exact=True)).to_be_visible()
+                    page.get_by_role("button",name="Открыть узел https://fixture.test/missing",exact=True).click()
+                    expect(page.locator(".nexus-center-card")).to_contain_text("404")
+                    page.get_by_label("HTTP-статус",exact=True).select_option("404")
+                    expect(page.locator(".nexus-url-table tbody tr")).to_have_count(1)
+                    expect(page.locator(".nexus-url-table tbody")).to_contain_text("https://fixture.test/missing")
+                    page.get_by_label("HTTP-статус",exact=True).select_option("all")
+                    page.get_by_role("button",name="https://fixture.test/item",exact=True).click()
+                    expect(page.locator(".nexus-evidence-table").get_by_role("row").filter(has_text="Item 0").first).to_be_visible()
+                    page.get_by_text("Исходные технические данные (JSON)",exact=True).click()
                     expect(page.get_by_text('"title": "Item 0"',exact=False).first).to_be_visible()
                     page.get_by_role("button",name="Повторить обход",exact=True).click()
                     expect(page.get_by_text("Обход добавлен в очередь.",exact=True)).to_be_visible()
                     second=ws.projects()[0]["sites"][0]["last_run_id"]
                     self.assertNotEqual(first,second)
-                    process_one(ws,fetch_factory=factory(1))
-                    process_one(ws,fetch_factory=factory(1))
+                    execute_job(ws,fetch_factory=factory(1))
+                    execute_job(ws,fetch_factory=factory(1))
                     page.get_by_role("button",name="⇄ Сравнение").click()
                     expect(page.get_by_label("Было",exact=True)).to_be_visible()
                     page.get_by_label("Было",exact=True).select_option(first)
                     page.get_by_label("Стало",exact=True).select_option(second)
                     page.get_by_role("button",name="Сравнить снимки").click()
                     expect(page.get_by_text("Сравнение добавлено в очередь.",exact=True)).to_be_visible()
-                    process_one(ws,fetch_factory=factory(1))
+                    execute_job(ws,fetch_factory=factory(1))
                     expect(page.get_by_role("button",name="Скачать сравнение JSON")).to_be_visible(timeout=10000)
                     expect(page.get_by_role("heading",name="Динамика конкретных находок")).to_be_visible()
                     page.get_by_role("button",name="Открыть детализацию",exact=True).click()
                     page.get_by_label("Статус изменения",exact=True).select_option("resolved")
                     expect(page.get_by_text("Повторная проверка пройдена",exact=True).first).to_be_visible()
+                    page.get_by_label("Категория сравнения",exact=True).select_option("links")
+                    page.get_by_label("Поиск в сравнении",exact=True).fill("/missing")
+                    page.get_by_role("button",name="Проблемная внутренняя ссылка",exact=True).click()
+                    expect(page.get_by_role("heading",name="Доказательства изменения",exact=True)).to_be_visible()
+                    evidence=page.locator(".nexus-compare-detail .nexus-compare-evidence")
+                    expect(evidence.nth(0)).to_contain_text("404")
+                    expect(evidence.nth(1)).to_contain_text("200")
+                    page.get_by_role("button",name="Изменения URL",exact=True).click()
+                    page.get_by_label("Поиск в сравнении",exact=True).fill("/missing")
+                    page.get_by_role("button",name="https://fixture.test/missing",exact=True).click()
+                    expect(page.get_by_role("heading",name="Различия URL",exact=True)).to_be_visible()
+                    detail=page.locator(".nexus-compare-detail")
+                    expect(detail.get_by_role("row").filter(has_text="HTTP-статус")).to_contain_text("404")
+                    expect(detail.get_by_role("row").filter(has_text="HTTP-статус")).to_contain_text("200")
+                    page.get_by_label("Тип изменения URL",exact=True).select_option("graph_targets")
+                    expect(page.locator(".nexus-compare-browser")).to_contain_text("Нет результатов по фильтру.")
                     page.get_by_role("button",name="⚙ Настройки").click()
                     page.get_by_role("button",name="Создать копию").click()
                     expect(page.get_by_role("button",name="Скачать ZIP")).to_be_visible(timeout=15000)
+                    # Add a synthetic historical JS snapshot to exercise the
+                    # read-only diagnostics and direct URL Inspector navigation.
+                    import json
+                    from workspace_app.artifacts import import_snapshot
+                    from workspace_app.catalog import sha256
+                    report=json.loads(ws.snapshot(second,verify=True).read_text(encoding="utf-8"))
+                    report["rendering"]="isolated_javascript"
+                    report["profile"]["rendering"]="javascript"
+                    html=[r for r in report["tasks"] if r["kind"]=="page" and r["reason"]=="html"]
+                    for r in html:
+                        observation=r["observation"]
+                        initial={k:observation[k] for k in ("title","titles","descriptions","h1","canonical","robots_evidence") if k in observation}
+                        observation["rendering"]={"status":"partial","basis":"rendered_html","initial":initial,
+                            "capture":{"reason":"captured","final_url":r["url"]},"reason":"blocked_or_incomplete",
+                            "event_log_version":2,"events_truncated":False,"denied":[],"errors":[],
+                            "blocked_resources":[{"type":"script","url":"https://outside.test/tag.js"}]}
+                    report["rendering_counts"]={"partial":len(html)}
+                    report["complete"]=False
+                    report["ready_for_analysis"]=False
+                    report["coverage"]["limited"]=True
+                    source=Path(folder)/"js-history.json"
+                    source.write_text(json.dumps(report),encoding="utf-8")
+                    site=ws.projects()[0]["sites"][0]
+                    imported=import_snapshot(ws,site["id"],source)
+                    frozen=sha256(ws.snapshot(imported))
+                    # Select the imported historical row, not a new crawl.
+                    page.get_by_role("button",name="▤ Проекты",exact=True).click()
+                    historical=page.get_by_role("row").filter(has=page.get_by_role("cell",name="Импорт",exact=True))
+                    historical.get_by_role("button",name="Открыть",exact=True).click()
+                    page.get_by_role("button",name="Показать диагностику",exact=True).click()
+                    diag=page.get_by_role("region",name="Диагностика JavaScript")
+                    expect(diag).to_contain_text("https://outside.test/tag.js")
+                    expect(diag).to_contain_text("SEO-поля в частичном DOM")
+                    diag.get_by_role("button",name="Открыть пример",exact=True).click()
+                    expect(page.locator("#result-explorer-detail")).to_be_focused()
+                    expect(page.locator(".nexus-inspector")).to_contain_text("Частичное наблюдение")
+                    self.assertEqual(sha256(ws.snapshot(imported)),frozen)
                     self.assertEqual(errors,[])
                     context.close()
                     browser.close()

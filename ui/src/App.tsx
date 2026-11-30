@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { api, download, requestId, ApiError } from "./api";
-import {FindingsPanel,ComparisonFindings} from "./FindingsPanel";
-import type { Analysis, Backup, Comparison, Config, Info, Jobs, Project, Run, Site, TaskPage } from "./types";
+import {FindingsPanel} from "./FindingsPanel";
+import {CompareStudio} from "./nexus/CompareStudio";
+import {MissionControl} from "./nexus/MissionControl";
+import {SiteExplorer} from "./nexus/SiteExplorer";
+import {SEOHealth,type HealthFocus} from "./nexus/SEOHealth";
+import type { Analysis, Backup, Comparison, Config, Info, Jobs, Project, Run, Site } from "./types";
 
 type Screen = "projects" | "jobs" | "results" | "compare" | "settings";
 const names: Record<Screen,string> = {projects:"Проекты",jobs:"Задания",results:"Результаты",compare:"Сравнение",settings:"Настройки"};
@@ -31,30 +35,12 @@ const textLabel=(v:string)=>issueLabels[v]||v.replaceAll("_"," ");
 function Status({state}:{state:string}) {return <span className={"status "+state}><i/>{stateNames[state]||state}</span>;}
 function Empty({children}:{children:ReactNode}) {return <div className="empty">{children}</div>;}
 function Metric({label,value}:{label:string;value:ReactNode}) {return <div className="metric"><small>{label}</small><strong>{value}</strong></div>;}
-function Section({title,aside,children}:{title:string;aside?:ReactNode;children:ReactNode}) {return <section className="panel"><div className="panel-head"><h2>{title}</h2>{aside}</div>{children}</section>;}
-function Button({children,onClick,secondary=false,disabled=false}:{children:ReactNode;onClick:()=>void;secondary?:boolean;disabled?:boolean}) {return <button className={secondary?"secondary":"primary"} onClick={onClick} disabled={disabled}>{children}</button>;}
-
-function ProgressView({run}:{run:Run}) {
-  const p=run.progress||{};
-  const total=p.known_tasks||0;
-  const done=p.terminal_tasks||0;
-  const running=["running","pause_requested","stop_requested"].includes(run.state);
-  return <div className="progress-box">
-    <div className="metrics">
-      <Metric label="Известно задач" value={n(p.known_tasks)}/>
-      <Metric label="Обработано" value={n(p.terminal_tasks)}/>
-      <Metric label="В очереди" value={n(p.pending_tasks)}/>
-      <Metric label="Сетевые попытки" value={n(p.network_attempts)}/>
-      <Metric label="Оценка очереди" value={running?duration(p.known_queue_eta_seconds):"—"}/>
-    </div>
-    <div className="progress-label"><span>Обработано из известных задач</span><b>{total?Math.round(done/total*100)+"%":"—"}</b></div>
-    <progress value={total?done:0} max={total||1}/>
-    {running&&p.active_task&&<p className="muted small break">Текущее задание: {p.active_task.url}</p>}
-    {p.last_transport_error&&<p className="muted small break">Последняя транспортная ошибка: {({"response_wait":"ожидание HTTP-ответа","response_body":"чтение тела ответа","dns":"DNS","connect":"подключение","tls":"TLS","request_write":"отправка запроса","local_pool":"локальная очередь","budget":"бюджет времени"} as Record<string,string>)[p.last_transport_error.failure_stage||""]||p.last_transport_error.error} · {p.last_transport_error.url}</p>}
-    {p.recovery_state&&p.recovery_state!=="normal"&&p.recovery_probe&&<p className="notice small break">Контрольный URL: {p.recovery_probe.url}{p.recovery_pause_until?" · повтор не ранее "+new Date(p.recovery_pause_until*1000).toLocaleTimeString("ru-RU"):""}</p>}
-    <p className="muted small">Объём очереди может увеличиваться. Прогноз не включает ещё не обнаруженные URL. {p.deferred_tasks?("Отложено по лимиту: "+n(p.deferred_tasks)+". "):""}{p.recovery_state&&p.recovery_state!=="normal"?("Проверка доступности: "+(p.recovery_state==="paused"?"временная задержка перед повторной попыткой":p.recovery_state==="exhausted"?"лимит повторных попыток исчерпан":p.recovery_state)+"."):""}</p>
-  </div>;
+function Section({title,aside,children,id}:{title:string;aside?:ReactNode;children:ReactNode;id?:string}) {return <section id={id} tabIndex={id?-1:undefined} className="panel"><div className="panel-head"><h2>{title}</h2>{aside}</div>{children}</section>;}
+function ResultNavigator({sealed,issues}:{sealed:boolean;issues:boolean}){
+  const entries=[["result-overview","Обход"],...(sealed?[["result-analysis","SEO Health / отчёты"]]:[]),...(issues?[["result-issues","Находки"]]:[]),["result-explorer","URL"],["result-sessions","История"]];
+  return <nav className="nexus-result-nav" aria-label="Разделы результатов"><span>РЕЗУЛЬТАТЫ</span>{entries.map(([id,label])=><button key={id} type="button" onClick={()=>{const el=document.getElementById(id);if(el){el.scrollIntoView({block:"start",behavior:"auto"});el.focus({preventScroll:true});}}}>{label}</button>)}</nav>;
 }
+function Button({children,onClick,secondary=false,disabled=false}:{children:ReactNode;onClick:()=>void;secondary?:boolean;disabled?:boolean}) {return <button className={secondary?"secondary":"primary"} onClick={onClick} disabled={disabled}>{children}</button>;}
 
 function RunActions({run,control,busy}:{run:Run;control:(run:Run,action:string,options?:Record<string,number|null>)=>void;busy:boolean}) {
   return <div className="actions">
@@ -73,7 +59,7 @@ function CrawlForm({site,busy,onSave,onStart}:{site:Site;busy:boolean;onSave:(c:
   const [expanded,setExpanded]=useState(false);
   const [fileError,setFileError]=useState("");
   const set=<K extends keyof Config>(key:K,value:Config[K])=>setConfig(c=>({...c,[key]:value}));
-  const final=():Config=>({...config,entry_urls:entry.split(/\r?\n/).map(x=>x.trim()).filter(Boolean),sitemap_urls:config.mode==="list"?[]:maps.split(/\r?\n/).map(x=>x.trim()).filter(Boolean),probe_sitemap:config.mode==="list"?false:config.probe_sitemap,
+  const final=():Config=>({...config,concurrency:config.rendering==="javascript"?Math.min(2,config.concurrency??1):config.concurrency??1,entry_urls:entry.split(/\r?\n/).map(x=>x.trim()).filter(Boolean),sitemap_urls:config.mode==="list"?[]:maps.split(/\r?\n/).map(x=>x.trim()).filter(Boolean),probe_sitemap:config.mode==="list"?false:config.probe_sitemap,
     render_data_urls:dataUrls.split(/\r?\n/).map(x=>x.trim()).filter(Boolean)});
   async function loadList(file?:File) {
     if(!file)return;
@@ -97,13 +83,14 @@ function CrawlForm({site,busy,onSave,onStart}:{site:Site;busy:boolean;onSave:(c:
   return <form onSubmit={e=>{e.preventDefault();onStart(final());}}>
     <div className="form-grid">
       <label>Режим обхода<select value={config.mode} onChange={e=>set("mode",e.target.value as Config["mode"])}><option value="spider">Spider — сайт</option><option value="list">List — список URL</option></select></label>
-      <label>Рендеринг<select aria-label="Рендеринг" value={config.rendering||"static"} onChange={e=>set("rendering",e.target.value as Config["rendering"])}><option value="static">Статический HTML</option><option value="javascript">JavaScript — изолированный DOM</option></select></label>
+      <label>Рендеринг<select aria-label="Рендеринг" value={config.rendering||"static"} onChange={e=>setConfig(c=>({...c,rendering:e.target.value as Config["rendering"],concurrency:e.target.value==="javascript"?Math.min(2,c.concurrency??1):c.concurrency??1}))}><option value="static">Статический HTML</option><option value="javascript">JavaScript — изолированный DOM</option></select></label>
       <label>Профиль анализа<select value={config.analysis_profile} onChange={e=>set("analysis_profile",e.target.value as Config["analysis_profile"])}>{Object.entries(profiles).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
       <label>Общий лимит задач<input type="number" min="7" max="5000000" required value={config.max_discovered} onChange={e=>set("max_discovered",Number(e.target.value))}/></label>
+      <label>Параллельные задания (эксперимент)<select aria-label="Параллельные HTTP-задания" value={config.rendering==="javascript"?Math.min(2,config.concurrency??1):config.concurrency??1} onChange={e=>set("concurrency",Number(e.target.value))}>{(config.rendering==="javascript"?[1,2]:[1,2,3,4,5,6,7,8]).map(n=><option key={n} value={n}>{n===1?"1 — последовательный":n+" — конкурентный"}</option>)}</select></label>
       <label>Интервал, секунд<input type="number" min="0.1" max="120" step="0.05" required value={config.request_interval} onChange={e=>set("request_interval",Number(e.target.value))}/></label>
     </div>
     <div className="checks"><label><input type="checkbox" checked={config.resources} onChange={e=>set("resources",e.target.checked)}/> Изображения, CSS, JS</label><label><input type="checkbox" checked={config.canonical_targets} onChange={e=>set("canonical_targets",e.target.checked)}/> Проверять canonical-цели</label>{config.mode==="spider"&&<label><input type="checkbox" checked={config.probe_sitemap} onChange={e=>set("probe_sitemap",e.target.checked)}/> Искать sitemap.xml</label>}</div>
-    <p className="notice small">{config.rendering==="javascript"?"JavaScript: каждая HTML-страница обрабатывается в изолированном Chromium; внешние и неподдерживаемые зависимости блокируются. Неполный DOM не считается полной проверкой.":"Статический HTML."} Один разрешённый origin · robots.txt соблюдается.</p>
+    <p className="notice small">{config.rendering==="javascript"?"JavaScript: каждая HTML-страница обрабатывается в изолированном Chromium; внешние и неподдерживаемые зависимости блокируются. Неполный DOM не считается полной проверкой.":"Статический HTML."} Один разрешённый origin · robots.txt соблюдается. {(config.concurrency??1)>1?"Параллельные задания используют общий интервал выдачи запросов, а не отдельный лимит на каждый поток. После 429/503 новые задания ждут Retry-After; уже отправленные запросы завершаются.":""}</p>
     {config.rendering==="javascript"&&<div className="advanced"><div className="form-grid">
       <label>Дедлайн рендеринга, секунд<input type="number" min="1" max="180" value={config.render_timeout??60} onChange={e=>set("render_timeout",+e.target.value)}/></label>
       <label>Ожидание DOM, секунд<input type="number" min="0" max="10" step=".25" value={config.render_wait??1} onChange={e=>set("render_wait",+e.target.value)}/></label>
@@ -128,31 +115,6 @@ function CrawlForm({site,busy,onSave,onStart}:{site:Site;busy:boolean;onSave:(c:
   </form>;
 }
 
-function TaskTable({run,analysis}:{run:Run;analysis?:Analysis}) {
-  const [kind,setKind]=useState("page"),[state,setState]=useState(""),[query,setQuery]=useState("");
-  const [cursor,setCursor]=useState(0),[previous,setPrevious]=useState<number[]>([]);
-  const [data,setData]=useState<TaskPage>({tasks:[],has_more:false,next_after_id:0});
-  const [error,setError]=useState(""),[detail,setDetail]=useState<unknown>(null),[loading,setLoading]=useState(true);
-  const [refresh,setRefresh]=useState(0);
-  useEffect(()=>{
-    let active=true;setLoading(true);setDetail(null);
-    const params=new URLSearchParams({kind,query,after_id:String(cursor),limit:"100"});
-    if(state)params.set("state",state);
-    api<TaskPage>("/runs/"+run.id+"/tasks?"+params).then(x=>{if(active){setData(x);setError("");}}).catch(e=>{if(active)setError(e.message);}).finally(()=>{if(active)setLoading(false);});
-    return()=>{active=false;};
-  },[run.id,kind,state,query,cursor,refresh]);
-  const reset=()=>{setCursor(0);setPrevious([]);};
-  async function open(id:number){try{setDetail(await api("/runs/"+run.id+"/tasks/"+id+(analysis?.state==="ready"?"?analysis_id="+analysis.id:"")));}catch(e){setError(e instanceof Error?e.message:String(e));}}
-  return <Section title="URL и наблюдения" aside={<Button secondary onClick={()=>setRefresh(x=>x+1)}>Обновить</Button>}>
-    <div className="filters"><input aria-label="Поиск URL" placeholder="Поиск по адресу" value={query} onChange={e=>{setQuery(e.target.value);reset();}}/><select aria-label="Тип задачи" value={kind} onChange={e=>{setKind(e.target.value);reset();}}>{Object.entries(kinds).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select><select aria-label="Состояние" value={state} onChange={e=>{setState(e.target.value);reset();}}><option value="">Все состояния</option>{["done","failed","pending","leased","skipped"].map(s=><option key={s} value={s}>{stateNames[s]}</option>)}</select></div>
-    {error&&<p className="error">{error}</p>}
-    <div className="table-wrap"><table><thead><tr><th>URL</th><th>Тип</th><th>HTTP</th><th>Состояние</th><th>Попытки</th><th>Причина</th></tr></thead><tbody>{data.tasks.map(t=><tr key={t.id}><td className="url"><button className="link-button" onClick={()=>void open(t.id)}>{t.url}</button></td><td>{kinds[t.kind]||t.kind}</td><td>{t.http_status??"—"}</td><td><Status state={t.state}/></td><td>{t.attempts??"—"}</td><td>{t.reason||"—"}</td></tr>)}</tbody></table></div>
-    {!data.tasks.length&&<Empty>{loading?"Загрузка…":"Нет наблюдений по выбранному фильтру."}</Empty>}
-    <div className="pager"><span className="muted">До 100 записей на странице</span><Button secondary disabled={!previous.length} onClick={()=>{setCursor(previous[previous.length-1]);setPrevious(x=>x.slice(0,-1));}}>Назад</Button><Button secondary disabled={!data.has_more} onClick={()=>{setPrevious(x=>[...x,cursor]);setCursor(data.next_after_id);}}>Далее</Button></div>
-    {detail!==null&&<div className="detail"><div className="panel-head"><h3>Карточка URL · сохранённые данные</h3><button className="link-button" onClick={()=>setDetail(null)}>Закрыть</button></div><pre>{JSON.stringify(detail,null,2)}</pre></div>}
-  </Section>;
-}
-
 export default function App() {
   const [screen,setScreen]=useState<Screen>("projects");
   const [projects,setProjects]=useState<Project[]>([]);
@@ -162,7 +124,12 @@ export default function App() {
   const [history,setHistory]=useState<Run[]>([]),[moreHistory,setMoreHistory]=useState(false);
   const [run,setRun]=useState<Run>();
   const [analId,setAnalId]=useState(""),[newProfile,setNewProfile]=useState("standard");
+  const [healthFocus,setHealthFocus]=useState<HealthFocus>();
   const [comparisons,setComparisons]=useState<Comparison[]>([]);
+  const [comparisonId,setComparisonId]=useState("");
+  const comparisonSite=useRef(siteId);
+  comparisonSite.current=siteId;
+  const selectedComparison=comparisons.find(c=>c.id===comparisonId)||comparisons[0];
   const [before,setBefore]=useState(""),[after,setAfter]=useState("");
   const [backups,setBackups]=useState<Backup[]>([]);
   const [error,setError]=useState(""),[notice,setNotice]=useState(""),[busy,setBusy]=useState(false),[authError,setAuthError]=useState(false);
@@ -183,10 +150,10 @@ export default function App() {
   const refreshHistory=useCallback(async()=>{
     if(!siteId)return;
     const result=await api<{runs:Run[];has_more:boolean}>("/sites/"+siteId+"/runs");
-    setHistory(result.runs);setMoreHistory(result.has_more);
+    if(comparisonSite.current===siteId){setHistory(result.runs);setMoreHistory(result.has_more);}
   },[siteId]);
   const refreshRun=useCallback(async()=>{if(runId)setRun(await api<Run>("/runs/"+runId));},[runId]);
-  const refreshComparisons=useCallback(async()=>{if(siteId)setComparisons(await api<Comparison[]>("/sites/"+siteId+"/comparisons"));},[siteId]);
+  const refreshComparisons=useCallback(async()=>{if(siteId){const rows=await api<Comparison[]>("/sites/"+siteId+"/comparisons");if(comparisonSite.current===siteId)setComparisons(rows);}},[siteId]);
   const refreshBackups=useCallback(async()=>setBackups(await api<Backup[]>("/backups")),[]);
   useEffect(()=>{
     let alive=true;
@@ -209,14 +176,15 @@ export default function App() {
     const id=setInterval(()=>void poll(),2200);return()=>{alive=false;clearInterval(id);};
   },[authError,screen,siteId,runId,reportError]);
   useEffect(()=>{if(screen==="projects"){void refreshProjects().catch(reportError);void refreshHistory().catch(reportError);}if(screen==="compare"){void refreshHistory().catch(reportError);void refreshComparisons().catch(reportError);}if(screen==="settings"){void refreshBackups().catch(reportError);}},[screen,siteId,refreshProjects,refreshHistory,refreshComparisons,refreshBackups,reportError]);
+  useEffect(()=>{setComparisons([]);setComparisonId("");setBefore("");setAfter("");setHistory([]);setMoreHistory(false);},[siteId]);
   useEffect(()=>{setRun(undefined);setAnalId("");if(runId)void api<Run>("/runs/"+runId).then(r=>{setRun(r);setNewLimit(r.config.max_discovered);setNewInterval(r.config.request_interval);setNewPages(r.config.max_pages||0);setNewAssets(r.config.max_assets||0);}).catch(reportError);},[runId,reportError]);
   useEffect(()=>{if(!projectId&&projects.length){const p=projects.find(x=>!x.archived)||projects[0];setProjectId(p.id);if(p.sites.length)setSiteId(p.sites[0].id);}},[projects,projectId]);
   async function act(fn:()=>Promise<void>,message?:string){
     if(busyRef.current)return;busyRef.current=true;setBusy(true);setError("");setNotice("");
     try{await fn();if(message)setNotice(message);}catch(e){reportError(e);}finally{busyRef.current=false;setBusy(false);}
   }
-  function chooseProject(p:Project){setProjectId(p.id);setSiteId(p.sites[0]?.id||"");setRunId("");setHistory([]);setBefore("");setAfter("");setScreen("projects");}
-  function chooseSite(s:Site){setSiteId(s.id);setHistory([]);setBefore("");setAfter("");setScreen("projects");}
+  function chooseProject(p:Project){setProjectId(p.id);setSiteId(p.sites[0]?.id||"");setRunId("");setHistory([]);setBefore("");setAfter("");setComparisons([]);setComparisonId("");setScreen("projects");}
+  function chooseSite(s:Site){setSiteId(s.id);setHistory([]);setBefore("");setAfter("");setComparisons([]);setComparisonId("");setScreen("projects");}
   function openRun(r:Run){setRunId(r.id);if(r.site_id!==siteId){const p=projects.find(p=>p.sites.some(s=>s.id===r.site_id));if(p){setProjectId(p.id);setSiteId(r.site_id);}}setScreen("results");}
   function control(r:Run,action:string,options?:Record<string,number|null>){void act(async()=>{await api("/runs/"+r.id+"/control","POST",{action,options});await refreshJobs();if(runId===r.id)await refreshRun();},"Команда сохранена.");}
   function createRun(config?:Config,parent?:Run){
@@ -275,15 +243,16 @@ export default function App() {
       {screen==="jobs"&&<>
         <Section title="Диспетчер заданий" aside={<span className="muted small">Один активный worker · обновление 2,2 с</span>}>
           {!jobs.runs.length&&<Empty>Нет активных или приостановленных обходов.</Empty>}
-          {jobs.runs.map(r=><div className="job-card" key={r.id}><div className="job-head"><div><b>{r.site_name}</b><p className="muted small">{r.project_name} · {r.seed}</p></div><Status state={r.state}/></div><ProgressView run={r}/>{r.reason&&<p className="muted small">Причина: {r.reason}</p>}{r.error&&<p className="error">{r.error}</p>}<div className="job-bottom"><RunActions run={r} control={control} busy={busy}/><button className="link-button" onClick={()=>openRun(r)}>Открыть обход</button></div></div>)}
+          {jobs.runs.map(r=><div className="job-card" key={r.id}><div className="job-head"><div><b>{r.site_name}</b><p className="muted small">{r.project_name} · {r.seed}</p></div><Status state={r.state}/></div><MissionControl run={r}/>{r.reason&&<p className="muted small">Причина: {r.reason}</p>}{r.error&&<p className="error">{r.error}</p>}<div className="job-bottom"><RunActions run={r} control={control} busy={busy}/><button className="link-button" onClick={()=>openRun(r)}>Открыть обход</button></div></div>)}
         </Section>
         <Section title="Анализ и сравнения">{[...jobs.analyses,...jobs.comparisons].map(j=><div key={j.id} className="job-row"><div><b>{j.site_name}</b><small>{"profile" in j?"Анализ · "+profiles[j.profile]:"Сравнение"}</small>{j.error&&<p className="error small">{j.error}</p>}</div><Status state={j.state}/></div>)}{!jobs.analyses.length&&!jobs.comparisons.length&&<Empty>Нет ожидающих вычислений.</Empty>}</Section>
       </>}
       {screen==="results"&&(!run?<Section title="Открыть обход"><Empty>Выбери сохранённый обход из истории проекта или диспетчера заданий.</Empty><Button onClick={()=>setScreen("projects")}>Перейти к проектам</Button></Section>:<>
-        <Section title={"Обход · "+dt(run.created)} aside={<Status state={run.state}/>}>
+        <ResultNavigator sealed={isSealed(run)} issues={selectedAnalysis?.state==="ready"&&!!selectedAnalysis.summary?.findings}/>
+        <Section id="result-overview" title={"Обход · "+dt(run.created)} aside={<Status state={run.state}/>}>
           <p className="muted small">ID {run.id.slice(0,12)} · движок {run.engine_version} · {run.imported?"импортированный снимок":run.config.mode+" · "+profiles[run.config.analysis_profile]}</p>
           {run.storage_warning&&<p className="error">{run.storage_warning}</p>}{run.error&&<p className="error">{run.error}</p>}
-          <ProgressView run={run}/>
+          <MissionControl run={run}/>
           <div className="actions"><RunActions run={run} control={control} busy={busy}/>{isSealed(run)&&<><Button secondary disabled={busy} onClick={()=>dl("/runs/"+run.id+"/snapshot","crawl.json")}>Скачать снимок JSON</Button>{!project?.archived&&<Button secondary disabled={busy} onClick={()=>createRun(undefined,run)}>Повторить обход</Button>}</>}</div>
           {run.reason&&<p className="muted small">Причина состояния: {run.reason}</p>}
           {run.recheck_plan&&<p className="notice">Перепроверка: {run.recheck_plan.finding_ids.length} находок · {run.recheck_plan.entry_urls.length} исходных URL. Это новый List-снимок, а не повтор полного сайта. После завершения сравни с исходным снимком.</p>}
@@ -291,23 +260,24 @@ export default function App() {
           {run.coverage&&<p className="notice">{run.coverage.complete?"Обход завершён в заданной области.":"Частичные данные: полнота не подтверждена."} {run.coverage.scope_mode==="list"?"Проверялся список URL, а не весь сайт.":""} {run.coverage.reasons?.join(" · ")}</p>}
           {["paused","interrupted"].includes(run.state)&&<details><summary>Изменить эксплуатационные лимиты при продолжении</summary><div className="form-grid"><label>Общий лимит задач<input type="number" min={run.config.max_discovered} value={newLimit} onChange={e=>setNewLimit(+e.target.value)}/></label><label>Интервал, секунд<input type="number" min=".1" max="120" step=".05" value={newInterval} onChange={e=>setNewInterval(+e.target.value)}/></label><label>Лимит страниц (0 — снять отдельный лимит)<input type="number" min="0" value={newPages} onChange={e=>setNewPages(+e.target.value)}/></label><label>Лимит ресурсов (0 — снять отдельный лимит)<input type="number" min="0" value={newAssets} onChange={e=>setNewAssets(+e.target.value)}/></label></div><Button disabled={busy} onClick={()=>control(run,"resume",{max_discovered:newLimit,request_interval:newInterval,max_pages:newPages||null,max_assets:newAssets||null})}>Применить и продолжить</Button></details>}
         </Section>
-        {isSealed(run)&&<Section title="Анализ и отчёты">
+        {isSealed(run)&&<Section id="result-analysis" title="Анализ и отчёты">
           <div className="filters"><select aria-label="Версия анализа" value={selectedAnalysis?.id||""} onChange={e=>setAnalId(e.target.value)}><option value="">Выбери анализ</option>{run.analyses?.map(a=><option key={a.id} value={a.id}>{profiles[a.profile]} · {a.engine_version} · {stateNames[a.state]||a.state}</option>)}</select><select aria-label="Профиль нового анализа" value={newProfile} onChange={e=>setNewProfile(e.target.value)}>{Object.entries(profiles).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select><Button secondary disabled={busy} onClick={()=>void act(async()=>{await api("/runs/"+run.id+"/analysis","POST",{profile:newProfile});await refreshRun();},"Анализ поставлен в очередь.")}>Пересчитать без обхода</Button></div>
-          {selectedAnalysis&&<><Status state={selectedAnalysis.state}/>{selectedAnalysis.error&&<p className="error">{selectedAnalysis.error}</p>}{selectedAnalysis.summary&&<><div className="metrics"><Metric label="Страницы в анализе" value={n(selectedAnalysis.summary.pages)}/><Metric label="Группы 404" value={n(selectedAnalysis.summary.link_groups.broken_404)}/><Metric label="Группы 5xx" value={n(selectedAnalysis.summary.link_groups.server_errors)}/><Metric label="Допустимые" value={n(selectedAnalysis.summary.indexability.eligible)}/></div><div className="split"><div><h3>Индексируемость по признакам</h3>{Object.entries(selectedAnalysis.summary.indexability).map(([k,v])=><div key={k} className="stat-row"><span>{textLabel(k)}</span><b>{n(v)}</b></div>)}</div><div><h3>SEO-наблюдения</h3>{Object.entries(selectedAnalysis.summary.seo_issues).sort((a,b)=>b[1]-a[1]).slice(0,12).map(([k,v])=><div key={k} className="stat-row"><span>{textLabel(k)}</span><b>{n(v)}</b></div>)}</div></div></>}
+          {selectedAnalysis&&<><Status state={selectedAnalysis.state}/>{selectedAnalysis.error&&<p className="error">{selectedAnalysis.error}</p>}{selectedAnalysis.state==="ready"&&<SEOHealth key={selectedAnalysis.id} analysis={selectedAnalysis} run={run} onFocus={(category,status)=>setHealthFocus(old=>({analysisId:selectedAnalysis.id,category,status,sequence:(old?.sequence??0)+1}))}/>}
           {selectedAnalysis.state==="ready"&&<div className="actions report-buttons">{["dashboard.html","audit.json","pages.csv","link-issues.csv","links.csv","sitemap.csv","resources.csv","manifest.json"].filter(f=>f!=="resources.csv"||selectedAnalysis.summary?.modules.resources!=="not_run").map(f=><Button key={f} secondary disabled={busy} onClick={()=>dl("/analyses/"+selectedAnalysis.id+"/download/"+f,f)}>{f}</Button>)}</div>}</>}
           {!selectedAnalysis&&<Empty>Анализ появится после выполнения задания. Для импорта можно создать его вручную.</Empty>}
         </Section>}
-        {selectedAnalysis?.state==="ready"&&<FindingsPanel key={selectedAnalysis.id} analysis={selectedAnalysis} run={run} onRun={r=>{void refreshProjects();void refreshJobs();openRun(r);}}/>}
-        <TaskTable key={run.id} run={run} analysis={selectedAnalysis}/>
-        <Section title="История сеансов" aside={<span className="muted">Время работы: {duration(run.active_seconds)}</span>}><div className="table-wrap"><table><thead><tr><th>Начало</th><th>Окончание</th><th>Запросов в сеансе</th><th>Причина</th><th>Версия</th></tr></thead><tbody>{run.sessions?.map(s=><tr key={s.id}><td>{dt(s.started)}</td><td>{dt(s.ended)}</td><td>{s.requests_end==null?"—":n(s.requests_end-s.requests_start)}</td><td>{s.reason||"—"}</td><td>{s.engine_version}</td></tr>)}</tbody></table></div>{!run.sessions?.length&&<Empty>Сеансов пока нет.</Empty>}<details><summary>Журнал событий</summary>{run.events?.map(e=><div className="stat-row small" key={e.id}><span>{dt(e.time)} · {e.action}</span><span>{e.detail||""}</span></div>)}</details></Section>
+        {selectedAnalysis?.state==="ready"&&<FindingsPanel key={selectedAnalysis.id} analysis={selectedAnalysis} run={run} focus={healthFocus?.analysisId===selectedAnalysis.id?healthFocus:undefined} onRun={r=>{void refreshProjects();void refreshJobs();openRun(r);}}/>}
+        <SiteExplorer key={run.id} run={run} analysis={selectedAnalysis}/>
+        <Section id="result-sessions" title="История сеансов" aside={<span className="muted">Время работы: {duration(run.active_seconds)}</span>}><div className="table-wrap"><table><thead><tr><th>Начало</th><th>Окончание</th><th>Запросов в сеансе</th><th>Причина</th><th>Версия</th></tr></thead><tbody>{run.sessions?.map(s=><tr key={s.id}><td>{dt(s.started)}</td><td>{dt(s.ended)}</td><td>{s.requests_end==null?"—":n(s.requests_end-s.requests_start)}</td><td>{s.reason||"—"}</td><td>{s.engine_version}</td></tr>)}</tbody></table></div>{!run.sessions?.length&&<Empty>Сеансов пока нет.</Empty>}<details><summary>Журнал событий</summary>{run.events?.map(e=><div className="stat-row small" key={e.id}><span>{dt(e.time)} · {e.action}</span><span>{e.detail||""}</span></div>)}</details></Section>
       </>)}
       {screen==="compare"&&<Section title="Сравнение исторических снимков" aside={<span className="muted small">{site?.name||"Сайт не выбран"}</span>}>
         {!site?<Empty>Выбери сайт в разделе «Проекты».</Empty>:<>
           <p className="notice">Сравниваются сохранённые наблюдения. Отсутствие URL в новом обходе не доказывает его удаление или исправление.</p>
           <div className="form-grid"><label>Было<select aria-label="Было" value={before} onChange={e=>setBefore(e.target.value)}><option value="">Выбери обход</option>{sealedHistory.map(r=><option key={r.id} value={r.id}>{dt(r.created)} · {stateNames[r.state]}</option>)}</select></label><label>Стало<select aria-label="Стало" value={after} onChange={e=>setAfter(e.target.value)}><option value="">Выбери обход</option>{sealedHistory.map(r=><option key={r.id} value={r.id}>{dt(r.created)} · {stateNames[r.state]}</option>)}</select></label></div>
           {moreHistory&&<div className="actions"><Button secondary onClick={()=>void act(async()=>{const result=await api<{runs:Run[];has_more:boolean}>("/sites/"+site.id+"/runs?before="+history[history.length-1].created);setHistory(h=>[...h,...result.runs]);setMoreHistory(result.has_more);})}>Загрузить более ранние обходы</Button></div>}
-          <Button disabled={busy||!before||!after||before===after} onClick={()=>void act(async()=>{await api("/comparisons","POST",{before_id:before,after_id:after});await refreshComparisons();},"Сравнение добавлено в очередь.")}>Сравнить снимки</Button>
-          {comparisons.map(c=><div className="job-card" key={c.id}><div className="job-head"><b>{dt(history.find(r=>r.id===c.before_id)?.created)} → {dt(history.find(r=>r.id===c.after_id)?.created)}</b><Status state={c.state}/></div>{c.error&&<p className="error">{c.error}</p>}{c.summary&&<><div className="metrics"><Metric label="Проверено в обоих" value={n(c.summary.shared_observed)}/><Metric label="Изменились факты" value={n(c.summary.changed)}/><Metric label="Впервые наблюдались" value={n(c.summary.first_observed)}/><Metric label="Не наблюдались повторно" value={n(c.summary.not_observed_after)}/></div><p className="muted small">Сопоставимость профиля: {c.summary.profile.status} · граф: {c.summary.graph_status}. {c.summary.limitations.join(" · ")}</p><ComparisonFindings key={c.id} comparison={c}/><Button secondary disabled={busy} onClick={()=>dl("/comparisons/"+c.id+"/download","comparison.json")}>Скачать сравнение JSON</Button></>}</div>)}
+          <Button disabled={busy||!before||!after||before===after} onClick={()=>void act(async()=>{const c=await api<Comparison>("/comparisons","POST",{before_id:before,after_id:after});setComparisonId(c.id);await refreshComparisons();},"Сравнение добавлено в очередь.")}>Сравнить снимки</Button>
+          {comparisons.length>0&&<div className="nexus-compare-selection"><label>История сравнений<select aria-label="Сохранённое сравнение" value={selectedComparison?.id??""} onChange={e=>setComparisonId(e.target.value)}>{comparisons.map(c=><option key={c.id} value={c.id}>{dt(history.find(r=>r.id===c.before_id)?.created)} → {dt(history.find(r=>r.id===c.after_id)?.created)} · {stateNames[c.state]||c.state} · {c.id.slice(0,8)}</option>)}</select></label></div>}
+          {selectedComparison&&<CompareStudio key={selectedComparison.id} comparison={selectedComparison} history={history} onOpenRun={openRun} busy={busy} onDownload={()=>dl("/comparisons/"+selectedComparison.id+"/download","comparison.json")}/>}
           {!comparisons.length&&<Empty>Сравнений пока нет.</Empty>}
         </>}
       </Section>}

@@ -145,10 +145,14 @@ def process_run(workspace, run_id, *, fetch_factory=default_fetch, finish_only=F
             # Rearm exhausted outage probes only after an explicit resume.
             if run.get("reason")=="resume":
                 crawl.resume_after_outage()
-            with fetch_factory(run,site) as fetch:
-                outcome=run_crawl(crawl,fetch,max_requests=config["max_requests"],
-                                  deadline=monotonic()+config["max_seconds"],
-                                  stop_requested=stop,on_progress=progress)
+            options={"max_requests":config["max_requests"],"deadline":monotonic()+config["max_seconds"],
+                     "stop_requested":stop,"on_progress":progress}
+            if crawl.profile.concurrency>1:
+                from concurrent_runner import run_concurrent
+                outcome=run_concurrent(crawl,lambda:fetch_factory(run,site),**options)
+            else:
+                with fetch_factory(run,site) as fetch:
+                    outcome=run_crawl(crawl,fetch,**options)
             stop_reason=outcome.stop_reason
         data=actual_progress(workspace,run)
         # Resolve a request that raced with the end of the runner while
@@ -194,8 +198,8 @@ def process_run(workspace, run_id, *, fetch_factory=default_fetch, finish_only=F
     with workspace.write() as db:
         db.execute("UPDATE run SET seal_state=? WHERE id=? AND state='finalizing'",(final_state,run_id))
     path=directory/"snapshot.json"
-    atomic_json(path,report)
-    seal_existing(workspace,workspace.get("run",run_id),path)
+    checksum=atomic_json(path,report,checksum=True)
+    seal_existing(workspace,workspace.get("run",run_id),path,report=report,published_sha256=checksum)
 
 
 def _claim_job(workspace):

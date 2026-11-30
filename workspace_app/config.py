@@ -97,6 +97,7 @@ def make_config(seed: str, options: dict | None = None) -> dict:
         "max_pages":None,"max_assets":None,
         "rendering":"static","render_timeout":60.0,"render_wait":1.0,"render_max_requests":40,"render_data_urls":[],
         "analysis_profile": "standard", "reuse_connections": True, "reuse_responses": True,
+        "concurrency":1,
     }
     if set(options) - set(defaults):
         raise ValueError("unknown crawl configuration field")
@@ -105,6 +106,9 @@ def make_config(seed: str, options: dict | None = None) -> dict:
         raise ValueError("invalid crawl or analysis profile")
     if config["rendering"] not in {"static","javascript"}:
         raise ValueError("invalid rendering mode")
+    _number(config["concurrency"],"concurrency",1,8,integer=True)
+    if config["rendering"]=="javascript" and config["concurrency"]>2:
+        raise ValueError("JavaScript mode supports at most two browser lanes")
     _number(config["render_timeout"],"render_timeout",1,180)
     _number(config["render_wait"],"render_wait",0,10)
     _number(config["render_max_requests"],"render_max_requests",0,100,integer=True)
@@ -169,7 +173,7 @@ def profile_for(seed: str, config: dict) -> Profile:
         max_pages=config.get("max_pages"),max_assets=config.get("max_assets"),
         rendering=config.get("rendering","static"),render_timeout=config.get("render_timeout",60.0),
         render_wait=config.get("render_wait",1.0),render_max_requests=config.get("render_max_requests",40),
-        render_data_urls=tuple(config.get("render_data_urls",[])),
+        render_data_urls=tuple(config.get("render_data_urls",[])),concurrency=config.get("concurrency",1),
     )
 
 

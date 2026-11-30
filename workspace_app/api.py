@@ -163,15 +163,25 @@ def create_app(workspace: Workspace, token: str, port: int, *, start_scheduler=T
 
     @app.get("/api/analyses/{identifier}/findings")
     def findings(identifier:str,status:str="FAIL",rule_id:str|None=None,severity:str|None=None,
-                 query:str="",after_id:str="",limit:int=100,group_id:str|None=None):
+                 query:str="",after_id:str="",limit:int=100,group_id:str|None=None,workflow_state:str|None=None,category:str|None=None):
         from .findings_store import results
         return results(workspace,identifier,status=status,rule_id=rule_id,severity=severity,query=query,
-                       after_id=after_id,limit=limit,group_id=group_id)
+                       after_id=after_id,limit=limit,group_id=group_id,workflow_state=workflow_state,category=category)
+
+    @app.get("/api/analyses/{identifier}/health")
+    def seo_health(identifier:str):
+        from .seo_health import health
+        return health(workspace,identifier)
+
+    @app.get("/api/analyses/{identifier}/issues/overview")
+    def issue_overview(identifier:str):
+        from .findings_store import issue_overview
+        return issue_overview(workspace,identifier)
 
     @app.get("/api/analyses/{identifier}/groups")
-    def groups(identifier:str,rule_id:str|None=None,after_id:str="",limit:int=100):
+    def groups(identifier:str,rule_id:str|None=None,after_id:str="",limit:int=100,category:str|None=None):
         from .findings_store import groups
-        return groups(workspace,identifier,rule_id=rule_id,after_id=after_id,limit=limit)
+        return groups(workspace,identifier,rule_id=rule_id,after_id=after_id,limit=limit,category=category)
 
     @app.post("/api/analyses/{identifier}/findings/{finding_id}/decision")
     def decide(identifier:str,finding_id:str,body:FindingDecision):
@@ -231,10 +241,21 @@ def create_app(workspace: Workspace, token: str, port: int, *, start_scheduler=T
     def control(identifier:str,body:ControlInput):
         return workspace.control(identifier,body.action,body.options)
 
+    @app.get("/api/runs/{identifier}/render-diagnostics")
+    def render_diagnostics(identifier:str):
+        from .render_diagnostics import run_diagnostics
+        return run_diagnostics(workspace,identifier)
+
     @app.get("/api/runs/{identifier}/tasks")
-    def tasks(identifier:str,after_id:int=0,limit:int=100,kind:str="page",query:str="",state:str|None=None):
+    def tasks(identifier:str,after_id:int=0,limit:int=100,kind:str="page",query:str="",state:str|None=None,
+              http:str="all",rendering:str="all"):
         return workspace.task_page(identifier,after_id=after_id,limit=limit,
-                                   kind=None if kind=="all" else kind,query=query,state=state)
+                                   kind=None if kind=="all" else kind,query=query,state=state,
+                                   http=http,rendering=rendering)
+
+    @app.get("/api/runs/{identifier}/tasks/{task_id}/graph")
+    def task_graph(identifier:str,task_id:int,relation:str="link",limit:int=10):
+        return workspace.task_graph(identifier,task_id,relation=relation,limit=limit)
 
     @app.get("/api/runs/{identifier}/tasks/{task_id}")
     def task(identifier:str,task_id:int,analysis_id:str|None=None):
@@ -276,9 +297,16 @@ def create_app(workspace: Workspace, token: str, port: int, *, start_scheduler=T
         return workspace.queue_comparison(body.before_id,body.after_id)
 
     @app.get("/api/comparisons/{identifier}/findings")
-    def comparison_findings(identifier:str,status:str="all",after_id:str="",limit:int=100):
+    def comparison_findings(identifier:str,status:str="all",after_id:str="",limit:int=100,
+                            category:str|None=None,rule_id:str|None=None,severity:str|None=None,query:str=""):
         from .findings_store import delta_page
-        return delta_page(workspace,identifier,status=status,after_id=after_id,limit=limit)
+        return delta_page(workspace,identifier,status=status,after_id=after_id,limit=limit,
+                          category=category,rule_id=rule_id,severity=severity,query=query)
+
+    @app.get("/api/comparisons/{identifier}/urls")
+    def comparison_urls(identifier:str,view:str="changed",query:str="",after_url:str="",limit:int=100):
+        from .compare_studio import url_page
+        return url_page(workspace,identifier,view=view,query=query,after_url=after_url,limit=limit)
 
     @app.get("/api/comparisons/{identifier}/download")
     def comparison_download(identifier:str):

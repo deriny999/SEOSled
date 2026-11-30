@@ -14,20 +14,41 @@ from dashboard import build_dashboard
 from report_export import COLUMNS, write_table
 
 
-def build_bundle(source: Path, destination: Path, *, profile: str = "deep", engine_version: str = "unknown") -> dict:
-    source, destination = Path(source).resolve(), Path(destination).resolve()
-    if destination.exists():
-        raise ValueError("bundle output directory must not exist")
-    # Avoid retaining both a complete byte buffer and decoded JSON. The
-    # source is immutable in the workspace; CLI input is checked before/after.
+def load_bundle_source(source:Path,*,expected_sha256:str|None=None):
+    """Decode a frozen report once, rejecting changed or mismatched bytes."""
+    source=Path(source).resolve()
     with source.open("rb") as stream:
         digest=hashlib.file_digest(stream,"sha256").hexdigest()
+        if expected_sha256 is not None and digest!=expected_sha256:
+            raise ValueError("snapshot checksum mismatch")
         stream.seek(0)
         report=json.load(stream)
         stream.seek(0)
         if hashlib.file_digest(stream,"sha256").hexdigest()!=digest:
             raise ValueError("source changed while reading")
-    analysis = audit_report(report, profile=profile)
+    return report,digest
+
+
+def build_bundle(source: Path, destination: Path, *, profile: str = "deep", engine_version: str = "unknown") -> dict:
+    source,destination=Path(source).resolve(),Path(destination).resolve()
+    if destination.exists():
+        raise ValueError("bundle output directory must not exist")
+    report,digest=load_bundle_source(source)
+    analysis=audit_report(report,profile=profile)
+    return write_bundle(report,analysis,destination,digest=digest,profile=profile,engine_version=engine_version)
+
+
+def write_bundle(report,analysis,destination:Path,*,digest:str,profile:str,engine_version:str)->dict:
+    """Publish an already calculated bundle, keeping the same public artifacts.
+
+    Workspace jobs reuse these exact report and audit objects for derived
+    indexes. Recovery still reads the published artifacts independently.
+    """
+    destination=Path(destination).resolve()
+    if destination.exists():
+        raise ValueError("bundle output directory must not exist")
+    if analysis.get("analysis_profile")!=profile:
+        raise ValueError("bundle analysis profile mismatch")
     parts = _report_parts(report, "report")
     destination.parent.mkdir(parents=True, exist_ok=True)
     temporary = Path(tempfile.mkdtemp(prefix=".seosled-bundle-", dir=destination.parent))

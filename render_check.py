@@ -796,6 +796,7 @@ def _worker(payload, shared_browser=None):
     full_crawl = payload.get("full_crawl") is True
     allowed_data = set(payload.get("data_urls",[])) if full_crawl else set()
     rendered_html = None
+    capture = None
     assets = {(row["url"], row["type"]): row for row in payload.get("assets", [])}
     blocked, errors, discovered = [], [], []
     discovered_keys = set()
@@ -861,9 +862,15 @@ def _worker(payload, shared_browser=None):
                                                        "type": request.resource_type})
                                 else:
                                     truncated[0] = True
-                        record(blocked, {"phase": phase, "url": request.url[:4096],
-                                         "type": request.resource_type,
-                                         "method": request.method, "reason": "network_disabled"})
+                        event={"phase": phase, "url": request.url[:4096],
+                               "type": request.resource_type,
+                               "method": request.method, "reason": "network_disabled"}
+                        if request.is_navigation_request():
+                            try:
+                                event["navigation_frame"]="main" if request.frame==page.main_frame else "subframe"
+                            except Exception:
+                                event["navigation_frame"]="unknown"
+                        record(blocked,event)
                         route.abort("blockedbyclient")
 
                 def on_console(message):
@@ -906,8 +913,19 @@ def _worker(payload, shared_browser=None):
                         const html = document.documentElement?.outerHTML || '';
                         return html.length <= limit ? html : null;
                     }""",MAX_DOCUMENT_BYTES)
-                    if rendered_html is None or page.url != document["url"]:
-                        truncated[0] = True
+                    final_url = page.url
+                    capture = {"final_url":final_url[:4096], "reason":"captured"}
+                    if final_url != document["url"]:
+                        # A changed browser address may mean an SPA route or
+                        # navigation. Never attribute its DOM to the seed.
+                        capture["reason"]="document_url_changed"
+                    elif rendered_html is None:
+                        capture["reason"]="document_size_limit"
+                    elif not rendered_html:
+                        capture["reason"]="document_empty"
+                    if capture["reason"]!="captured":
+                        # A failed capture is not itself a truncated event log.
+                        # Preserve both facts independently.
                         rendered_html = None
                 else:
                     raw = page.evaluate(_EXTRACT_SCRIPT, extended)
@@ -926,6 +944,8 @@ def _worker(payload, shared_browser=None):
     result = {"blocked_resources": blocked,"errors":errors,"events_truncated":truncated[0]}
     if full_crawl:
         result["rendered_html"]=rendered_html
+        result["capture"]=capture
+        result["event_log_version"]=2
     else:
         result.update(static=snapshots[0],rendered=snapshots[1])
     if extended:

@@ -109,6 +109,12 @@ def xlsx_export(path,summary,db=None):
         wb.properties.creator="SEOSled"
         wb.properties.title="SEO — анализ наблюдений"
         wb.properties.description="Локальный отчёт, не доказательство поисковой индексации"
+        # Style objects are immutable after assignment. Reuse four variants
+        # rather than constructing an Alignment for every streamed cell.
+        header_fill=PatternFill("solid",fgColor="163B4C")
+        header_font=Font(bold=True,color="FFFFFF")
+        wrapped=Alignment(vertical="top",wrap_text=True)
+        plain=Alignment(vertical="top",wrap_text=False)
         def sheet(name,rows,widths):
             ws=wb.create_sheet(name)
             ws.freeze_panes="A2"
@@ -122,10 +128,10 @@ def xlsx_export(path,summary,db=None):
                 for value in row:
                     cell=WriteOnlyCell(ws,value=safe_cell(value))
                     if count==1:
-                        cell.fill=PatternFill("solid",fgColor="163B4C")
-                        cell.font=Font(bold=True,color="FFFFFF")
+                        cell.fill=header_fill
+                        cell.font=header_font
                     else:
-                        cell.alignment=Alignment(vertical="top",wrap_text=isinstance(value,str))
+                        cell.alignment=wrapped if isinstance(value,str) else plain
                     cells.append(cell)
                 ws.append(cells)
             if count:

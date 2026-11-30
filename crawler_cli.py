@@ -20,7 +20,7 @@ from crawl_status import read_progress, read_tasks
 from url_resolution import normalize_retrieval_url
 
 
-VERSION = "0.2.0-rc.2"
+VERSION = "0.3.0-rc.1"
 PRODUCT_TOKEN = "SeoAuditCrawler"
 DEFAULT_ASSET_BYTES = 8 * 1024 * 1024
 
@@ -145,28 +145,36 @@ def run_live(args: argparse.Namespace) -> int:
         max_pages=getattr(args,"max_pages",None),max_assets=getattr(args,"max_assets",None),
         rendering=rendering,render_timeout=render_timeout,render_wait=getattr(args,"render_wait",1.0),
         render_max_requests=getattr(args,"render_max_requests",40),render_data_urls=data_urls,
+        concurrency=getattr(args,"concurrency",1),
     )
     args.db.parent.mkdir(parents=True, exist_ok=True)
     started_at = datetime.now(timezone.utc).isoformat()
     deadline = monotonic() + args.max_seconds
-    with Crawl(args.db, profile, allow_operational_changes=getattr(args, "adjust_run_limits", False)) as crawl, HttpTransport(
-        crawl.seed,
-        user_agent=f"{PRODUCT_TOKEN}/{VERSION}",
-        timeout_seconds=args.timeout,connect_timeout_seconds=min(5,args.timeout),
-        total_deadline_seconds=args.timeout,
-        max_response_bytes=MAX_DOCUMENT_BYTES,
-        max_asset_bytes=max_asset_bytes,
-        local_address=bind_address,
-        reuse_connections=not getattr(args, "fresh_connections", False),
-        reuse_responses=not getattr(args, "no_response_reuse", False),
-    ) as fetch:
-        if getattr(args, "resume_after_outage", False):
+    with Crawl(args.db, profile, allow_operational_changes=getattr(args, "adjust_run_limits", False)) as crawl:
+        def factory():
+            return HttpTransport(
+                crawl.seed,
+                user_agent=f"{PRODUCT_TOKEN}/{VERSION}",
+                timeout_seconds=args.timeout,connect_timeout_seconds=min(5,args.timeout),
+                total_deadline_seconds=args.timeout,
+                max_response_bytes=MAX_DOCUMENT_BYTES,
+                max_asset_bytes=max_asset_bytes,
+                local_address=bind_address,
+                reuse_connections=not getattr(args,"fresh_connections",False),
+                reuse_responses=not getattr(args,"no_response_reuse",False),
+            )
+        if getattr(args,"resume_after_outage",False):
             crawl.resume_after_outage()
         def publish(progress):
-            print(json.dumps(progress, ensure_ascii=True), file=sys.stderr, flush=True)
-        result = run_crawl(crawl, fetch, max_requests=args.max_requests, deadline=deadline,
-                           wall_clock=time, monotonic_clock=monotonic, wait=sleep,
-                           on_progress=publish if getattr(args, "progress_json", False) else None)
+            print(json.dumps(progress,ensure_ascii=True),file=sys.stderr,flush=True)
+        options={"max_requests":args.max_requests,"deadline":deadline,
+                 "on_progress":publish if getattr(args,"progress_json",False) else None}
+        if profile.concurrency>1:
+            from concurrent_runner import run_concurrent
+            result=run_concurrent(crawl,factory,**options)
+        else:
+            with factory() as fetch:
+                result=run_crawl(crawl,fetch,wall_clock=time,monotonic_clock=monotonic,wait=sleep,**options)
         report = crawl.report()
     attempts = result.network_attempts
     stop_reason = result.stop_reason
@@ -346,6 +354,8 @@ def main() -> int:
     crawl.add_argument("--entry", action="append", default=[], help="Same-origin priority URL or path.")
     crawl.add_argument("--mode", choices=("spider", "list"), default="spider")
     crawl.add_argument("--rendering",choices=("static","javascript"),default="static")
+    crawl.add_argument("--concurrency",type=int,choices=range(1,9),default=1,
+                       help="Experimental concurrent lanes: up to 8 static or 2 JavaScript. Shared pacing; default 1.")
     crawl.add_argument("--render-timeout",type=float,default=60.0,help="Per-page isolated browser deadline (seconds).")
     crawl.add_argument("--render-wait",type=float,default=1.0,help="DOM stabilization wait (seconds).")
     crawl.add_argument("--render-max-requests",type=int,default=40,help="Maximum dependency requests per rendered page.")

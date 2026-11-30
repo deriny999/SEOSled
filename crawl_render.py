@@ -244,10 +244,31 @@ def render_page(crawl,claim,response,fetch,*,deadline_seconds,max_requests,stop_
           "events_truncated":bool(truncated or more_truncated)}
     if error or not isinstance(result,dict):
         return fallback(error or "invalid_browser_result",**info),budget.network_attempts,budget.reused
-    info["blocked_resources"]=result.get("blocked_resources",[])
-    info["errors"]=result.get("errors",[])
+    # Missing or malformed diagnostic arrays are not proof of zero failures.
+    def event_list(key):
+        value=result.get(key)
+        return value if isinstance(value,list) and all(isinstance(x,dict) for x in value) else None
+    info["blocked_resources"]=event_list("blocked_resources")
+    info["errors"]=event_list("errors")
+    diagnostics_valid=(info["blocked_resources"] is not None and info["errors"] is not None
+                       and event_list("discovered_resources") is not None
+                       and type(result.get("events_truncated")) is bool)
+    if result.get("event_log_version")==2:
+        info["event_log_version"]=2
+    if not diagnostics_valid:
+        info["diagnostics_incomplete"]=True
+    if isinstance(result.get("capture"),dict):
+        info["capture"]=result["capture"]
     info["events_truncated"]|=bool(result.get("events_truncated"))
     html=result.get("rendered_html")
+    capture=info.get("capture",{})
+    capture_reason=capture.get("reason")
+    # Do not trust even an internally returned nonempty DOM when the
+    # capture failed or belongs to another address. Keep the source.
+    if capture_reason in ("document_url_changed","document_size_limit","document_empty"):
+        return fallback(capture_reason,**info),budget.network_attempts,budget.reused
+    if capture_reason!="captured" or capture.get("final_url")!=payload["document"]["url"]:
+        return fallback("document_capture_unverified",**info),budget.network_attempts,budget.reused
     if not isinstance(html,str) or not html:
         return fallback("rendered_document_unavailable",**info),budget.network_attempts,budget.reused
     data=html.encode("utf-8")
@@ -255,7 +276,7 @@ def render_page(crawl,claim,response,fetch,*,deadline_seconds,max_requests,stop_
         return fallback("rendered_document_size_limit",**info),budget.network_attempts,budget.reused
     # Results reflect the final replay, not a claim about Googlebot or a live
     # browser. A denied dependency, JS exception or cap invalidates negatives.
-    incomplete=bool(info["blocked_resources"] or info["errors"] or denied or info["events_truncated"])
+    incomplete=bool(not diagnostics_valid or info["blocked_resources"] or info["errors"] or denied or info["events_truncated"])
     info.update(version=1,status="partial" if incomplete else "complete",
                 basis="rendered_html",reason="blocked_or_incomplete" if incomplete else "isolated_replay",
                 rendered_bytes=len(data))
