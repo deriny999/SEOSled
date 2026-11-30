@@ -17,12 +17,12 @@ Approved by the operator on 2026-11-30. This is the controlling acceptance plan.
 - P1.3 Representative bounded live reviews: ordinary HTML, e-commerce/catalog, JavaScript-heavy/public test sites. Respect robots, existing network isolation, pacing, stop/budget limits; user-authorized sites only when not public test fixtures. Compare matched URL populations and profiles, capture addresses, scope, HTTP outcomes, observed fields and reasons for unknown. Do not claim a full site audit from list sampling.
 - P1.4 Record acceptance evidence and limitations. A failure remains open with reproduction and severity, not silently converted to pass.
 
-'### Scale harness acceptance (0.5.0-rc.1)
+### Scale harness acceptance (0.5.0-rc.1)
 
 - Reproduce with `python -B experiments/scale_acceptance.py --pages 100000 --lanes 4 --output /new/local/fixture-directory`. The harness first proves durable pause/crash/restore parity and writes the actual frozen snapshot, then performs offline deep analysis and validates all exports. It writes atomic `status.json`, stage logs and combined `result.json` only on success. Keep raw evidence out of Git.
 - 500-page harness smoke passed: durable stage 21.657 s, analysis stage 4.844 s, 501 completed attempts including robots, 2 abandoned crash reservations, exact evidence parity, six validated exports. These results validate the harness, not the 100k gate. For larger runs the per-stage child deadline is 7,200 s; no durability settings are relaxed. An early 100k preflight was deliberately stopped in the isolated fixture after finding the prior 1,200 s test limit inadequate; it is not a completed acceptance run.
 
-## P2 — SEO accuracy and external comparison [OPEN]'
+## P2 — SEO accuracy and external comparison [OPEN]
 
 - Matched URL samples and compatible settings against Screaming Frog (or another genuinely available independent crawler), plus deterministic fixtures with known expected results.
 - Audit HTTP, title/description/H1, canonical, indexing directives, redirects, internal links, depth and sitemap where applicable. Report denominators, evidence basis and real mismatches; distinguish unknown/not-run from PASS and compare identical source/DOM settings. Never assume an unavailable comparator has been executed.
