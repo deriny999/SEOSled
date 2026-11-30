@@ -3,4 +3,4 @@
 The engine version remains crawler_cli.VERSION until engine semantics change.
 An interface-only release must not invalidate existing analysis artifacts.
 """
-RELEASE_VERSION = "0.5.0-rc.1"
+RELEASE_VERSION = "0.6.0-dev.1"

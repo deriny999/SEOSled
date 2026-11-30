@@ -20,7 +20,7 @@ from crawl_status import read_progress, read_tasks
 from url_resolution import normalize_retrieval_url
 
 
-VERSION = "0.5.0-rc.1"
+VERSION = "0.6.0-dev.1"
 PRODUCT_TOKEN = "SeoAuditCrawler"
 DEFAULT_ASSET_BYTES = 8 * 1024 * 1024
 
@@ -146,6 +146,7 @@ def run_live(args: argparse.Namespace) -> int:
         rendering=rendering,render_strategy=getattr(args,"render_strategy","full"),render_timeout=render_timeout,render_wait=getattr(args,"render_wait",1.0),
         render_max_requests=getattr(args,"render_max_requests",40),render_data_urls=data_urls,
         concurrency=getattr(args,"concurrency",1),
+        max_document_bytes=getattr(args,"document_limit_mib",2)*1024*1024,
     )
     args.db.parent.mkdir(parents=True, exist_ok=True)
     started_at = datetime.now(timezone.utc).isoformat()
@@ -157,7 +158,7 @@ def run_live(args: argparse.Namespace) -> int:
                 user_agent=f"{PRODUCT_TOKEN}/{VERSION}",
                 timeout_seconds=args.timeout,connect_timeout_seconds=min(5,args.timeout),
                 total_deadline_seconds=args.timeout,
-                max_response_bytes=MAX_DOCUMENT_BYTES,
+                max_response_bytes=MAX_DOCUMENT_BYTES,max_page_bytes=profile.max_document_bytes,
                 max_asset_bytes=max_asset_bytes,
                 local_address=bind_address,
                 reuse_connections=not getattr(args,"fresh_connections",False),
@@ -380,6 +381,8 @@ def main() -> int:
     crawl.add_argument("--sitemap", action="append", default=[], help="Explicit same-origin sitemap URL or path (repeatable).")
     crawl.add_argument("--probe-sitemap", action="store_true", help="Check /sitemap.xml if robots.txt declares none and no explicit sitemap is set.")
     crawl.add_argument("--check-canonical-targets", action="store_true", help="Discover applicable same-origin canonical targets.")
+    crawl.add_argument("--document-limit-mib",type=int,choices=(2,4,8),default=2,
+                       help="Static page response/decoded HTML limit; >2 MiB requires at most two lanes and a new crawl")
     crawl.add_argument("--max-asset-bytes", type=positive_int, default=DEFAULT_ASSET_BYTES)
     crawl.add_argument("--dom-report", type=Path, help="Import new same-origin links from a browser report.")
     crawl.add_argument("--dom-entry-limit", type=positive_int, default=200)

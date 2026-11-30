@@ -98,7 +98,7 @@ def default_fetch(run, site):
                          timeout_seconds=settings["timeout_seconds"],
                          connect_timeout_seconds=min(5,settings["timeout_seconds"]),
                          total_deadline_seconds=settings["timeout_seconds"],
-                         max_response_bytes=MAX_DOCUMENT_BYTES,max_asset_bytes=settings["max_asset_bytes"],
+                         max_response_bytes=MAX_DOCUMENT_BYTES,max_page_bytes=settings.get("max_document_bytes",MAX_DOCUMENT_BYTES),max_asset_bytes=settings["max_asset_bytes"],
                          reuse_connections=settings["reuse_connections"],reuse_responses=settings["reuse_responses"])
 
 

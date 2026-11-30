@@ -11,7 +11,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import UUID
 
-from crawler import Profile, origin
+from crawler import Profile, origin, MAX_DOCUMENT_BYTES, DOCUMENT_LIMITS
 from crawler_cli import DEFAULT_ASSET_BYTES, PRODUCT_TOKEN, VERSION
 from release_version import RELEASE_VERSION
 from url_resolution import normalize_retrieval_url, resolve_reference
@@ -99,7 +99,7 @@ def make_config(seed: str, options: dict | None = None) -> dict:
         "max_pages":None,"max_assets":None,
         "rendering":"static","render_strategy":"full","render_timeout":60.0,"render_wait":1.0,"render_max_requests":40,"render_data_urls":[],
         "analysis_profile": "standard", "reuse_connections": True, "reuse_responses": True,
-        "concurrency":1,
+        "concurrency":1, "max_document_bytes":MAX_DOCUMENT_BYTES,
     }
     if set(options) - set(defaults):
         raise ValueError("unknown crawl configuration field")
@@ -111,6 +111,10 @@ def make_config(seed: str, options: dict | None = None) -> dict:
     _number(config["concurrency"],"concurrency",1,8,integer=True)
     if config["rendering"]=="javascript" and config["concurrency"]>2:
         raise ValueError("JavaScript mode supports at most two browser lanes")
+    if type(config["max_document_bytes"]) is not int or config["max_document_bytes"] not in DOCUMENT_LIMITS:
+        raise ValueError("unsupported document limit")
+    if config["max_document_bytes"]>MAX_DOCUMENT_BYTES and (config["rendering"]!="static" or config["concurrency"]>2):
+        raise ValueError("large documents require static mode and at most two lanes")
     _number(config["render_timeout"],"render_timeout",1,180)
     _number(config["render_wait"],"render_wait",0,10)
     _number(config["render_max_requests"],"render_max_requests",0,100,integer=True)
@@ -176,6 +180,7 @@ def profile_for(seed: str, config: dict) -> Profile:
         rendering=config.get("rendering","static"),render_strategy=config.get("render_strategy","full"),render_timeout=config.get("render_timeout",60.0),
         render_wait=config.get("render_wait",1.0),render_max_requests=config.get("render_max_requests",40),
         render_data_urls=tuple(config.get("render_data_urls",[])),concurrency=config.get("concurrency",1),
+        max_document_bytes=config.get("max_document_bytes",MAX_DOCUMENT_BYTES),
     )
 
 

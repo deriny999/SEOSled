@@ -25,8 +25,12 @@ def main():
         assert before.state=="failed" and before.reason=="document_size_limit"
         start=time.monotonic();ref,links=independent(u,body,inventory);ref_s=time.monotonic()-start
         start=time.monotonic()
-        with patch("crawler.MAX_DOCUMENT_BYTES",8*1024*1024),patch("content_audit.MAX_DOCUMENT_CHARS",8*1024*1024):
-            after=inspect_response(claim,source)
+        import inspect
+        if "max_document_bytes" in inspect.signature(inspect_response).parameters:
+            after=inspect_response(claim,source,max_document_bytes=8*1024*1024)
+        else:
+            with patch("crawler.MAX_DOCUMENT_BYTES",8*1024*1024),patch("content_audit.MAX_DOCUMENT_CHARS",8*1024*1024):
+                after=inspect_response(claim,source)
         seconds=time.monotonic()-start
         assert after.state=="done" and after.reason=="html"
         o=after.data;c=o["content"]

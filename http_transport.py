@@ -235,6 +235,7 @@ class HttpTransport:
         total_deadline_seconds: float = 10.0,
         connect_timeout_seconds: float | None = None,
         max_response_bytes: int = 2 * 1024 * 1024,
+        max_page_bytes: int | None = None,
         max_asset_bytes: int | None = None,
         max_sitemap_bytes: int = MAX_SITEMAP_BYTES,
         resolver: DnsResolver | None = None,
@@ -249,6 +250,7 @@ class HttpTransport:
         connect_timeout_seconds = timeout_seconds if connect_timeout_seconds is None else connect_timeout_seconds
         if (not all(math.isfinite(v) and v > 0 for v in (timeout_seconds, total_deadline_seconds, connect_timeout_seconds))
                 or type(max_response_bytes) is not int or max_response_bytes < 1
+                or (max_page_bytes is not None and (type(max_page_bytes) is not int or not 1<=max_page_bytes<=8*1024*1024))
                 or type(max_sitemap_bytes) is not int or not 1 <= max_sitemap_bytes <= MAX_SITEMAP_BYTES
                 or (max_asset_bytes is not None and (type(max_asset_bytes) is not int or max_asset_bytes < 1))):
             raise ValueError("Invalid HTTP limits")
@@ -264,6 +266,7 @@ class HttpTransport:
         self.connect_timeout_seconds = connect_timeout_seconds
         self.total_deadline_seconds = total_deadline_seconds
         self.max_response_bytes = max_response_bytes
+        self.max_page_bytes = max_response_bytes if max_page_bytes is None else max_page_bytes
         self.max_asset_bytes = max_response_bytes if max_asset_bytes is None else max_asset_bytes
         self.max_sitemap_bytes = max_sitemap_bytes
         self.resolver = resolver or SocketDnsResolver()
@@ -349,12 +352,18 @@ class HttpTransport:
         if claim.kind=="render_asset" and not self._explicit_public_cache(saved.header("cache-control")):
             return None
         # The original role's response must fit both roles' body/wire limits.
-        limit = self.max_asset_bytes if claim.kind in {"asset","render_asset","render_data"} else self.max_response_bytes
+        limit = self._body_limit(claim.kind)
         if len(saved.body) > limit or saved.wire_body_bytes is None or saved.wire_body_bytes > limit:
             return None
         self._cache.move_to_end(key)
         return replace(saved, timings=dict(timings.values), reused_from=source.url,
                        reused_kind=source.kind, observed_at=saved.observed_at)
+
+    def _body_limit(self,kind):
+        if kind in {"asset","render_asset","render_data"}:return self.max_asset_bytes
+        if kind=="sitemap":return self.max_sitemap_bytes
+        if kind=="page":return self.max_page_bytes
+        return self.max_response_bytes
 
     @staticmethod
     def _explicit_public_cache(value):
@@ -548,8 +557,7 @@ class HttpTransport:
                                 return Response(status, headers=headers, timings=timings.values, header_lines=header_lines)
                             if status in RETRYABLE:
                                 return Response(status, headers=headers, timings=timings.values, header_lines=header_lines)
-                            body_limit = (self.max_asset_bytes if claim.kind in {"asset","render_asset","render_data"} else
-                                          self.max_sitemap_bytes if claim.kind == "sitemap" else self.max_response_bytes)
+                            body_limit = self._body_limit(claim.kind)
                             with timings.phase("body"):
                                 body, raw_count = self._body(result, body_limit)
                             response = Response(status, body, headers, timings=timings.values,

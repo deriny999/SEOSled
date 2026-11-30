@@ -31,6 +31,7 @@ from url_resolution import MAX_RETRIEVAL_URL_CHARS, normalize_retrieval_url, res
 REDIRECTS = {301, 302, 303, 307, 308}
 RETRYABLE = {None, 408, 429, 500, 502, 503, 504}
 MAX_DOCUMENT_BYTES = 2 * 1024 * 1024
+DOCUMENT_LIMITS = (MAX_DOCUMENT_BYTES, 4 * 1024 * 1024, 8 * 1024 * 1024)
 MAX_SITEMAP_BYTES = 50 * 1024 * 1024
 MAX_SITEMAP_ENTRIES = 50_000
 APPLICATION_ID = 0x53454F31
@@ -118,6 +119,7 @@ class Profile:
     render_data_urls: tuple[str,...] = ()
     render_strategy: str = "full"
     concurrency: int = 1
+    max_document_bytes: int = MAX_DOCUMENT_BYTES
 
 
 def origin(url: str) -> tuple[str, str, int] | None:
@@ -491,7 +493,9 @@ def sitemap_references(body: bytes, url: str) -> tuple[str, tuple[Reference, ...
     return kind, references
 
 
-def inspect_response(claim: Claim, response: Response, resources: bool = False) -> Observation:
+def inspect_response(claim: Claim, response: Response, resources: bool = False, *, max_document_bytes: int = MAX_DOCUMENT_BYTES) -> Observation:
+    if type(max_document_bytes) is not int or max_document_bytes not in DOCUMENT_LIMITS:
+        raise ValueError("unsupported document limit")
     if response.status in REDIRECTS:
         raw = response.header("location").strip()
         target = resolve_reference(claim.url, raw)
@@ -548,19 +552,21 @@ def inspect_response(claim: Claim, response: Response, resources: bool = False) 
         "text/html", "application/xhtml+xml",
     }:
         return _page_http_evidence(claim, response, Observation())
-    if len(response.body) > MAX_DOCUMENT_BYTES:
+    if len(response.body) > max_document_bytes:
         return Observation("failed", "document_size_limit")
     from content_audit import inspect_content
     from markup_audit import inspect_markup
 
     html = decode_document(response.body, content_type)
+    if len(html) > max_document_bytes:
+        return Observation("failed", "document_size_limit")
     parser = PageParser()
     parser.feed(html)
     parser.close()
     page = parser.observation(claim.url, response.header("x-robots-tag"))
     data = {
         **page.data,
-        "content": inspect_content(html, claim.url),
+        "content": inspect_content(html, claim.url, max_document_chars=max_document_bytes),
         "markup": inspect_markup(html, claim.url, response.header("link")),
     }
     references = page.references
@@ -720,6 +726,10 @@ class Crawl:
             raise ValueError("concurrency must be 1..8")
         if profile.rendering=="javascript" and profile.concurrency>2:
             raise ValueError("JavaScript mode supports at most two browser lanes")
+        if type(profile.max_document_bytes) is not int or profile.max_document_bytes not in DOCUMENT_LIMITS:
+            raise ValueError("unsupported document limit")
+        if profile.max_document_bytes > MAX_DOCUMENT_BYTES and (profile.rendering!="static" or profile.concurrency>2):
+            raise ValueError("large documents require static mode and at most two lanes")
         if profile.mode not in {"spider", "list"}:
             raise ValueError("invalid crawl mode")
         if profile.mode == "list" and (not self.entries or self.sitemaps or profile.probe_sitemap):
@@ -986,6 +996,7 @@ class Crawl:
                 old_profile.setdefault("render_max_requests",40)
                 old_profile.setdefault("render_data_urls",[])
                 old_profile.setdefault("concurrency",1)
+                old_profile.setdefault("max_document_bytes",MAX_DOCUMENT_BYTES)
                 current = json.loads(profile_data)
                 if old_profile != current:
                     mutable = {"max_discovered", "request_interval", "lease_seconds", "page_first", "max_pages", "max_assets"}
@@ -1384,7 +1395,7 @@ class Crawl:
                      and response.error in self._TRANSIENT_ERRORS and not local_failure)
         parsed = None
         if not retryable and not response.error and response.status is not None:
-            parsed = inspect_response(claim, response, self.profile.resources)
+            parsed = inspect_response(claim, response, self.profile.resources,max_document_bytes=self.profile.max_document_bytes)
         return retryable,host_pause,transient,parsed
 
     def _apply_finish(self,claim,response,now,prepared,containers):
