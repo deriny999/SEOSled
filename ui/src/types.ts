@@ -19,5 +19,5 @@ export type Comparison = {id:string;before_id:string;after_id:string;state:strin
 export type Jobs = {runs:Run[];analyses:Analysis[];comparisons:Comparison[]};
 export type Task = {id:number;kind:string;url:string;state:string;attempts:number;http_status:number|null;reason?:string;render_status?:string|null;title?:string|null};
 export type TaskPage = {tasks:Task[];has_more:boolean;next_after_id:number};
-export type Info = {version:string;workspace:string;disk_free:number;rendering:string;worker_concurrency:number;browser_rendering_available?:boolean;scheduler_error?:string};
+export type Info = {version:string;engine_version?:string;workspace:string;disk_free:number;rendering:string;worker_concurrency:number;browser_rendering_available?:boolean;scheduler_error?:string};
 export type Backup = {id:string;name:string;bytes:number;created:number};

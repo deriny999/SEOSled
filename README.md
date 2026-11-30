@@ -2,7 +2,7 @@
 
 SEOSled is a standalone local workspace and command-line crawler for technical SEO audits. It saves HTTP observations in SQLite, tracks link evidence, manages immutable crawl history and SEO findings, and builds reports you can compare between runs.
 
-This is SEOSled 0.3.0-rc.1, the Hybrid Engine / Nexus release candidate. It is not a stable release. For installation, see the release candidate section below.
+This is SEOSled 0.4.0-rc.1, the Nexus Professional release candidate. The unchanged crawl/analysis engine retains identity 0.3.0-rc.1; the installer and frontend use 0.4.0-rc.1. It is not a stable release. For installation, see the release candidate section below.
 
 SEOSled contains program code and synthetic fixtures only. There are no preconfigured customer sites, prior crawl results, credentials, or dependencies on the maintainer's hosting. Operators choose their own target and local data directory; no account or service on the maintainer's infrastructure is required.
 
@@ -140,7 +140,7 @@ cd ..
 python -m workspace_app
 ~~~
 
-The application opens a local browser at 127.0.0.1:8765. Use --workspace /path/to/local-data to choose a separate directory, --port to choose another local port, or --no-browser to print a private session URL. Default data directory follows the OS (LocalAppData on Windows, Application Support on macOS, XDG_DATA_HOME or ~/.local/share on Linux). Do not store the live workspace inside the source tree, on a network share or in a sync folder. Keep the terminal running while the application works. Closing a browser tab does not stop jobs; normal server shutdown requests a cooperative pause. A subsequent startup recovers interrupted jobs without re-running sealed snapshots. Only one workspace job worker executes at a time; inside a crawl it may use bounded concurrent HTTP/browser lanes.
+The application opens a local browser at 127.0.0.1:8765. Use --workspace /path/to/local-data to choose a separate directory, --port to choose another local port (or --port 0 to allocate an available loopback port), or --no-browser to print a private session URL. Default data directory follows the OS (LocalAppData on Windows, Application Support on macOS, XDG_DATA_HOME or ~/.local/share on Linux). Do not store the live workspace inside the source tree, on a network share or in a sync folder. Keep the terminal running while the application works. Closing a browser tab does not stop jobs; normal server shutdown requests a cooperative pause. A subsequent startup recovers interrupted jobs without re-running sealed snapshots. Only one workspace job worker executes at a time; inside a crawl it may use bounded concurrent HTTP/browser lanes.
 
 ### What is available
 
@@ -208,14 +208,20 @@ Install Python 3.11+ (Windows 3.11 is the tested distribution environment). In t
 python install_release.py
 ~~~
 
-The installer verifies the release manifest, copies only its listed files into a new versioned app directory, creates a private venv and installs the pinned application dependencies from the public package index. Internet access is needed during installation. Node.js is **not** required to run the compiled UI. Use --destination to choose a new local installation directory. If the machine has no supported Chrome/Edge, use --download-browser to install Playwright Chromium; on Linux system browser libraries may need to be installed by the OS administrator. No elevated permissions are requested by the installer. The installer refuses to overwrite an existing directory.
+The installer verifies the release manifest (including separate application and engine versions), copies only its listed files into a new versioned app directory, creates a private venv and installs the pinned application dependencies from the public package index. Internet access is needed during installation. Node.js is **not** required to run the compiled UI. Use --destination to choose a new local installation directory. If the machine has no supported Chrome/Edge, use --download-browser to install Playwright Chromium; on Linux system browser libraries may need to be installed by the OS administrator. No elevated permissions are requested by the installer. The installer refuses to overwrite an existing directory.
 
 Open Start-SEOSled.cmd on Windows (or start-seosled.sh on macOS/Linux). On first use, a new default workspace is empty; if a default workspace already exists, it will be opened by the new version. For an isolated trial, explicitly select a new --workspace directory. Prefer a verified backup restored into a new directory when testing an upgrade. To use a different existing workspace, start with --workspace /path/to/data. Back up before upgrading. This is an installable ZIP/venv distribution, not a signed native installer or self-contained executable. Windows is tested locally; the other platforms require their own installation validation. Browser sandbox protections are never disabled to make a launch succeed.
+
+The professional workspace has independent snapshot views, light/dark/system themes, compact/comfortable density, Ctrl/Cmd+K, collapsible navigation, configurable server-sorted URL tables, named saved views, URL/Title search, a side inspector and chart-to-filter navigation. Saved views/preferences are browser-local; a different port is a different browser origin. Graph Studio is bounded to 2,000 recorded page tasks and 10,000 recorded link occurrences, not a complete-site graph.
+
+If the chosen port is occupied, close the existing instance or use its existing browser tab. For a different workspace choose another port (or --port 0). A second process cannot own the same workspace even on a different port. An occupied port is checked before opening the workspace; the program never kills the process holding it.
+
+The engine identity in old and new runs/analyses remains unchanged for this interface-only release; existing ready analyses and comparisons are reused where their original inputs match. Use `python -B -m workspace_app --version` to print both identities. The command-line crawler's --version still reports the engine identity.
 
 Maintainers: from a clean Git checkout with Python dependencies and Node 24, run:
 
 ~~~sh
-python release_build.py --output ../SEOSled-0.3.0-rc.1.zip
+python release_build.py --output ../SEOSled-0.4.0-rc.1.zip
 ~~~
 
 The release builder recompiles the UI using npm ci, includes only whitelisted source and required assets/licenses, and emits commit and SHA-256. Do not distribute an entire development directory. CI checks on public standard GitHub runners use synthetic fixtures, never customer sites.

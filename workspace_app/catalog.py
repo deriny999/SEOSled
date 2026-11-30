@@ -10,7 +10,7 @@ from time import time
 from uuid import uuid4
 
 from crawl_status import open_crawl_readonly, read_progress
-from .config import APP_VERSION, ANALYSIS_PROFILES, checked_seed, clean_name, json_text, make_config, uid, workspace_path
+from .config import ENGINE_VERSION, ANALYSIS_PROFILES, checked_seed, clean_name, json_text, make_config, uid, workspace_path
 from .locks import BusyError, FileLock
 
 APPLICATION_ID = 0x53454F57
@@ -291,8 +291,8 @@ class Workspace:
             now=time()
             db.execute("""INSERT INTO run(id,site_id,parent_id,config,engine_version,user_agent,state,created,queued)
                           VALUES(?,?,?,?,?,?,'queued',?,?)""",
-                       (identifier,site["id"],parent["id"] if parent else None,json_text(config),APP_VERSION,
-                        "SeoAuditCrawler/"+APP_VERSION,now,now))
+                       (identifier,site["id"],parent["id"] if parent else None,json_text(config),ENGINE_VERSION,
+                        "SeoAuditCrawler/"+ENGINE_VERSION,now,now))
             if recheck_plan is not None:
                 analysis=self.require(db,"analysis",recheck_plan["analysis_id"])
                 if not parent or analysis["run_id"]!=parent["id"]:
@@ -399,7 +399,7 @@ class Workspace:
             run=self.require(db,"run",run_id)
             self.snapshot(run)
             old=db.execute("SELECT * FROM analysis WHERE run_id=? AND profile=? AND engine_version=? AND snapshot_sha256=?",
-                           (run["id"],profile,APP_VERSION,run["snapshot_sha256"])).fetchone()
+                           (run["id"],profile,ENGINE_VERSION,run["snapshot_sha256"])).fetchone()
             if old:
                 old=row_dict(old)
                 if old["state"]=="failed":
@@ -407,7 +407,7 @@ class Workspace:
                 return self.require(db,"analysis",old["id"])
             identifier=uuid4().hex
             db.execute("INSERT INTO analysis(id,run_id,profile,engine_version,snapshot_sha256,state,created) VALUES(?,?,?,?,?,'queued',?)",
-                       (identifier,run["id"],profile,APP_VERSION,run["snapshot_sha256"],time()))
+                       (identifier,run["id"],profile,ENGINE_VERSION,run["snapshot_sha256"],time()))
             return self.require(db,"analysis",identifier)
 
     def queue_comparison(self, before_id, after_id):
@@ -419,7 +419,7 @@ class Workspace:
             self.snapshot(before)
             self.snapshot(after)
             old=db.execute("SELECT * FROM comparison WHERE before_id=? AND after_id=? AND engine_version=? AND before_sha256=? AND after_sha256=?",
-                           (before["id"],after["id"],APP_VERSION,before["snapshot_sha256"],after["snapshot_sha256"])).fetchone()
+                           (before["id"],after["id"],ENGINE_VERSION,before["snapshot_sha256"],after["snapshot_sha256"])).fetchone()
             if old:
                 old=row_dict(old)
                 if old["state"]=="failed":
@@ -428,7 +428,7 @@ class Workspace:
             identifier=uuid4().hex
             db.execute("""INSERT INTO comparison(id,before_id,after_id,engine_version,before_sha256,after_sha256,state,created)
                           VALUES(?,?,?,?,?,?,'queued',?)""",
-                       (identifier,before["id"],after["id"],APP_VERSION,before["snapshot_sha256"],after["snapshot_sha256"],time()))
+                       (identifier,before["id"],after["id"],ENGINE_VERSION,before["snapshot_sha256"],after["snapshot_sha256"],time()))
             return self.require(db,"comparison",identifier)
 
     def comparisons(self, site_id):

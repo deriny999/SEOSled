@@ -25,6 +25,9 @@ def verify(root):
         raise ValueError("invalid release manifest")
     if not re.fullmatch(r"[a-f0-9]{40}",manifest.get("commit","")):
         raise ValueError("invalid release commit")
+    engine=manifest.get("engine_version")
+    if engine is not None and (not isinstance(engine,str) or not re.fullmatch(r"\d+\.\d+\.\d+(?:-[a-z0-9.]+)?",engine)):
+        raise ValueError("invalid engine version")
     files=set()
     for entry in manifest["files"]:
         name=entry["path"]
@@ -40,6 +43,8 @@ def verify(root):
     if not {"crawler_cli.py","workspace_app/__main__.py","ui/dist/index.html","requirements-ui.txt","requirements-render.txt","constraints-release.txt",
             "licenses/react.txt","licenses/react-dom.txt","licenses/scheduler.txt"}<=files:
         raise ValueError("incomplete distribution")
+    if engine is not None and "release_version.py" not in files:
+        raise ValueError("release version module missing")
     return manifest
 
 
@@ -82,6 +87,11 @@ def install(root,destination=None,*,download_browser=False):
         subprocess.run([str(python),"-m","playwright","install","chromium"],cwd=app,check=True)
     subprocess.run([str(python),"-B","-c","import fastapi,openpyxl,reportlab,playwright,workspace_app.api,crawl_render"],cwd=app,check=True)
     subprocess.run([str(python),"-B","crawler_cli.py","--version"],cwd=app,check=True)
+    if "engine_version" in manifest:
+        actual=subprocess.check_output([str(python),"-B","-m","workspace_app","--version"],cwd=app,text=True).strip()
+        expected=f"SEOSled {manifest['version']} (engine {manifest['engine_version']})"
+        if actual!=expected:
+            raise ValueError("installed application version disagrees with manifest")
     if os.name=="nt":
         launcher=destination/"Start-SEOSled.cmd"
         launcher.write_text('@echo off\r\nsetlocal\r\ncd /d "%~dp0app"\r\n"%~dp0venv\\Scripts\\python.exe" -B -m workspace_app %*\r\nif errorlevel 1 pause\r\nendlocal\r\n',encoding="ascii")

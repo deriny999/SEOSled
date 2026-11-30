@@ -1,7 +1,8 @@
 import {useEffect,useRef,useState,type ReactNode} from "react";
 import {VisualIcon} from "./WorkspaceVisual";
 
-export const UI_VERSION="0.4.0-dev.3";
+import {version as packageVersion} from "../../package.json";
+export const UI_VERSION=packageVersion;
 export function usePreference<T extends string>(key:string,allowed:readonly T[],fallback:T){
   const [value,setValue]=useState<T>(()=>{try{const v=localStorage.getItem("seosled.ui."+key);return allowed.includes(v as T)?v as T:fallback;}catch{return fallback;}});
   useEffect(()=>{try{localStorage.setItem("seosled.ui."+key,value);}catch{/* storage may be disabled */}},[key,value]);

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.0-rc.1 — Nexus Professional
+
+- Independent snapshot views, configurable theme/density, command palette and collapsible sidebar.
+- Server-sorted paginated explorer, Unicode URL/Title search, named local views, resizable/reorderable columns, split inspector, keyboard navigation and selected URL export.
+- Bounded path-cluster graph and chart-to-filter navigation; preserve evidence and coverage semantics.
+- Consolidate semantic theme tokens, abort superseded browser reads, reduce idle polling.
+- Separate distribution/UI version from the unchanged 0.3.0-rc.1 engine identity. Preserve historical observations and derived-artifact keys.
+- Bind the port and acquire workspace ownership before initializing the catalog; explain occupied ports and support OS-assigned loopback ports.
+- Release candidate; no claim of unrestricted whole-site graph or complete WCAG conformance.
+
 ## 0.3.0-rc.1 — Hybrid Engine / Nexus
 
 - Compare SQLite with optional columnar analytics candidates; retain SQLite as

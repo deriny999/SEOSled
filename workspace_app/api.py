@@ -17,7 +17,7 @@ from starlette.concurrency import run_in_threadpool
 from .artifacts import import_snapshot, page_analysis
 from .backup import create_backup, list_backups, restore_backup
 from .catalog import Workspace
-from .config import APP_VERSION, SOURCE, uid
+from .config import APP_VERSION, ENGINE_VERSION, SOURCE, uid
 from .locks import BusyError
 from .worker import Scheduler
 
@@ -82,7 +82,7 @@ class CompareInput(Body):
     after_id: str
 
 
-def create_app(workspace: Workspace, token: str, port: int, *, start_scheduler=True, dist: Path | None=None):
+def create_app(workspace: Workspace, token: str, port: int, *, start_scheduler=True, dist: Path | None=None, owner_lock=None):
     origin=f"http://127.0.0.1:{port}"
     host=f"127.0.0.1:{port}"
     dist=dist or SOURCE/"ui"/"dist"
@@ -90,9 +90,12 @@ def create_app(workspace: Workspace, token: str, port: int, *, start_scheduler=T
 
     @asynccontextmanager
     async def lifespan(_app):
-        lock=workspace.server_lock()
-        if not lock.acquire():
+        lock=owner_lock if owner_lock is not None else workspace.server_lock()
+        own=owner_lock is None
+        if own and not lock.acquire():
             raise RuntimeError("another SEOSled UI owns this workspace")
+        if not own and lock.file is None:
+            raise RuntimeError("workspace owner lock must be acquired before startup")
         try:
             if start_scheduler:
                 scheduler.start()
@@ -102,7 +105,8 @@ def create_app(workspace: Workspace, token: str, port: int, *, start_scheduler=T
                 if start_scheduler:
                     scheduler.close()
             finally:
-                lock.release()
+                if own:
+                    lock.release()
 
     app=FastAPI(title="SEOSled",docs_url=None,redoc_url=None,openapi_url=None,lifespan=lifespan)
 
@@ -196,7 +200,7 @@ def create_app(workspace: Workspace, token: str, port: int, *, start_scheduler=T
     @app.get("/api/info")
     def info():
         from crawl_render import browser_available
-        return {"version":APP_VERSION,"workspace":str(workspace.root),
+        return {"version":APP_VERSION,"engine_version":ENGINE_VERSION,"workspace":str(workspace.root),
                 "disk_free":shutil.disk_usage(workspace.root).free,
                 "scheduler_error":scheduler.error,"rendering":"static_or_isolated_javascript",
                 "browser_rendering_available":browser_available(),"worker_concurrency":1}

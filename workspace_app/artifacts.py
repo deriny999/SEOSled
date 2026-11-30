@@ -14,7 +14,7 @@ from crawler import APPLICATION_ID as CRAWL_ID
 from report_bundle import load_bundle_source, write_bundle
 from audit import audit_report
 from .catalog import SEALED, sha256
-from .config import APP_VERSION, make_config, json_text, uid
+from .config import ENGINE_VERSION, make_config, json_text, uid
 
 
 def atomic_json(path: Path, data: dict, *, checksum=False) -> str | None:
@@ -102,7 +102,7 @@ def seal_existing(workspace, run, path, *, report=None, published_sha256=None):
         # Create the requested analysis atomically with catalog publication.
         db.execute("""INSERT OR IGNORE INTO analysis(id,run_id,profile,engine_version,snapshot_sha256,state,created)
                       VALUES(?,?,?,?,?,'queued',?)""",
-                   (uuid4().hex,run["id"],run["config"]["analysis_profile"],APP_VERSION,checksum,time()))
+                   (uuid4().hex,run["id"],run["config"]["analysis_profile"],ENGINE_VERSION,checksum,time()))
 
 
 def analysis_summary(audit):
@@ -153,7 +153,7 @@ def _analysis_index(workspace, analysis, audit):
 
 
 def _validate_analysis_manifest(analysis,directory):
-    if analysis["engine_version"]!=APP_VERSION:
+    if analysis["engine_version"]!=ENGINE_VERSION:
         raise ValueError("analysis was interrupted by a version change; queue a new analysis")
     manifest=json.loads((directory/"manifest.json").read_text(encoding="utf-8"))
     if (manifest["source_sha256"]!=analysis["snapshot_sha256"] or manifest["analysis_profile"]!=analysis["profile"]
@@ -203,7 +203,7 @@ def finish_analysis(workspace, analysis):
 
 
 def analyze(workspace, analysis):
-    if analysis["engine_version"]!=APP_VERSION:
+    if analysis["engine_version"]!=ENGINE_VERSION:
         raise ValueError("analysis version differs; queue a new analysis")
     run,source=_analysis_source(workspace,analysis)
     directory=workspace.analysis_dir(analysis)
@@ -244,7 +244,7 @@ def _registry_index(workspace,run,report,temporary):
     # Reuse a current deep index; otherwise spool evaluations to disk. No
     # full PASS/UNKNOWN result dictionaries for both snapshots in memory.
     for analysis in workspace.run_detail(run["id"])["analyses"]:
-        if (analysis["state"]=="ready" and analysis["profile"]=="deep" and analysis["engine_version"]==APP_VERSION
+        if (analysis["state"]=="ready" and analysis["profile"]=="deep" and analysis["engine_version"]==ENGINE_VERSION
                 and analysis["snapshot_sha256"]==run["snapshot_sha256"]):
             path=workspace.analysis_dir(analysis)/"findings.sqlite"
             if path.is_file():
@@ -282,7 +282,7 @@ def _historical_regressions(workspace,before,delta):
         analyses=[dict(row) for row in db.execute("""SELECT analysis.* FROM analysis JOIN run ON run.id=analysis.run_id
                    WHERE run.site_id=? AND run.created<? AND run.imported=0 AND run.finished<=?
                    AND analysis.state='ready' AND analysis.engine_version=? ORDER BY run.created DESC""",
-                   (before["site_id"],before["created"],before["started"] or before["created"],APP_VERSION))]
+                   (before["site_id"],before["created"],before["started"] or before["created"],ENGINE_VERSION))]
     for analysis in analyses:
         if not candidates:
             break
@@ -321,7 +321,7 @@ def comparison_summary(result):
 
 
 def compare(workspace, comparison):
-    if comparison["engine_version"]!=APP_VERSION:
+    if comparison["engine_version"]!=ENGINE_VERSION:
         raise ValueError("comparison version differs; create a new comparison")
     before=workspace.snapshot(comparison["before_id"],verify=True)
     after=workspace.snapshot(comparison["after_id"],verify=True)
