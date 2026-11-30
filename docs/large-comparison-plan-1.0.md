@@ -2,7 +2,7 @@
 
 Operator requirement (2026-11-30): a 24-URL sample is insufficient for stable 1.0. Evaluate large URL populations, genuinely complex navigation/URL structure, and rich, varied content. Keep P2 open until the expanded checks are recorded. The prior public-sandbox and 100k durability acceptance remains valid in its declared scope; it is not a substitute for independent accuracy measurements.
 
-## A. Large public catalog [running]
+## A. Large public catalog [passed for specified scope]
 
 - Books to Scrape is an intentionally public crawler sandbox, not a customer production site. Discover its complete reachable bounded catalog with independent Scrapy/Parsel/lxml, up to 1,500 HTML URLs on the HTTPS origin. Expected scale is around one thousand product pages plus categories/pagination; actual population must be measured, not assumed.
 - One lane, 1.25 s minimum interval, verified TLS, explicit fail-closed Protego robots policy, 12 s request timeout, no assets, authentication, interaction, retries, external URLs or redirect following. Stop on rate/outage or unexpected response and flag incomplete coverage. Restrict scope to ordinary catalog HTML paths; unexpected same-origin links are explicit limitations. 2 MiB per-response and 256 MiB total corpus bounds, 3,600 s collection budget.
@@ -30,4 +30,4 @@ Operator requirement (2026-11-30): a 24-URL sample is insufficient for stable 1.
 
 ## Evidence checkpoint
 
-See [large-comparison-evidence-1.0.md](large-comparison-evidence-1.0.md) for 11,049-page controlled graph/metadata/content/rule results and the completed 200-page Chromium matrix. Large public catalog acquisition and representative production-site validation remain open.
+See [large-comparison-evidence-1.0.md](large-comparison-evidence-1.0.md) for 11,049-page controlled graph/metadata/content/rule results and the completed 200-page Chromium matrix. Large public catalog passed: 1195 URLs and 33256 link occurrences, zero compared discrepancies. Three real documentation archives add 5501 HTML members (5499 parsed) and 561639 matching link occurrences. See [real-corpus-acceptance-1.0.md](real-corpus-acceptance-1.0.md). Two over-limit documents remain a P3 coverage limitation; isolated 8 MiB parser probe passed. Representative production-site validation remains open.
