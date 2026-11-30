@@ -57,11 +57,19 @@ def accept(base,install):
     ws=Workspace(restore_backup(archive,base/"restored-previous"),create=False)
     old_run=ws.run_detail(plan["paused_id"])
     old_a=ws.get("analysis",plan["analysis_id"]);old_comp=ws.get("comparison",plan["comparison_id"])
-    old_files={k:v for k,v in digest_files(ws.root).items() if k.startswith("projects/")}
+    # A per-run page_result index is shared by versions. Assert preservation
+    # of its old logical rows rather than byte identity of an appended DB.
+    from contextlib import closing
+    import sqlite3
+    def projection(path):
+        with closing(sqlite3.connect(path.as_uri()+"?mode=ro",uri=True)) as db:
+            return db.execute("SELECT analysis_id,url,payload FROM page_result ORDER BY analysis_id,url").fetchall()
+    old_files={k:v for k,v in digest_files(ws.root).items() if k.startswith("projects/") and not k.endswith("/analysis.sqlite")}
+    old_rows={p:projection(p) for p in ws.root.glob("projects/*/sites/*/runs/*/analysis.sqlite")}
     assert old_a["state"]==old_comp["state"]=="ready"
     assert old_a["engine_version"]==old_comp["engine_version"]==plan["old_engine"]
     assert old_run["state"]=="paused" and old_run["engine_blocked"]
-    assert all(ws.get(t,i)["state"]=="queued" for t,i in plan["queued"])
+    assert all(ws.get(t,i)["state"]==("paused" if t=="run" else "queued") for t,i in plan["queued"])
     assert all(x["engine_blocked"] for x in ws.jobs()["runs"]+ws.jobs()["analyses"]+ws.jobs()["comparisons"])
     assert not ws.has_work()
     assert not process_one(ws,fetch_factory=deny)
@@ -96,8 +104,11 @@ def accept(base,install):
     assert len(finished["sessions"])==2 and all(s["engine_version"]==ENGINE_VERSION for s in finished["sessions"])
     assert finished["sessions"][0]["requests_end"]==finished["sessions"][1]["requests_start"]
     assert ws.get("run",old_run["id"])["state"]=="paused"
-    assert all(ws.get(t,i)["state"]=="queued" for t,i in plan["queued"]) and not ws.has_work()
+    assert all(ws.get(t,i)["state"]==("paused" if t=="run" else "queued") for t,i in plan["queued"]) and not ws.has_work()
     assert all(sha256(ws.root/name)==digest for name,digest in old_files.items())
+    for p,rows in old_rows.items():
+        new_rows=set(projection(p))
+        assert set(rows)<=new_rows,"old page projection changed"
     assert digest_files(original)==plan["original_hashes"] and sha256(archive)==plan["archive_sha"]
     log("cross_engine_upgrade_pass",old_artifacts_unchanged=True,old_queue_unchanged=True,blocked_old_crawl=True,new_analysis=True,new_comparison=True,workflow_retained=True,new_engine_resume=True,exports_ready=6)
     verify_fresh(base)
