@@ -16,7 +16,7 @@ from findings import RULES,PASS,FAIL,UNKNOWN,NA,NOT_RUN,collect,compare_findings
 from professional_exports import public_summary,safe_cell
 from workspace_app.backup import create_backup,restore_backup
 from workspace_app.catalog import Workspace,sha256
-from workspace_app.findings_store import results,groups,decision,recheck,delta_page,index_path,open_index,issue_overview
+from workspace_app.findings_store import results,groups,decision,recheck,delta_page,index_path,open_index,issue_overview,link_target_review
 from workspace_app.worker import process_one
 from test_workspace import factory,SEED,HTML,OPTIONS
 
@@ -148,6 +148,24 @@ class AnalyticsWorkspaceTests(unittest.TestCase):
         self.assertEqual(row["state"],"finished")
         a=row["analyses"][0];self.assertEqual(a["state"],"ready",a.get("error"))
         return row,a
+
+    def test_unknown_link_targets_review_is_bounded_and_read_only(self):
+        run=self.ws.create_run(self.site["id"],{**self.site["defaults"],"mode":"list",
+            "entry_urls":[SEED],"probe_sitemap":False,"canonical_targets":False})
+        self.drain(factory())
+        run=self.ws.run_detail(run["id"])
+        a=run["analyses"][0]
+        index=self.ws.analysis_dir(a)/"findings.sqlite"
+        frozen=sha256(index)
+        result=link_target_review(self.ws,a["id"])
+        self.assertEqual(result["targets"],[{"url":SEED+"item","pairs":1},{"url":SEED+"missing","pairs":1}])
+        self.assertFalse(result["truncated"])
+        limited=link_target_review(self.ws,a["id"],limit=1)
+        self.assertTrue(limited["truncated"])
+        self.assertEqual(len(limited["targets"]),1)
+        with self.assertRaises(ValueError):link_target_review(self.ws,a["id"],limit=501)
+        self.assertEqual(sha256(index),frozen)
+        self.assertEqual(len(self.ws.runs(self.site["id"])["runs"]),1)
 
     def test_workflow_recheck_and_regression_history(self):
         old,a=self.run_site(0)

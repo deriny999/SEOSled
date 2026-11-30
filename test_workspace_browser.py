@@ -252,6 +252,9 @@ class WorkspaceBrowserTests(unittest.TestCase):
                     expect(page.get_by_text('"title": "Item 0"',exact=False).first).to_be_visible()
                     nav.get_by_role("button",name="Site Graph",exact=True).click()
                     expect(page.get_by_role("group",name="Кластеры URL и наблюдаемые связи")).to_be_visible()
+                    with page.expect_response(lambda r:"/graph-studio?" in r.url and "limit=100000" in r.url and r.status==200):
+                        page.get_by_label("Объём выборки").select_option("100000")
+                    expect(page.get_by_role("group",name="Кластеры URL и наблюдаемые связи")).to_be_visible()
                     page.locator(".pro-graph-node").first.focus()
                     page.keyboard.press("Enter")
                     expect(page.locator(".pro-graph-example").first).to_be_visible()

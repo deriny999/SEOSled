@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0-dev.3 — scaled graph and targeted HTTP review (development)
+
+- Graph sample tiers up to 100k saved page tasks / 500k link occurrences, streamed aggregation and directional cluster table.
+- Read-only ranked TXT review of up to 500 unknown link targets without final HTTP response.
+- Bounded live paired comparison and positive partial-DOM link failure confirmation, synthetic graph-scale benchmark. Engine identity retained at dev.2.
+
 ## 0.5.0-dev.2 — replay resilience and link evidence (development)
 
 - Prioritize approved scripts/data before media under the same dependency budget.

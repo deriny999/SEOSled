@@ -172,6 +172,11 @@ def create_app(workspace: Workspace, token: str, port: int, *, start_scheduler=T
         return results(workspace,identifier,status=status,rule_id=rule_id,severity=severity,query=query,
                        after_id=after_id,limit=limit,group_id=group_id,workflow_state=workflow_state,category=category)
 
+    @app.get("/api/analyses/{identifier}/link-target-review")
+    def link_target_review(identifier:str,limit:int=500):
+        from .findings_store import link_target_review
+        return link_target_review(workspace,identifier,limit=limit)
+
     @app.get("/api/analyses/{identifier}/health")
     def seo_health(identifier:str):
         from .seo_health import health

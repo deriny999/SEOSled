@@ -2,7 +2,7 @@
 
 SEOSled is a standalone local workspace and command-line crawler for technical SEO audits. It saves HTTP observations in SQLite, tracks link evidence, manages immutable crawl history and SEO findings, and builds reports you can compare between runs.
 
-This development branch is SEOSled 0.5.0-dev.2, Hybrid Rendering 2.0. The last published candidate is 0.4.0-rc.1. Both application and engine identities change in this development checkpoint; historical analysis identities remain unchanged. See docs/hybrid-rendering-05.md for validation and limitations. It is not a stable release. For installation, see the release candidate section below.
+This development branch is SEOSled 0.5.0-dev.3 (engine 0.5.0-dev.2), Hybrid Rendering 2.0. The last published candidate is 0.4.0-rc.1. Both application and engine identities change in this development checkpoint; historical analysis identities remain unchanged. See docs/hybrid-rendering-05.md for validation and limitations. It is not a stable release. For installation, see the release candidate section below.
 
 SEOSled contains program code and synthetic fixtures only. There are no preconfigured customer sites, prior crawl results, credentials, or dependencies on the maintainer's hosting. Operators choose their own target and local data directory; no account or service on the maintainer's infrastructure is required.
 
@@ -212,7 +212,7 @@ The installer verifies the release manifest (including separate application and 
 
 Open Start-SEOSled.cmd on Windows (or start-seosled.sh on macOS/Linux). On first use, a new default workspace is empty; if a default workspace already exists, it will be opened by the new version. For an isolated trial, explicitly select a new --workspace directory. Prefer a verified backup restored into a new directory when testing an upgrade. To use a different existing workspace, start with --workspace /path/to/data. Back up before upgrading. This is an installable ZIP/venv distribution, not a signed native installer or self-contained executable. Windows is tested locally; the other platforms require their own installation validation. Browser sandbox protections are never disabled to make a launch succeed.
 
-The professional workspace has independent snapshot views, light/dark/system themes, compact/comfortable density, Ctrl/Cmd+K, collapsible navigation, configurable server-sorted URL tables, named saved views, URL/Title search, a side inspector and chart-to-filter navigation. Saved views/preferences are browser-local; a different port is a different browser origin. Graph Studio is bounded to 2,000 recorded page tasks and 10,000 recorded link occurrences, not a complete-site graph.
+The professional workspace has independent snapshot views, light/dark/system themes, compact/comfortable density, Ctrl/Cmd+K, collapsible navigation, configurable server-sorted URL tables, named saved views, URL/Title search, a side inspector and chart-to-filter navigation. Saved views/preferences are browser-local; a different port is a different browser origin. Graph Studio is bounded to 100,000 recorded page tasks and 500,000 recorded link occurrences, with smaller default samples and read-budget limits, not a complete-site graph.
 
 If the chosen port is occupied, close the existing instance or use its existing browser tab. For a different workspace choose another port (or --port 0). A second process cannot own the same workspace even on a different port. An occupied port is checked before opening the workspace; the program never kills the process holding it.
 
