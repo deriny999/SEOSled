@@ -61,6 +61,23 @@ class RenderEvidenceTests(unittest.TestCase):
         self.assertIsNone(observed["changes"])
         self.assertEqual(observed["dom"]["fields"]["titles"],["DOM"])
 
+    def test_capture_address_provenance_and_explicit_mismatch(self):
+        row=page({"titles":["DOM"],"rendering":{"status":"partial","basis":"rendered_html",
+            "initial":{"titles":["Source"]},"capture":{"reason":"captured","final_url":"https://fixture.test/"}}})
+        e=inspect_render_evidence(row)
+        self.assertEqual(e["dom_capture"]["address_verification"],"verified_same_url")
+        self.assertIsNotNone(e["dom"])
+        row["observation"]["rendering"].pop("capture")
+        e=inspect_render_evidence(row)
+        self.assertEqual(e["dom_capture"]["address_verification"],"legacy_unverified")
+        self.assertIsNotNone(e["dom"])
+        row["observation"]["rendering"]["capture"]={"reason":"captured","final_url":"https://fixture.test/other"}
+        e=inspect_render_evidence(row)
+        self.assertEqual(e["dom_capture"]["address_verification"],"different_url")
+        self.assertIsNone(e["dom"])
+        self.assertEqual(e["source"]["fields"]["titles"],["Source"])
+        self.assertEqual(e["dependency_coverage"],"limited")
+
     def test_failed_body_never_claims_parsed_html(self):
         observed=inspect_render_evidence({"state":"failed","reason":"transport_error",
                                           "http_status":200,"observation":{"titles":[]}})

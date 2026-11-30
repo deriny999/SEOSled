@@ -1,4 +1,4 @@
-# Hybrid Rendering 2.0 — 0.5.0-dev.1
+# Hybrid Rendering 2.0 — development checkpoints
 
 Development checkpoint, not a release candidate. Application and engine versions change to 0.5.0-dev.1 because capture strategy and evidence handling change. Existing snapshots and indexes retain their engine identity. No schema migration is introduced. Complete old queued analyses in the old version or queue a new analysis for the new engine; do not rewrite historical artifacts.
 
@@ -21,3 +21,13 @@ Development checkpoint, not a release candidate. Application and engine versions
 - Broader real-site sample and parser/coverage evaluation before enabling adaptive by default; it is deliberately not equivalent to full JS.
 - Improve dependency coverage without relaxing network boundaries; no blanket analytics exception. Further evidence-specific checks and graph scaling remain work.
 - Cross-platform CI for the new branch, broader accessibility and release installation/upgrade acceptance before any 0.5 RC. Existing installed 0.4 remains unchanged.
+
+## 0.5.0-dev.2 — replay resilience and recorded link evidence
+
+- Stable resource priority within each discovery pass: JS/approved data first, then CSS, then media/other. Existing URL/type, origin, robots, MIME, deadline, byte and request budgets still apply. No claim that a resource is harmless or that the priority proves actual SEO impact.
+- If a subsequent worker call fails, retain the preceding verified same-address DOM with captured/failed pass numbers and error reason, always partial. If the next capture explicitly fails or changes address, do not substitute an older DOM: retain source fallback. No new network authorization. The inspector distinguishes intermediate replay from final replay.
+- Record positive internal link/target errors from verified partial DOM or explicit source-only/fallback HTML. Successful HTTP targets in these limited observations remain UNKNOWN for the link rule. Unverified legacy partial captures are excluded from this new path. A source-only link still observed as static_link cannot be marked resolved just because it is absent from the rendered links.
+- Capture-address provenance is a separate read-only diagnostic: verified same URL, historical unverified, different URL, not run, unavailable or unknown. Do not display another explicitly identified document's DOM as the requested URL's DOM. Preserve historical stored values and existing analysis identity.
+- Windows validation: 312-test full suite before the final capture-provenance change (311 passed, one skipped); after the last change, 24 targeted render/evidence/workspace-browser tests passed, including genuine Chromium and a forced second-pass failure. TypeScript/Vite build passed. New preview application and engine version: 0.5.0-dev.2.
+- Offline deep reanalysis on an independent restored copy of the crawler-test.com historical snapshot took 3.624 s. Compared with dev.1, FAIL remained 1263, PASS 3711, UNKNOWN 22948 -> 22972, 24 additional UNKNOWN link checks, no removed results. All six exports ready. All 740 old partial observations lack explicit capture address; no new confirmed failures were inferred from those records. Old index, source snapshot and backup hashes unchanged. Controlled fixtures establish new behavior; fresh bounded public crawl validation remains outstanding for this checkpoint.
+- Published 0.4 is unchanged. Still a developer preview; cross-platform CI, further actual coverage measurements and release acceptance are required.

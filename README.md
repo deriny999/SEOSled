@@ -2,7 +2,7 @@
 
 SEOSled is a standalone local workspace and command-line crawler for technical SEO audits. It saves HTTP observations in SQLite, tracks link evidence, manages immutable crawl history and SEO findings, and builds reports you can compare between runs.
 
-This development branch is SEOSled 0.5.0-dev.1, Hybrid Rendering 2.0. The last published candidate is 0.4.0-rc.1. Both application and engine identities change in this development checkpoint; historical analysis identities remain unchanged. See docs/hybrid-rendering-05.md for validation and limitations. It is not a stable release. For installation, see the release candidate section below.
+This development branch is SEOSled 0.5.0-dev.2, Hybrid Rendering 2.0. The last published candidate is 0.4.0-rc.1. Both application and engine identities change in this development checkpoint; historical analysis identities remain unchanged. See docs/hybrid-rendering-05.md for validation and limitations. It is not a stable release. For installation, see the release candidate section below.
 
 SEOSled contains program code and synthetic fixtures only. There are no preconfigured customer sites, prior crawl results, credentials, or dependencies on the maintainer's hosting. Operators choose their own target and local data directory; no account or service on the maintainer's infrastructure is required.
 

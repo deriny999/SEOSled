@@ -104,7 +104,22 @@ def inspect_render_evidence(task):
     blocked=_items(info.get("blocked_resources"))
     errors=_items(info.get("errors"))
     captures=_object(info.get("capture"))
-    if not info:
+    final_url=captures.get("final_url")
+    if dom is not None:
+        if isinstance(final_url,str) and final_url and final_url!=task.get("url"):
+            address_verification="different_url"
+            # Explicitly contradictory capture cannot be attributed to this URL.
+            dom=None
+        elif captures.get("reason")=="captured" and final_url==task.get("url") and isinstance(final_url,str):
+            address_verification="verified_same_url"
+        else:
+            address_verification="legacy_unverified"
+    elif not info or status=="source_only":address_verification="not_run"
+    elif status=="fallback":address_verification="unavailable"
+    else:address_verification="unknown"
+    if address_verification=="different_url":
+        capture_state="unavailable"
+    elif not info:
         capture_state="not_run"
     elif dom is not None:
         capture_state="captured"
@@ -133,11 +148,13 @@ def inspect_render_evidence(task):
             "field_observations":field_observations(source,dom,status),
             "blocked_navigation":blocked_navigation(info),
             "source":source,"dom":dom,
-            "dom_capture":{"state":capture_state,"reason":reason,
+            "dom_capture":{"state":capture_state,"reason":"document_url_changed" if address_verification=="different_url" else reason,
+                           "address_verification":address_verification,
                            "final_url":captures.get("final_url")},
             "dependency_coverage":"complete_within_isolation" if status=="complete" and dom is not None
                                   else "limited" if info and status!="source_only" else "not_run",
             "diagnostics":diagnostics,
+            "replay_recovery":info.get("replay_recovery") if isinstance(info.get("replay_recovery"),dict) else None,
             "review_priorities":dict(Counter(resource_priority(x) for x in blocked)),
             "changes":{key:source["fields"][key]!=dom["fields"][key]
                        if source["fields"][key] is not None and dom["fields"][key] is not None else None

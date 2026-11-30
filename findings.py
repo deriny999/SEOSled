@@ -102,6 +102,21 @@ def _canonical(task):
     return _array(data.get("canonical"))
 
 
+def _link_source_basis(task):
+    """Evidence of an existing recorded occurrence, not complete link coverage."""
+    if has_complete_html(task):return "complete_observation"
+    if not has_final_http(task) or task.get("http_status")!=200 or task.get("state")!="done" or task.get("reason")!="html":
+        return None
+    data=_obj(task.get("observation"));render=_obj(data.get("rendering"))
+    status=render.get("status")
+    if status in ("fallback","source_only") and render.get("basis")=="static_html":
+        return "source_only"
+    capture=_obj(render.get("capture"))
+    if status=="partial" and render.get("basis")=="rendered_html" and capture.get("reason")=="captured" and capture.get("final_url")==task.get("url"):
+        return "isolated_partial"
+    return None
+
+
 def _observed_http_canonical_targets(task):
     """Positive header evidence does not depend on JavaScript completion.
     Never infer absence or validity of DOM canonicals from this projection."""
@@ -345,26 +360,35 @@ def iter_results(report, audit):
     link_pairs={}
     for edge in edges:
         source,target=edge["source"],edge["target"]
-        if edge.get("source_kind","page")!="page" or edge.get("relation")!="link" or not has_complete_html(pages.get(source)):
+        if edge.get("source_kind","page")!="page" or edge.get("relation")!="link":
             continue
+        source_basis=_link_source_basis(pages.get(source))
+        if source_basis is None:continue
         if edge.get("in_scope") is not True:
             continue
         context=_obj(edge.get("context"))
-        entry=link_pairs.setdefault((source,target),{"count":0,"examples":[]})
+        entry=link_pairs.setdefault((source,target),{"count":0,"examples":[],"source_basis":source_basis})
         entry["count"]+=1
         if len(entry["examples"])<20:
             entry["examples"].append({"href":edge.get("raw"),"anchor":context.get("anchor"),"region":context.get("region"),
                                       "container":context.get("container"),"line":context.get("html_line"),"column":context.get("html_column"),
-                                      "observation_basis":context.get("observation_basis","static_html")})
+                                      "observation_basis":context.get("observation_basis","rendered_html" if source_basis=="isolated_partial" else "static_html")})
     for (source,target),entry in link_pairs.items():
         task=pages.get(target);code=_http(task);network=_network(task)
         result=UNKNOWN if code is None else PASS if 200<=code<300 else FAIL if code>=400 or code in REDIRECTS else UNKNOWN
         severity="low" if code in REDIRECTS else "medium" if code in {401,403,407,429} else "high"
         evidence={"count":entry["count"],"http_status":code,"target_reason":task.get("reason") if task else None}
+        network_result=FAIL if network else PASS if code is not None else UNKNOWN
+        if entry["source_basis"]!="complete_observation":
+            evidence.update(source_basis=entry["source_basis"],source_coverage="limited")
+            # Positive recorded link + observed error survives incomplete
+            # DOM. Do not create successful link conclusions from this path.
+            if result==PASS:result=UNKNOWN
+            if network_result==PASS:network_result=UNKNOWN
         if result!=PASS or network:
             evidence["examples"]=entry["examples"]
         yield _row("link.target",source,result,target=target,evidence=evidence,severity=severity)
-        yield _row("link.network",source,FAIL if network else PASS if code is not None else UNKNOWN,target=target,evidence=evidence)
+        yield _row("link.network",source,network_result,target=target,evidence=evidence)
     if resource is None:
         for (kind,url),task in tasks.items():
             if kind=="asset":
@@ -449,6 +473,8 @@ def compare_findings(before, after, old_rows, new_rows, *, comparable_global=Fal
     result=[]
     # Build relation membership once, not once per disappeared link.
     relations={(e["source"],e["target"]) for e in after_edges if e.get("relation")=="link" and e.get("source_kind","page")=="page"}
+    source_relations={(e["source"],e["target"]) for e in after_edges
+                      if e.get("relation")=="static_link" and e.get("source_kind","page")=="page"}
     maps={t["url"]:t for t in after["tasks"] if t["kind"]=="sitemap"}
     listed={(e["source"],e["target"]) for e in after_edges if e.get("relation")=="sitemap_entry" and e.get("source_kind")=="sitemap"}
     global_rules={"dup.title","dup.description","dup.text","dup.similar","graph.orphan","markup.hreflang.conflict"}
@@ -463,7 +489,10 @@ def compare_findings(before, after, old_rows, new_rows, *, comparable_global=Fal
         elif new and new["status"]==PASS and new["rule_version"]==old["rule_version"]:
             state,why="resolved","reobserved_pass"
         elif old["rule_id"] in {"link.target","link.network"} and has_complete_html(after_pages.get(old["url"])) and (old["url"],old["target"]) not in relations:
-            state,why="resolved","relation_removed_from_observed_html"
+            if _obj(old.get("evidence")).get("source_basis")=="source_only" and (old["url"],old["target"]) in source_relations:
+                state,why="not_rechecked","source_link_still_observed"
+            else:
+                state,why="resolved","relation_removed_from_observed_html"
         elif old["rule_id"]=="canonical.target" and _pair_removed(old,after,after_pages,after_edges):
             state,why="resolved","canonical_relation_removed"
         elif old["rule_id"]=="sitemap.target" and new is None and old["evidence"].get("sitemaps") and all(

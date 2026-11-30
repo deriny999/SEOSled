@@ -407,6 +407,27 @@ def _asset_url_reason(page_url, url, resource_type, declared_images=frozenset())
     return ""
 
 
+def _dependency_order(item):
+    # Stable sort inside one discovery pass. Do not infer actual SEO impact
+    # or authorize a request here: all candidates still pass parent checks.
+    kind=item.get("type") if isinstance(item,dict) else None
+    if kind in ("script","xhr","fetch"):return 0
+    if kind=="stylesheet":return 1
+    if kind in ("font","image","media"):return 2
+    return 3
+
+
+def _verified_replay(result, document_url):
+    if not isinstance(result,dict) or result.get("error"):
+        return False
+    capture=result.get("capture")
+    html=result.get("rendered_html")
+    if not isinstance(capture,dict) or capture.get("reason")!="captured" or capture.get("final_url")!=document_url:
+        return False
+    try:return isinstance(html,str) and bool(html) and len(html.encode("utf-8"))<=MAX_DOCUMENT_BYTES
+    except UnicodeError:return False
+
+
 def _render_with_assets(payload, policy, budget, declared_images=frozenset(), *, browser_call=None):
     """Discover offline, fetch through the parent, then start a fresh replay.
 
@@ -420,18 +441,44 @@ def _render_with_assets(payload, policy, budget, declared_images=frozenset(), *,
     attempts = 0
     truncated = False
     browser_result = None
+    last_verified=None
+    last_verified_pass=0
+    full_crawl=payload.get("full_crawl") is True
+    def failed_replay(reason,pass_number):
+        # Only a transport/worker failure without a newer document capture
+        # may retain the previous verified DOM. Never recover an explicit
+        # wrong-address capture or mislabel the retained DOM as final.
+        if full_crawl and last_verified is not None:
+            recovered={**last_verified,"replay_recovery":{"captured_pass":last_verified_pass,
+                "failed_pass":pass_number,"reason":reason}}
+            return recovered,"",discoveries,denied,truncated,pass_number
+        return None,reason,discoveries,denied,truncated,pass_number
     for pass_number in range(1, MAX_REPLAY_PASSES + 1):
         payload["assets"] = assets
         browser_result, error = (browser_call or _run_browser)(payload, budget.remaining())
         if error:
-            return None, error, discoveries, denied, truncated, pass_number
+            return failed_replay(error,pass_number)
         if not isinstance(browser_result, dict) or browser_result.get("error"):
             error = (browser_result.get("error", "browser_worker_invalid_output")
                      if isinstance(browser_result, dict) else "browser_worker_invalid_output")
-            return None, error, discoveries, denied, truncated, pass_number
+            return failed_replay(error,pass_number)
         truncated = truncated or bool(browser_result.get("events_truncated"))
+        if full_crawl:
+            capture=browser_result.get("capture")
+            if _verified_replay(browser_result,payload["document"]["url"]):
+                last_verified=browser_result
+                last_verified_pass=pass_number
+            elif isinstance(capture,dict):
+                # Explicit failed/moved/oversized capture is a new observation;
+                # do not retry dependencies or substitute an earlier document.
+                return browser_result,"",discoveries,denied,truncated,pass_number
         added = 0
-        for item in browser_result.get("discovered_resources", []):
+        candidates=browser_result.get("discovered_resources",[])
+        if not isinstance(candidates,list):
+            candidates=[]
+            truncated=True
+        if full_crawl:candidates=sorted(candidates,key=_dependency_order)
+        for item in candidates:
             if not isinstance(item, dict):
                 truncated = True
                 continue

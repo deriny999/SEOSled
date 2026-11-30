@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.0-dev.2 — replay resilience and link evidence (development)
+
+- Prioritize approved scripts/data before media under the same dependency budget.
+- Preserve earlier verified partial DOM after a later worker failure; never substitute a document from another address.
+- Detect observed internal link target errors despite incomplete DOM without manufacturing PASS; preserve source-link evidence in comparison.
+- Show capture-address verification, replay failure details and limited source evidence in diagnostics and findings.
+- Historical review and real Chromium regression; see docs/hybrid-rendering-05.md. Not a release.
+
 ## 0.5.0-dev.1 ? Hybrid Rendering 2.0 (development)
 
 - Experimental adaptive source triage with explicit DOM-not-run evidence, preserved strategy in rechecks/comparisons, and unchanged default full JS strategy.

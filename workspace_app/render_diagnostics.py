@@ -52,6 +52,8 @@ class DiagnosticRollup:
         self.review_priorities=Counter()
         self.review_buckets=Counter()
         self.decision_reasons=Counter()
+        self.replay_recovery=Counter()
+        self.capture_address=Counter()
         self.recheck_samples={}
         self.sample_limit=50
         self.resource_limit_reached=False
@@ -64,6 +66,7 @@ class DiagnosticRollup:
         if not isinstance(info,dict) or not info:
             self.status["unrecorded"]+=1
             self.capture["unknown"]+=1
+            self.capture_address["unknown"]+=1
             self.logs["unknown"]+=1
             self.review_buckets["insufficient_evidence"]+=1
             sample=self.recheck_samples.setdefault("insufficient_evidence",[])
@@ -74,12 +77,18 @@ class DiagnosticRollup:
         self.status[status]+=1
         observed=inspect_render_evidence(task)
         self.capture[_label(observed["dom_capture"]["state"])]+=1
+        self.capture_address[_label(observed["dom_capture"]["address_verification"])]+=1
         decision=observed.get("decision") or {}
         known_decisions={"full_requested","script_element","noscript_element","template_element","embedded_document",
             "foreign_markup","unrecognized_markup","execution_attribute","active_url","refresh_directive","module_hint",
             "byte_budget","tag_budget","non_html_syntax","parser_uncertain","no_execution_signal"}
         reason=decision.get("reason")
         if isinstance(reason,str):self.decision_reasons[reason if reason in known_decisions else "unknown"]+=1
+        recovered=observed.get("replay_recovery")
+        if isinstance(recovered,dict):
+            reason=_label(recovered.get("reason"))
+            if reason not in self.replay_recovery and len(self.replay_recovery)>=128:reason="other_labels"
+            self.replay_recovery[reason]+=1
         if status=="fallback":
             self.fallback[_label(observed["dom_capture"]["reason"])]+=1
         if status=="partial" and observed["dom"] is not None:
@@ -112,6 +121,7 @@ class DiagnosticRollup:
             logs_known=truncated is False and blocked_valid and denied_valid and errors_valid and not info.get("diagnostics_incomplete")
             if status=="source_only":bucket="dom_not_run"
             elif status=="fallback":bucket="capture_failed"
+            elif status=="partial" and isinstance(recovered,dict):bucket="replay_interrupted"
             elif status!="partial" or not logs_known or observed["dom"] is None:bucket="insufficient_evidence"
             elif "navigation" in priorities:bucket="navigation"
             elif "execution_or_data" in priorities or errors:bucket="execution_or_data"
@@ -165,13 +175,13 @@ class DiagnosticRollup:
         top=sorted(self.resources.values(),key=lambda r:(-r["pages"],r["type"],r["url"]))[:TOP]
         return {"schema_version":2,"html_pages":total,"scanned_pages":self.scanned,
                 "scan_complete":scan_complete,"status_counts":dict(self.status),
-                "capture_counts":dict(self.capture),"log_counts":dict(self.logs),
+                "capture_counts":dict(self.capture),"capture_address_counts":dict(self.capture_address),"log_counts":dict(self.logs),
                 "fallback_reasons":dict(self.fallback),"blocked_type_pages":dict(self.blocked_types),
                 "denied_reason_pages":dict(self.denied_reasons),"error_type_pages":dict(self.error_types),
                 "blocked_scope_pages":dict(self.scope),"navigation_frame_pages":dict(self.navigation),
                 "partial_fields":self.partial_fields,"top_blocked":top,
                 "review_priority_pages":dict(self.review_priorities),"review_buckets":dict(self.review_buckets),
-                "decision_reasons":dict(self.decision_reasons),"recheck_samples":self.recheck_samples,
+                "decision_reasons":dict(self.decision_reasons),"replay_recovery_reasons":dict(self.replay_recovery),"recheck_samples":self.recheck_samples,
                 "recheck_sample_limit":self.sample_limit,
                 "resource_identity_limit_reached":self.resource_limit_reached,
                 "top_limit":TOP,"tracked_resource_identities":len(self.resources)}

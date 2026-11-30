@@ -15,7 +15,7 @@ const decisionLabel:Record<string,string>={open:"Открыта",in_progress:"В
 type IssueOverview={analysis_id:string;counts:Record<string,number>;by_severity:Record<string,Record<string,number>>;total_fail:number;actionable:number};
 const categoryLabel:Record<string,string>={http:"HTTP",rendering:"Рендеринг",indexing:"Индексация",metadata:"Метаданные",canonical:"Canonical",links:"Ссылки",duplicates:"Дубли",content:"Контент",markup:"Разметка",resources:"Ресурсы",sitemap:"Sitemap",graph:"Структура"};
 const needsSpider=(id:string)=>["sitemap.invalid","sitemap.target","graph.orphan"].includes(id);
-const evidenceLabels:Record<string,string>={http_status:"HTTP-статус",source:"Источник",target:"Цель",status:"Статус",reason:"Причина",observed:"Наблюдение",title:"Title",titles:"Title",descriptions:"Description",h1:"H1",canonical:"Canonical",occurrences:"Вхождения",count:"Количество"};
+const evidenceLabels:Record<string,string>={http_status:"HTTP-статус",source:"Источник",target:"Цель",status:"Статус",reason:"Причина",observed:"Наблюдение",title:"Title",titles:"Title",descriptions:"Description",h1:"H1",canonical:"Canonical",occurrences:"Вхождения",count:"Количество",source_basis:"Источник ссылки",source_coverage:"Покрытие источника",basis:"Основание",dom_coverage:"Покрытие DOM"};
 const fmt=(x:number|undefined)=>x===undefined?"—":x.toLocaleString("ru-RU");
 function useRules(){
   const [rules,setRules]=useState<Record<string,Rule>>({});
@@ -28,7 +28,9 @@ function RuleText({rule}:{rule?:Rule}){
 function EvidenceSummary({row}:{row:Finding}){
   const entries=Object.entries(row.evidence??{});
   const display=(value:unknown):string=>value===null?"Нет наблюдения":typeof value==="boolean"?(value?"Да":"Нет"):typeof value==="object"?Array.isArray(value)?(value.length+" записей"):"Структурированные данные":String(value);
-  return <><div className="nexus-finding-evidence">{entries.slice(0,12).map(([k,v])=><div key={k}><small>{evidenceLabels[k]||k}</small><b>{display(v).slice(0,400)}</b></div>)}
+  const basis=row.evidence?.source_basis;
+  const limited=row.evidence?.source_coverage==="limited";
+  return <>{limited&&<p className="notice small">{basis==="isolated_partial"?"Ссылка зафиксирована в частичном DOM.":"Ссылка зафиксирована в исходном HTML."} HTTP-ответ или сетевой сбой цели проверяется отдельно. Полнота ссылок страницы не подтверждена.</p>}{row.evidence?.basis==="http_link"&&row.evidence?.dom_coverage==="limited"&&<p className="notice small">Доказательство из HTTP Link. Полнота DOM не подтверждена.</p>}<div className="nexus-finding-evidence">{entries.slice(0,12).map(([k,v])=><div key={k}><small>{evidenceLabels[k]||k}</small><b>{display(v).slice(0,400)}</b></div>)}
   {!entries.length&&<p className="muted small">Дополнительные поля доказательства не сохранены.</p>}</div><details><summary>Исходные доказательства (JSON)</summary><pre>{JSON.stringify(row.evidence,null,2)}</pre></details></>;
 }
 function ErrorLine({error}:{error:string}){return error?<p role="alert" className="error">{error}</p>:null;}

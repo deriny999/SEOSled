@@ -266,6 +266,9 @@ def render_page(crawl,claim,response,fetch,*,deadline_seconds,max_requests,stop_
     if isinstance(result.get("capture"),dict):
         info["capture"]=result["capture"]
     info["events_truncated"]|=bool(result.get("events_truncated"))
+    recovery=result.get("replay_recovery")
+    if isinstance(recovery,dict):
+        info["replay_recovery"]=recovery
     html=result.get("rendered_html")
     capture=info.get("capture",{})
     capture_reason=capture.get("reason")
@@ -282,8 +285,8 @@ def render_page(crawl,claim,response,fetch,*,deadline_seconds,max_requests,stop_
         return fallback("rendered_document_size_limit",**info),budget.network_attempts,budget.reused
     # Results reflect the final replay, not a claim about Googlebot or a live
     # browser. A denied dependency, JS exception or cap invalidates negatives.
-    incomplete=bool(not diagnostics_valid or info["blocked_resources"] or info["errors"] or denied or info["events_truncated"])
+    incomplete=bool(not diagnostics_valid or info["blocked_resources"] or info["errors"] or denied or info["events_truncated"] or recovery is not None)
     info.update(version=1,status="partial" if incomplete else "complete",
-                basis="rendered_html",reason="blocked_or_incomplete" if incomplete else "isolated_replay",
+                basis="rendered_html",reason="replay_recovered_partial" if recovery is not None else "blocked_or_incomplete" if incomplete else "isolated_replay",
                 rendered_bytes=len(data))
     return replace(response,rendered_html=data,render_info=info),budget.network_attempts,budget.reused
