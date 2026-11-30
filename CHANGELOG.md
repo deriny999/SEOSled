@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0-dev.1
+
+- Opt-in immutable 4/8 MiB static page document limits, default 2 MiB. Separate role-aware HTTP limits, up to two lanes in extended mode, compatible legacy defaults, recheck and comparison guard.
+- Actual workspace acceptance on two previously excluded oversized archive members, with independent field/link parity, exports and backup/restore. Development only; P2 remains open.
+
 ## 0.5.0-rc.1 — Hybrid Rendering 2.0
 
 - All dev.1–dev.3 changes: opt-in adaptive rendering, bounded resource priority and replay resilience, capture-address provenance, positive HTTP canonical/link evidence, expanded graph and target-review export.

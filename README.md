@@ -2,7 +2,9 @@
 
 SEOSled is a standalone local workspace and command-line crawler for technical SEO audits. It saves HTTP observations in SQLite, tracks link evidence, manages immutable crawl history and SEO findings, and builds reports you can compare between runs.
 
-SEOSled 0.5.0-rc.1 is the Hybrid Rendering 2.0 release candidate. Both application and engine identities are 0.5.0-rc.1. It is not a stable release. See docs/hybrid-rendering-05.md and the installation section below.
+SEOSled 0.6.0-dev.1 is a development checkpoint for bounded large static documents. The published 0.5.0-rc.1 remains the release candidate. See docs/large-documents-06.md for the new immutable document limit and acceptance evidence.
+
+SEOSled 0.5.0-rc.1 is the Hybrid Rendering 2.0 release candidate. For that release both application and engine identities are 0.5.0-rc.1. It is not a stable release. See docs/hybrid-rendering-05.md and the installation section below.
 
 SEOSled contains program code and synthetic fixtures only. There are no preconfigured customer sites, prior crawl results, credentials, or dependencies on the maintainer's hosting. Operators choose their own target and local data directory; no account or service on the maintainer's infrastructure is required.
 
@@ -261,3 +263,7 @@ Create a verified workspace ZIP while the worker is idle. Install into a new app
 ### Endpoint timeout isolation (0.2.0-rc.2)
 
 The configured request deadline applies to DNS, connection, response and body together. The connection phase may use a smaller timeout; the HTTP read wait is no longer silently capped at five seconds by the workspace/CLI. Transport failures retain their observed phase separately from the HTTP status. A response-header wait or local read timeout on an ordinary URL uses its bounded per-URL retries, not the host-wide network recovery circuit. A robots.txt failure remains fail-closed. Genuine pre-response connection/DNS failures can still activate bounded recovery; receiving an HTTP 429/503 still honors the origin-wide Retry-After. After at most two consecutive sitemap claims, other ready work gets a turn. An old paused crawl retains its recorded cooldown and attempt history; when its next probe reports an endpoint-local timeout, the recovery circuit closes without losing the queue. A response wait does not prove a healthy origin, and a missing response is never reported as HTTP 404. The workspace shows the last observed transport failure and control URL when available.
+
+### Large static documents (0.6 development)
+
+Use the static crawl form's document limit (2, 4, or 8 MiB) or CLI `--document-limit-mib 8` on a new crawl. Default is 2 MiB; larger values permit only static rendering and at most two concurrent lanes. The separate page response wire/decompressed-body and decoded HTML character limits change; robots, resource, sitemap and Chromium limits do not. Existing runs retain their original profile.

@@ -336,14 +336,15 @@ class _ContentParser(HTMLParser):
                 "text": _text_summary(self.text), "images": images, "social": self.social}
 
 
-def inspect_content(html: str, page_url: str) -> dict:
+def inspect_content(html: str, page_url: str, *, max_document_chars: int | None = None) -> dict:
     """Inspect one bounded HTML response without fetching or retaining its body.
 
     Image counts include inactive/hidden markup; per-image flags expose this.
     Declared dimensions are attributes, not measurements of downloaded assets.
     Query strings and credentials are omitted from the newly reported media URLs.
     """
-    if len(html) > MAX_DOCUMENT_CHARS:
+    limit=MAX_DOCUMENT_CHARS if max_document_chars is None else max_document_chars
+    if type(limit) is not int or limit not in (2*1024*1024,4*1024*1024,8*1024*1024) or len(html)>limit:
         raise ValueError("document_size_limit")
     parser = _ContentParser()
     parser.feed(html)
