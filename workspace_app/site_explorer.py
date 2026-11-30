@@ -12,6 +12,11 @@ HTTP_FILTERS={"all","2xx","3xx","4xx","5xx","none"}
 RENDER_FILTERS={"all","complete","partial","fallback","unrecorded"}
 RELATIONS={"link","static_link","canonical","redirect"}
 MAX_NEIGHBORS=20
+TASK_SORTS={"id":"id","url":"url COLLATE BINARY","http":"COALESCE(http_status,-1)","attempts":"COALESCE(attempts,-1)","state":"state COLLATE BINARY"}
+
+def validate_sort(sort,direction):
+    if sort not in TASK_SORTS or direction not in {"asc","desc"}:
+        raise ValueError("invalid task sort")
 
 
 def validate_filters(http,rendering):
@@ -21,9 +26,22 @@ def validate_filters(http,rendering):
         raise ValueError("invalid rendering filter")
 
 
-def task_page(db,*,after_id,limit,kind,query,state,http="all",rendering="all"):
+def task_page(db,*,after_id,limit,kind,query,state,http="all",rendering="all",sort="id",direction="asc"):
     validate_filters(http,rendering)
-    clauses=["id>?"];params=[after_id]
+    validate_sort(sort,direction)
+    expr=TASK_SORTS[sort]
+    operator=">" if direction=="asc" else "<"
+    order=direction.upper()
+    clauses=["1=1"];params=[]
+    if sort=="id":
+        if after_id or direction=="asc":
+            clauses.append(f"id{operator}?");params.append(after_id)
+    elif after_id:
+        cursor=db.execute(f"SELECT {expr} AS value FROM task WHERE id=?",(after_id,)).fetchone()
+        if cursor is None:
+            raise ValueError("invalid task cursor")
+        clauses.append(f"(({expr}) {operator} ? OR (({expr}) = ? AND id>?))")
+        params.extend((cursor["value"],cursor["value"],after_id))
     for name,value in (("kind",kind),("state",state)):
         if value is not None:
             clauses.append(name+"=?");params.append(value)
@@ -47,7 +65,7 @@ def task_page(db,*,after_id,limit,kind,query,state,http="all",rendering="all"):
     try:
         rows=db.execute(f"""SELECT id,kind,url,state,attempts,http_status,reason,
                             {status} AS render_status,{title} AS title
-                            FROM task WHERE {' AND '.join(clauses)} ORDER BY id LIMIT ?""",
+                            FROM task WHERE {' AND '.join(clauses)} ORDER BY {expr} {order}, id ASC LIMIT ?""",
                         (*params,limit+1)).fetchall()
     except sqlite3.OperationalError as exc:
         if "interrupted" in str(exc).lower():

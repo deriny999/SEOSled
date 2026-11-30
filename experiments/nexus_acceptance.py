@@ -129,17 +129,46 @@ def main():
                     checks.append(inspect_layout(page,width,"projects"))
                 page.set_viewport_size({"width":1440,"height":900})
                 page.get_by_role("button",name="Открыть",exact=True).first.click()
-                expect(page.get_by_role("heading",name="Техническое состояние сайта")).to_be_visible()
-                expect(page.get_by_role("heading",name="Карта SEO-проверок по категориям")).to_be_visible()
-                expect(page.locator(".nexus-url-table tbody tr").first).to_be_visible()
-                for selector,name in [(".nexus-mission","02-mission"),(".nexus-health","03-health"),(".nexus-issue-center","04-issues"),(".nexus-explorer","05-explorer")]:
-                    page.locator(selector).scroll_into_view_if_needed()
-                    page.evaluate("(selector)=>document.querySelector(selector).scrollIntoView({block:'start'})",selector)
+                nav=page.get_by_role("navigation",name="Разделы результатов")
+                a11y=[]
+                axe_path=Path(__file__).resolve().parents[1]/"ui"/"node_modules"/"axe-core"/"axe.min.js"
+                if axe_path.is_file():page.evaluate(axe_path.read_text(encoding="utf-8"))
+                def accessibility(screen):
+                    if not axe_path.is_file():return
+                    results=page.evaluate("""async () => await axe.run(document,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}})""")
+                    a11y.append({"screen":screen,"violations":[{"id":v["id"],"impact":v["impact"],"nodes":[{"target":n["target"],"summary":n.get("failureSummary","")} for n in v["nodes"]]} for v in results["violations"]]})
+                for view,selector,name in [("Обход",".nexus-mission","02-mission"),("SEO Health",".nexus-health","03-health"),("Находки",".nexus-issue-center","04-issues"),("URL",".nexus-explorer","05-explorer"),("Site Graph",".pro-graph-studio","13-graph"),("Отчёты","#result-reports","09-reports"),("История","#result-sessions","10-sessions")]:
+                    nav.get_by_role("button",name=view,exact=True).click()
+                    expect(page.locator(selector)).to_be_visible()
+                    if view=="SEO Health":expect(page.get_by_role("heading",name="Карта SEO-проверок по категориям")).to_be_visible()
+                    if view=="URL":
+                        expect(page.locator(".nexus-url-table tbody tr").first).to_be_visible()
+                        page.locator(".nexus-url-table tbody .link-button").first.click()
+                        expect(page.locator(".nexus-inspector")).to_be_visible()
+                    if view=="Site Graph":
+                        expect(page.get_by_role("group",name="Кластеры URL и наблюдаемые связи")).to_be_visible()
+                        page.locator(".pro-graph-node").first.click()
+                        expect(page.locator(".pro-graph-example").first).to_be_visible()
                     page.screenshot(path=str(dest/(name+".png")))
-                for width in (1440,1024,390):
-                    page.set_viewport_size({"width":width,"height":900})
-                    checks.append(inspect_layout(page,width,"results"))
-                page.set_viewport_size({"width":1440,"height":900})
+                    accessibility(view)
+                    for width in (1440,1024,390):
+                        page.set_viewport_size({"width":width,"height":900})
+                        checks.append(inspect_layout(page,width,view))
+                    page.set_viewport_size({"width":1440,"height":900})
+                page.get_by_role("navigation",name="Основная навигация").get_by_role("button",name="Настройки",exact=True).click()
+                page.get_by_label("Цветовая тема").select_option("dark")
+                page.get_by_role("navigation",name="Основная навигация").get_by_role("button",name="Результаты",exact=True).click()
+                nav.get_by_role("button",name="SEO Health",exact=True).click()
+                expect(page.get_by_role("heading",name="Карта SEO-проверок по категориям")).to_be_visible()
+                page.screenshot(path=str(dest/"11-health-dark.png"))
+                accessibility("dark-health")
+                nav.get_by_role("button",name="URL",exact=True).click()
+                expect(page.locator(".nexus-url-table tbody tr").first).to_be_visible()
+                page.screenshot(path=str(dest/"12-explorer-dark.png"))
+                accessibility("dark-explorer")
+                page.get_by_role("navigation",name="Основная навигация").get_by_role("button",name="Настройки",exact=True).click()
+                page.get_by_label("Цветовая тема").select_option("light")
+                (dest/"accessibility.json").write_text(json.dumps(a11y,indent=2,ensure_ascii=False),encoding="utf-8")
                 page.get_by_role("button",name="Сравнение",exact=True).click()
                 expect(page.get_by_role("heading",name="Изменения между обходами")).to_be_visible()
                 expect(page.get_by_role("button",name="Скачать сравнение JSON")).to_be_visible()

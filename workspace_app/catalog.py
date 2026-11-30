@@ -464,9 +464,10 @@ class Workspace:
                    UNION ALL SELECT 1 FROM comparison WHERE state IN ('queued','running') LIMIT 1"""
             ).fetchone())
 
-    def task_page(self,run_id,*,after_id=0,limit=100,kind="page",query="",state=None,http="all",rendering="all"):
-        from .site_explorer import task_page,validate_filters
+    def task_page(self,run_id,*,after_id=0,limit=100,kind="page",query="",state=None,http="all",rendering="all",sort="id",direction="asc"):
+        from .site_explorer import task_page,validate_filters,validate_sort
         validate_filters(http,rendering)
+        validate_sort(sort,direction)
         run=self.get("run",run_id)
         if not 1<=limit<=1000 or after_id<0 or len(query)>512 or kind not in {None,"page","asset","sitemap","robots"}:
             raise ValueError("invalid task filter")
@@ -480,7 +481,17 @@ class Workspace:
             return {"tasks":[],"has_more":False,"next_after_id":after_id}
         with open_crawl_readonly(path) as db:
             return task_page(db,after_id=after_id,limit=limit,kind=kind,query=query,
-                             state=state,http=http,rendering=rendering)
+                             state=state,http=http,rendering=rendering,sort=sort,direction=direction)
+
+    def graph_studio(self,run_id,*,limit=1000,depth=1,relation="link"):
+        from .graph_studio import graph_studio
+        run=self.get("run",run_id)
+        path=self.safe_path(self.run_dir(run).relative_to(self.root),
+                            "import_tasks.sqlite" if run["imported"] else "crawl.sqlite")
+        if not path.is_file():
+            raise ValueError("task database is missing")
+        with open_crawl_readonly(path) as db:
+            return graph_studio(db,limit=limit,depth=depth,relation=relation)
 
     def task_graph(self,run_id,task_id,*,relation="link",limit=10):
         from .site_explorer import neighborhood
