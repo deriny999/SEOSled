@@ -280,3 +280,60 @@ separate workspace to obtain the new projection.
 Pending release gates: representative external comparison, final
 functional/visual validation, packaged clean-install and cross-platform CI.
 The former RC1/RC2 pilot is a mixed-version, partial diagnostic baseline.
+
+
+- dev.11: render diagnostics with field-level observations and explicit
+  capture verification. Do not relax complete-HTML or SEO rule semantics.
+
+## External comparison and rendering evidence checkpoint
+
+A new sequential JS run against the previous public crawler test fixture
+completed in 4,046.505 seconds with a matching crawl profile (one lane,
+1.05 s dispatch interval). Both historical and new snapshots contain
+1,229 tasks, 1,146 page tasks, 1,083 shared pages with final HTTP evidence.
+Historical baseline is partial and spans two engine versions; the new
+snapshot is also partial. 2,766 vs 2,760 recorded network attempts, 1,528
+render dependency attempts each; 806 vs 807 HTML pages; 13 vs 12 sitemap
+gaps. All six exports and comparison publication succeeded. No changes
+in comparable page fields; 1,247 persistent, 12 first detected, 12 not
+rechecked, zero confirmed resolved or regressed findings. The 12
+nonmatching page identities on either side are generated expiry/session
+URL variants. This is diagnostic real-site evidence, not full browser
+parity, absolute crawl completeness or a controlled speed comparison.
+No user data, actual URLs or saved artifacts committed.
+
+The observed capture outcomes of the new run were 789 DOM captures
+(48 complete in isolation, 741 partial), 18 fallback. Every recorded
+fallback has a document-address-change capture reason. For the 741
+partial captures, saved Title/Description/H1/Canonical collections
+equal their saved initial HTML collections. Nonblank values are present
+on 733/719/713/150 pages respectively. This establishes particular
+observations, not a reliable negative check or complete HTML coverage.
+
+New browser protocol records blocked navigation frame provenance
+(main/subframe/unknown) and distinguishes failed DOM capture from
+event-log truncation. Parent validates capture identity before accepting
+DOM, preserves source fallback with the precise capture reason, and
+marks missing or malformed diagnostic arrays as incomplete. Legacy
+fallback truncation markers may be ambiguous; never fabricate a full
+historical event log. No additional outbound resource permissions.
+The third-party scripts and favicon blocks remain evidence of incomplete
+dependency coverage; no allowlist or blanket tracker exception added.
+
+URL Inspector labels each source/DOM field as observed present, blank,
+mixed, empty collection, or unavailable, and distinguishes same/different
+observations from completeness. It shows blocked navigation targets as
+attempts, not HTTP redirects. Site Explorer provides an on-demand sealed
+snapshot render diagnostics panel and example navigation. The authenticated
+read-only API reads the task DB (including imports) with a cooperative
+five-second query budget and up to 50k HTML rows. Count unique affected
+pages per recorded resource URL/type; retain at most 4,096 identities,
+return at most 20 groups, disclose incomplete scans and identity limits.
+Counts refer to recorded events, not all possible resource requests.
+Partial-field matrix is restricted to saved partial DOM captures. No
+snapshot migrations, network requests, new dependencies or changes to
+rule IDs, PASS/FAIL/UNKNOWN semantics or complete-HTML predicate.
+
+Remaining gates: release packaging and final functional/visual acceptance.
+General unrestricted JS rendering and browser/Googlebot parity are not
+implemented. Large durable 100k ingestion remains unmeasured.

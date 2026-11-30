@@ -862,9 +862,15 @@ def _worker(payload, shared_browser=None):
                                                        "type": request.resource_type})
                                 else:
                                     truncated[0] = True
-                        record(blocked, {"phase": phase, "url": request.url[:4096],
-                                         "type": request.resource_type,
-                                         "method": request.method, "reason": "network_disabled"})
+                        event={"phase": phase, "url": request.url[:4096],
+                               "type": request.resource_type,
+                               "method": request.method, "reason": "network_disabled"}
+                        if request.is_navigation_request():
+                            try:
+                                event["navigation_frame"]="main" if request.frame==page.main_frame else "subframe"
+                            except Exception:
+                                event["navigation_frame"]="unknown"
+                        record(blocked,event)
                         route.abort("blockedbyclient")
 
                 def on_console(message):
@@ -918,7 +924,8 @@ def _worker(payload, shared_browser=None):
                     elif not rendered_html:
                         capture["reason"]="document_empty"
                     if capture["reason"]!="captured":
-                        truncated[0] = True
+                        # A failed capture is not itself a truncated event log.
+                        # Preserve both facts independently.
                         rendered_html = None
                 else:
                     raw = page.evaluate(_EXTRACT_SCRIPT, extended)
@@ -938,6 +945,7 @@ def _worker(payload, shared_browser=None):
     if full_crawl:
         result["rendered_html"]=rendered_html
         result["capture"]=capture
+        result["event_log_version"]=2
     else:
         result.update(static=snapshots[0],rendered=snapshots[1])
     if extended:

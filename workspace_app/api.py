@@ -241,6 +241,11 @@ def create_app(workspace: Workspace, token: str, port: int, *, start_scheduler=T
     def control(identifier:str,body:ControlInput):
         return workspace.control(identifier,body.action,body.options)
 
+    @app.get("/api/runs/{identifier}/render-diagnostics")
+    def render_diagnostics(identifier:str):
+        from .render_diagnostics import run_diagnostics
+        return run_diagnostics(workspace,identifier)
+
     @app.get("/api/runs/{identifier}/tasks")
     def tasks(identifier:str,after_id:int=0,limit:int=100,kind:str="page",query:str="",state:str|None=None,
               http:str="all",rendering:str="all"):

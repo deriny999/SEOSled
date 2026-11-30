@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — Hybrid Engine / Nexus (0.3.0-dev.10)
+## Unreleased — Hybrid Engine / Nexus (0.3.0-dev.11)
 
 - Compare SQLite with optional columnar analytics candidates; retain SQLite as
   the authoritative and only mandatory backend.
@@ -52,6 +52,13 @@
 - Correct historic import attempt accounting for completed JS dependencies,
   reused observations and unfinished reservations; disclose incomplete logs
   and avoid inferring old executor settings from current defaults.
+- Distinguish verified DOM capture, address-change fallback, event-log
+  truncation, and missing diagnostic evidence; record blocked main/subframe
+  navigation without fetching its target. Preserve source observations.
+- Add on-demand rendering diagnostics and affected-page resource counts
+  over a sealed task database, including historical imports. Label individual
+  source/DOM field observations without upgrading partial rendering to PASS.
+- Record comparative real-site acceptance with matched sequential profiles.
 - Still experimental: default one lane; no publication, no RC2 migration,
   no live-site performance claim. Larger durable and external comparative
   acceptance and release validation remain to be completed.

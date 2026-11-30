@@ -139,7 +139,7 @@ class WorkspaceBrowserTests(unittest.TestCase):
                     page.get_by_role("button",name="https://fixture.test/item",exact=True).click()
                     expect(page.get_by_role("heading",name="Карточка URL · сохранённые данные")).to_be_visible()
                     expect(page.get_by_role("heading",name="Исходный HTML и наблюдаемый DOM")).to_be_visible()
-                    expect(page.get_by_role("cell",name="Item 0",exact=True).first).to_be_visible()
+                    expect(page.locator(".nexus-evidence-table").get_by_role("row").filter(has_text="Item 0").first).to_be_visible()
                     expect(page.get_by_role("heading",name="Связи выбранного URL")).to_be_visible()
                     page.get_by_role("button",name="Открыть узел https://fixture.test/",exact=True).click()
                     expect(page.get_by_role("button",name="Открыть узел https://fixture.test/missing",exact=True)).to_be_visible()
@@ -150,7 +150,7 @@ class WorkspaceBrowserTests(unittest.TestCase):
                     expect(page.locator(".nexus-url-table tbody")).to_contain_text("https://fixture.test/missing")
                     page.get_by_label("HTTP-статус",exact=True).select_option("all")
                     page.get_by_role("button",name="https://fixture.test/item",exact=True).click()
-                    expect(page.get_by_role("cell",name="Item 0",exact=True).first).to_be_visible()
+                    expect(page.locator(".nexus-evidence-table").get_by_role("row").filter(has_text="Item 0").first).to_be_visible()
                     page.get_by_text("Исходные технические данные (JSON)",exact=True).click()
                     expect(page.get_by_text('"title": "Item 0"',exact=False).first).to_be_visible()
                     page.get_by_role("button",name="Повторить обход",exact=True).click()
@@ -190,6 +190,43 @@ class WorkspaceBrowserTests(unittest.TestCase):
                     page.get_by_role("button",name="⚙ Настройки").click()
                     page.get_by_role("button",name="Создать копию").click()
                     expect(page.get_by_role("button",name="Скачать ZIP")).to_be_visible(timeout=15000)
+                    # Add a synthetic historical JS snapshot to exercise the
+                    # read-only diagnostics and direct URL Inspector navigation.
+                    import json
+                    from workspace_app.artifacts import import_snapshot
+                    from workspace_app.catalog import sha256
+                    report=json.loads(ws.snapshot(second,verify=True).read_text(encoding="utf-8"))
+                    report["rendering"]="isolated_javascript"
+                    report["profile"]["rendering"]="javascript"
+                    html=[r for r in report["tasks"] if r["kind"]=="page" and r["reason"]=="html"]
+                    for r in html:
+                        observation=r["observation"]
+                        initial={k:observation[k] for k in ("title","titles","descriptions","h1","canonical","robots_evidence") if k in observation}
+                        observation["rendering"]={"status":"partial","basis":"rendered_html","initial":initial,
+                            "capture":{"reason":"captured","final_url":r["url"]},"reason":"blocked_or_incomplete",
+                            "event_log_version":2,"events_truncated":False,"denied":[],"errors":[],
+                            "blocked_resources":[{"type":"script","url":"https://outside.test/tag.js"}]}
+                    report["rendering_counts"]={"partial":len(html)}
+                    report["complete"]=False
+                    report["ready_for_analysis"]=False
+                    report["coverage"]["limited"]=True
+                    source=Path(folder)/"js-history.json"
+                    source.write_text(json.dumps(report),encoding="utf-8")
+                    site=ws.projects()[0]["sites"][0]
+                    imported=import_snapshot(ws,site["id"],source)
+                    frozen=sha256(ws.snapshot(imported))
+                    # Select the imported historical row, not a new crawl.
+                    page.get_by_role("button",name="▤ Проекты",exact=True).click()
+                    historical=page.get_by_role("row").filter(has=page.get_by_role("cell",name="Импорт",exact=True))
+                    historical.get_by_role("button",name="Открыть",exact=True).click()
+                    page.get_by_role("button",name="Показать диагностику",exact=True).click()
+                    diag=page.get_by_role("region",name="Диагностика JavaScript")
+                    expect(diag).to_contain_text("https://outside.test/tag.js")
+                    expect(diag).to_contain_text("SEO-поля в частичном DOM")
+                    diag.get_by_role("button",name="Открыть пример",exact=True).click()
+                    expect(page.locator("#result-explorer-detail")).to_be_focused()
+                    expect(page.locator(".nexus-inspector")).to_contain_text("Частичное наблюдение")
+                    self.assertEqual(sha256(ws.snapshot(imported)),frozen)
                     self.assertEqual(errors,[])
                     context.close()
                     browser.close()

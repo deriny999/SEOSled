@@ -194,7 +194,25 @@ class FullRenderTests(unittest.TestCase):
             self.assertIsNone(result["rendered_html"])
             self.assertEqual(result["capture"]["reason"],"document_url_changed")
             self.assertEqual(result["capture"]["final_url"],SEED+"other")
-            self.assertTrue(result["events_truncated"])
+            self.assertFalse(result["events_truncated"])
+        finally:
+            browser.close()
+
+    def test_blocked_main_navigation_keeps_source_and_records_target(self):
+        from render_check import _entry
+        browser=ReplayBrowser()
+        payload={"document":_entry(SEED,Response(200,b'<title>Source</title><script>setTimeout(()=>location.href="/next",25)</script>',HTML)),
+                 "scripts":[],"assets":[],"mode":"browser","full_crawl":True,"data_urls":[],
+                 "wait_seconds":.3,"browser_executable":None,"user_agent":"Fixture"}
+        try:
+            result,error=browser(payload,15)
+            self.assertFalse(error,error)
+            self.assertIsNone(result["rendered_html"])
+            self.assertEqual(result["capture"]["reason"],"document_url_changed")
+            self.assertEqual(result["event_log_version"],2)
+            self.assertFalse(result["events_truncated"])
+            self.assertTrue(any(x.get("navigation_frame")=="main" and x.get("url")==SEED+"next"
+                                for x in result["blocked_resources"]),result["blocked_resources"])
         finally:
             browser.close()
 

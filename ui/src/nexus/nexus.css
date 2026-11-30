@@ -200,3 +200,13 @@
 [id^="result-"]{scroll-margin-top:76px}
 [id^="result-"]:focus-visible{outline:2px solid #168c8b;outline-offset:2px}
 @media(max-width:660px){.nexus-result-nav{position:static;box-shadow:none}.nexus-result-nav>span{width:100%;padding:3px 8px}[id^="result-"]{scroll-margin-top:12px}}
+
+.nexus-render-diagnostics{border:1px solid var(--nexus-line);border-radius:10px;background:#f8fafc;padding:14px;margin:0 0 16px;min-width:0}
+.nexus-render-diagnostics .panel-head{margin-bottom:6px}.nexus-render-diagnostics h3{font-size:15px;margin:4px 0 0}
+.nexus-render-diag-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:14px 0}
+.nexus-render-diagnostics h4{font-size:13px;margin:15px 0 8px}
+.nexus-render-diagnostics .nexus-breakdown h4{margin:0 0 10px}
+.nexus-render-diagnostics .table-wrap{margin:10px 0;background:white}
+.nexus-render-diagnostics .table-wrap table{min-width:650px}
+.nexus-render-diagnostics .nexus-count-list dt{overflow-wrap:anywhere}
+@media(max-width:720px){.nexus-render-diag-grid{grid-template-columns:1fr}}

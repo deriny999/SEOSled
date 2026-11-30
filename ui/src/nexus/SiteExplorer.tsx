@@ -2,6 +2,7 @@ import {useEffect,useState} from "react";
 import {api} from "../api";
 import type {Analysis,Run,TaskPage} from "../types";
 import {URLInspector} from "./URLInspector";
+import {RenderDiagnostics} from "./RenderDiagnostics";
 import "./nexus.css";
 
 const kinds:Record<string,string>={all:"Все типы",page:"Страницы",asset:"Ресурсы",sitemap:"Sitemap",robots:"Robots.txt"};
@@ -73,8 +74,16 @@ export function SiteExplorer({run,analysis}:{run:Run;analysis?:Analysis}){
   const [selected,setSelected]=useState<number|null>(null),[detail,setDetail]=useState<unknown>(null);
   const [detailLoading,setDetailLoading]=useState(false),[detailError,setDetailError]=useState("");
   const [refresh,setRefresh]=useState(0);
+  const [diagnosticFocus,setDiagnosticFocus]=useState<number|null>(null);
+  useEffect(()=>{
+    if(diagnosticFocus===null||selected!==diagnosticFocus||!detail||typeof detail!=="object"||!("id" in detail)||detail.id!==diagnosticFocus)return;
+    const target=document.getElementById("result-explorer-detail");
+    target?.scrollIntoView({block:"start",behavior:"auto"});
+    target?.focus({preventScroll:true});
+    setDiagnosticFocus(null);
+  },[diagnosticFocus,selected,detail]);
   const analysisId=analysis?.state==="ready"?analysis.id:undefined;
-  const reset=()=>{setCursor(0);setPrevious([]);setSelected(null);};
+  const reset=()=>{setCursor(0);setPrevious([]);setSelected(null);setDiagnosticFocus(null);};
   useEffect(()=>{
     let active=true;setLoading(true);setError("");setData({tasks:[],has_more:false,next_after_id:cursor});
     const params=new URLSearchParams({kind,query,after_id:String(cursor),limit:"100",http,rendering});
@@ -100,6 +109,8 @@ export function SiteExplorer({run,analysis}:{run:Run;analysis?:Analysis}){
   const filtered=kind!=="page"||!!state||!!query||http!=="all"||rendering!=="all";
   return <section id="result-explorer" tabIndex={-1} className="panel nexus-explorer">
     <div className="panel-head"><div><span className="nexus-kicker nexus-light-kicker">SITE EXPLORER</span><h2>URL и наблюдения</h2></div><button type="button" className="secondary" onClick={()=>setRefresh(x=>x+1)}>Обновить</button></div>
+    {["finished","partial","stopped","imported"].includes(run.state)&&run.coverage?.rendering==="isolated_javascript"&&
+      <RenderDiagnostics key={run.id} runId={run.id} onOpenTask={id=>{setSelected(id);setDiagnosticFocus(id);}}/>}
     <div className="nexus-explorer-tools">
       <input aria-label="Поиск URL" placeholder="Поиск по адресу" value={query} maxLength={512} onChange={e=>{setQuery(e.target.value);reset();}}/>
       <select aria-label="Тип задачи" value={kind} onChange={e=>{setKind(e.target.value);reset();}}>{Object.entries(kinds).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select>
@@ -115,7 +126,7 @@ export function SiteExplorer({run,analysis}:{run:Run;analysis?:Analysis}){
     </tbody></table></div>
     {!data.tasks.length&&!error&&<div className="empty">{loading?"Загрузка…":"Нет наблюдений по выбранному фильтру."}</div>}
     <div className="pager"><span className="muted">Постраничное чтение SQLite</span><button type="button" className="secondary" disabled={!previous.length||loading} onClick={()=>{setCursor(previous[previous.length-1]);setPrevious(x=>x.slice(0,-1));setSelected(null);}}>Назад</button><button type="button" className="secondary" disabled={!data.has_more||loading} onClick={()=>{setPrevious(x=>[...x,cursor]);setCursor(data.next_after_id);setSelected(null);}}>Далее</button></div>
-    {selected!==null&&<div className="detail nexus-explorer-detail"><div className="panel-head"><h3>Карточка URL · сохранённые данные</h3><button className="link-button" onClick={()=>setSelected(null)}>Закрыть</button></div>
+    {selected!==null&&<div id="result-explorer-detail" tabIndex={-1} className="detail nexus-explorer-detail"><div className="panel-head"><h3>Карточка URL · сохранённые данные</h3><button className="link-button" onClick={()=>setSelected(null)}>Закрыть</button></div>
       {detailLoading&&<p role="status">Загрузка URL…</p>}{detailError&&<p role="alert" className="error">{detailError}</p>}
       {detail!==null&&<><URLInspector detail={detail}/><SiteGraph key={selected} runId={run.id} taskId={selected} onSelect={setSelected}/></>}
     </div>}
