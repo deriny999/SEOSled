@@ -13,6 +13,9 @@ import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
+import platform
+import tarfile
+import zipfile
 from pathlib import Path
 import subprocess
 import sys
@@ -27,6 +30,11 @@ from experiments.vendure_local_acceptance import CASES, manifest_check
 
 CATALOG_SHA="722f10c870ee90a1c407d06b3babae29601b419e11f0c54be1b6516058699d4b"
 SITEONE_SHA="6b6758daa866df99d9bd7a020b51eaeca2d5f52f3172ec5270f9f96b964c16db"
+SITEONE_LINUX_SHA="09278d958d4a087fa46093805cd33b085b96618001dd31d45c448ad724c9024e"
+RELEASES={
+    "Windows":("siteone-crawler-v2.5.1-win-x64.zip","siteone-crawler.exe",SITEONE_SHA),
+    "Linux":("siteone-crawler-v2.5.1-linux-x64.tar.gz","siteone-crawler",SITEONE_LINUX_SHA),
+}
 SOURCE="https://books.toscrape.com/"
 
 def sha(data):return hashlib.sha256(data).hexdigest()
@@ -40,6 +48,36 @@ def path_query(url):
     return u.path+("?" + u.query if u.query else "")
 
 
+def verified_release(tool):
+    system=platform.system()
+    if system not in RELEASES or platform.machine().lower() not in {"amd64","x86_64"}:
+        raise ValueError("unsupported SiteOne release platform")
+    archive_name,exe_name,digest=RELEASES[system]
+    archive=tool/archive_name
+    if sha(archive.read_bytes())!=digest:
+        raise ValueError("SiteOne archive digest mismatch")
+    exe=tool/"extract"/"siteone-crawler"/exe_name
+    if not exe.is_file() or exe.is_symlink():
+        raise ValueError("expected verified regular SiteOne executable")
+    member_name="siteone-crawler/"+exe_name
+    if system=="Windows":
+        with zipfile.ZipFile(archive) as z:
+            members=[n for n in z.namelist() if n==member_name]
+            if len(members)!=1:
+                raise ValueError("unexpected archive executable inventory")
+            archived=z.read(members[0])
+    else:
+        with tarfile.open(archive,"r:gz") as t:
+            members=[m for m in t.getmembers() if m.name==member_name]
+            if len(members)!=1 or not members[0].isfile():
+                raise ValueError("unexpected archive executable inventory")
+            with t.extractfile(members[0]) as stream:
+                archived=stream.read()
+    if sha(archived)!=sha(exe.read_bytes()):
+        raise ValueError("SiteOne extracted executable digest mismatch")
+    return exe,digest,system,archive_name
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--corpus",type=Path,required=True)
@@ -49,13 +87,7 @@ def main():
     p.add_argument("--vendure-case",choices=CASES,help="Use the complete sealed Vendure case instead of Books to Scrape")
     a=p.parse_args()
     tool=a.tool.resolve()
-    archive=tool/"siteone-crawler-v2.5.1-win-x64.zip"
-    assert sha(archive.read_bytes())==SITEONE_SHA
-    exe=tool/"extract"/"siteone-crawler"/"siteone-crawler.exe"
-    import zipfile
-    with zipfile.ZipFile(archive) as z:
-        members=[n for n in z.namelist() if n.endswith("/siteone-crawler.exe")]
-        assert len(members)==1 and sha(z.read(members[0]))==sha(exe.read_bytes())
+    exe,tool_sha,system,archive_name=verified_release(tool)
     bodies={}
     if a.vendure_case:
         verified=manifest_check(a.corpus.resolve(),a.vendure_case)
@@ -95,19 +127,21 @@ def main():
         robots_basis="captured_response"
     scope=set(paths)
     requests=[]
+    rejected=Counter()
     class Handler(BaseHTTPRequestHandler):
         protocol_version="HTTP/1.1"
         def log_message(self,*args):pass
-        def do_CONNECT(self):self.send_error(403)
+        def do_CONNECT(self):
+            rejected["CONNECT"]+=1;self.send_error(403)
         def do_GET(self):
             path=self.path
             if path.startswith("http://"):
                 parsed=urlsplit(path)
                 if parsed.netloc!=self.server.authority:
-                    self.send_error(403);return
+                    rejected["outside_proxy_authority"]+=1;self.send_error(403);return
                 path=parsed.path+("?" + parsed.query if parsed.query else "")
             if self.headers.get("Host")!=self.server.authority:
-                self.send_error(403);return
+                rejected["unexpected_host"]+=1;self.send_error(403);return
             requests.append(path)
             if path not in scope and path!="/robots.txt":
                 self.send_error(404);return
@@ -126,12 +160,13 @@ def main():
     base="http://"+server.authority
     worker=threading.Thread(target=server.serve_forever,daemon=True);worker.start()
     urls=out/"urls.txt";urls.write_text("\n".join(base+v for v in paths)+"\n",encoding="utf-8")
-    # Keep only environment needed by Windows process startup; no user API
+    # Keep only environment needed by process startup; no user API
     # credentials, proxy variables, or third-party configuration.
     env={k:v for k,v in os.environ.items() if k.upper() in
          {"SYSTEMROOT","WINDIR","COMSPEC","PATH","PATHEXT","TEMP","TMP","OS","SYSTEMDRIVE","PROCESSOR_ARCHITECTURE","NUMBER_OF_PROCESSORS"}}
     home=out/"home";home.mkdir()
-    env.update(USERPROFILE=str(home),APPDATA=str(home),LOCALAPPDATA=str(home),HOME=str(home))
+    env.update(USERPROFILE=str(home),APPDATA=str(home),LOCALAPPDATA=str(home),HOME=str(home),
+               XDG_CONFIG_HOME=str(home),XDG_CACHE_HOME=str(home),XDG_DATA_HOME=str(home))
     cmd=[str(exe),"--url-list="+str(urls),"--single-page","--disable-all-assets",
          "--workers=1","--max-reqs-per-sec=50","--max-visited-urls="+str(len(paths)+10),
          "--max-queue-length="+str(len(paths)+20),"--timeout=5","--no-cache",
@@ -142,7 +177,7 @@ def main():
     started=time.perf_counter()
     try:
         with (out/"siteone.log").open("wb") as stream:
-            c=subprocess.run(cmd,cwd=out,env=env,stdout=stream,stderr=subprocess.STDOUT,timeout=240)
+            c=subprocess.run(cmd,cwd=out,env=env,stdout=stream,stderr=subprocess.STDOUT,timeout=600 if a.vendure_case=="scale" else 240)
         if c.returncode!=0:raise RuntimeError("SiteOne exit "+str(c.returncode))
     finally:
         server.shutdown();server.server_close();worker.join(timeout=5)
@@ -198,14 +233,17 @@ def main():
              "shared_status_rows":len(results),"shared_seo_rows":len(seo),
              "unique_sample_served":len(scope&set(requests)),
              "unexpected_local_request_count":sum(v for k,v in request_counts.items() if k not in scope|{"/robots.txt"}),
+             "rejected_proxy_requests":dict(rejected),
+             "duplicate_sample_requests":sum(max(0,request_counts[k]-1) for k in scope),
              "request_count":len(requests),"field_counts":{f:dict(v) for f,v in counts.items()},
              "seconds":round(time.perf_counter()-started,3),"report_sha256":sha(raw),
              "corpus_kind":corpus_kind,"robots_basis":robots_basis,
-             "corpus_manifest_sha256":manifest_sha,"tool_archive_sha256":SITEONE_SHA}
+             "corpus_manifest_sha256":manifest_sha,"tool_archive_sha256":tool_sha,
+             "tool_platform":system,"tool_archive":archive_name}
     (out/"summary.json").write_text(json.dumps(summary,indent=2),encoding="utf-8")
     (out/"differences.json").write_text(json.dumps(differences,ensure_ascii=False,indent=2),encoding="utf-8")
     print(json.dumps(summary,ensure_ascii=True),flush=True)
-    if summary["unexpected_local_request_count"]:
+    if summary["unexpected_local_request_count"] or rejected:
         raise RuntimeError("Unexpected local request; inspect the bounded replay log")
 
 if __name__=="__main__":main()
