@@ -317,7 +317,7 @@ def recheck(workspace,analysis_id,finding_ids,group_ids,request_id):
     if not targets:
         raise ValueError("no eligible same-origin URL to recheck")
     config={**site["defaults"],**{key:run["config"].get(key,default) for key,default in
-            (("rendering","static"),("render_strategy","full"),("render_timeout",60.0),("render_wait",1.0),("render_max_requests",40),("render_data_urls",[]),("concurrency",1),("max_document_bytes",2*1024*1024))},
+            (("rendering","static"),("render_strategy","full"),("render_timeout",60.0),("render_wait",1.0),("render_max_requests",40),("render_data_urls",[]),("render_script_data_urls",[]),("concurrency",1),("max_document_bytes",2*1024*1024))},
             "mode":"list","entry_urls":sorted(targets),"sitemap_urls":[],
             "probe_sitemap":False,"canonical_targets":True,"max_pages":None,"max_assets":None,
             "resources":("resource.http" in rules) or run["config"].get("resources",False),

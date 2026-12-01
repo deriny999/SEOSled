@@ -5,7 +5,7 @@ export type Config = {
   max_requests:number; max_seconds:number; max_asset_bytes:number; max_pages:number|null; max_assets:number|null;
   analysis_profile:"quick"|"standard"|"deep"; reuse_connections:boolean; reuse_responses:boolean;
   concurrency?:number; max_document_bytes?:number;
-  rendering?:"static"|"javascript";render_strategy?:"full"|"adaptive";render_timeout?:number;render_wait?:number;render_max_requests?:number;render_data_urls?:string[];
+  rendering?:"static"|"javascript";render_strategy?:"full"|"adaptive";render_timeout?:number;render_wait?:number;render_max_requests?:number;render_data_urls?:string[];render_script_data_urls?:string[];
 };
 export type Site = {id:string;project_id:string;name:string;seed:string;defaults:Config;run_count:number;last_run_id?:string;last_run_state?:string};
 export type Project = {id:string;name:string;notes:string;archived:number;sites:Site[]};

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0-dev.7
+
+- Add opt-in immutable exact same-origin typed JS GET dependencies for fetch/XHR with separate MIME/body checks; default empty, no direct browser network.
+- Three-route pinned ECharts comparison: independent inline-frame readiness verified; typed replay removes three JS errors and retains partial coverage for blocked PNG favicon. See docs/typed-script-replay-06.md.
+
 ## 0.6.0-dev.6
 
 - Retain main/article text regions across malformed repeated HTML document roots and recover non-whitespace head data outside protected markup.
