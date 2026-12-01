@@ -20,6 +20,41 @@ No transport, security, scheduler, network access or database schema changes. Re
 
 ## Durable stress fixture
 
-`experiments/redirect_trap_matrix.py` runs two isolated disk SQLite fixtures using the actual crawl runner and exact known-answer responses. Finite redirect graph includes a thousand-hop chain, a 79-member cycle, 120 feeders, shared error targets, invalid and outside-scope redirects, and a robots-denied target. Pause at a bounded request budget, reopen with approved larger operational caps, verify original requests are not repeated and compare all outcomes/rule rows independently. Separate ever-growing query branches exercise page/discovery limits and preserved deferred queue across a cap increase. Distinct query order, repeated parameter order, empty query vs absent query and escaped path separator vs literal path are explicit controls. No network or live crawl. Results and native/CI acceptance to be appended after verification.
+`experiments/redirect_trap_matrix.py` runs two isolated disk SQLite fixtures using the actual crawl runner and exact known-answer responses. Finite redirect graph includes a thousand-hop chain, a 79-member cycle, 120 feeders, shared error targets, invalid and outside-scope redirects, and a robots-denied target. Pause at a bounded request budget, reopen with approved larger operational caps, verify original requests are not repeated and compare all outcomes/rule rows independently. Separate ever-growing query branches exercise page/discovery limits and preserved deferred queue across a cap increase. Distinct query order, repeated parameter order, empty query vs absent query and escaped path separator vs literal path are explicit controls. No network or live crawl. Verified results and native package acceptance follow.
 
 Full sealed Vendure 2274-response comparison remains blocked at the authorized server-execution prerequisite; do not recollect or transfer the raw corpus. Actual hydrated browser comparison and representative production-site validation remain separate P2 gates.
+
+
+## Verified durable matrix and native acceptance
+
+Runtime commit fe6aa0d7f126f5ebe401777b1185e1f8f527e0d0. Final offline matrix completed in 126.50 s. Summary SHA-256 d42f95b7cb153ca72ee1ed0789b26b207cfa13262710199fc009f99084a5c122.
+
+| Redirect fixture | Result |
+|---|---:|
+| Page tasks | 1236 |
+| Observed redirect outcomes | 1233 |
+| Initial and resumed fixture attempts | 100 + 1136 |
+| Repeated requests | 0 |
+| Missing discovered pages | 0 |
+| Longest successful observed chain | 1000 |
+| Cycle members / upstream feeders | 79 / 120 |
+| Independent graph-outcome discrepancies | 0 |
+| New rule PASS / FAIL / UNKNOWN / NOT_APPLICABLE | 1001 / 231 / 3 / 1 |
+| Deferred / pending / leased | 0 / 0 / 0 |
+| Expected failed invalid redirect / robots-skipped task | 1 / 1 |
+
+Both database integrity and foreign-key checks passed. Queue exhausted but report complete=false because the intentionally invalid Location is a failed task. Initial fixture assertion incorrectly expected complete=true; fixed only that oracle, retained the failed run separately and repeated the full matrix in a new directory. The engine's incomplete-coverage semantics were not weakened.
+
+| Unbounded URL fixture | First cap | Resumed cap |
+|---|---:|---:|
+| Page tasks | 80 | 240 |
+| Deferred frontier | 60 | 60 |
+| Lost discovery | false | false |
+| Report complete | false | false |
+| Unique fixture attempts including robots | 80 | 240 |
+
+Eight distinct query/path identity controls passed. No duplicate requests; SQLite quick_check ok; zero FK errors. No live website requests. Redirect fixture elapsed 95.833 s, trap fixture elapsed 30.188 s.
+
+Native Python 3.14.7 full suite: 427 discovered, 422 passed, five optional tests skipped (four Scrapy/mock sandbox contracts and TLS/SNI integration). The five skipped tests all passed in the existing separate complete optional environment. Compiled UI built successfully.
+
+Clean data-free dev.13 ZIP SHA-256 35bafdb478aa8d72cc235773bbb2e52508fd2af879b2d3f339864212dc530bb4. Installed upgrade from accepted dev.12 package at f5f23ebf1cb49bc682a7da4601f533ce0ae1c2ca on actual Windows Python 3.14.7: previous artifacts/queue immutable, prior-engine execution blocked, new analysis/comparison and retained workflow, resumed new-engine crawl, all six exports, static/full/adaptive browser fixtures, launcher and security checks passed. All six redirect tests ran successfully against the installed package. Runtime/engine/app identity verified. No existing operator installation or workspace was overwritten. No new public release. PR #33 final integration requires exact-head CI.
