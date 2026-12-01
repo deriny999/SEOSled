@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0-dev.13
+
+- Add independent per-URL redirect-chain findings for direct List/Spider entries, including loops, invalid or ambiguous Location and observed terminal HTTP errors. Unobserved/external targets remain unknown; successful direct HTTP or final 2xx resolves the redirect-specific rule. Registry version 4.
+- Compact memoized graph outcomes retain exact observed redirect counts and cycle entry without materializing every full suffix chain. Existing inbound-link reports remain unchanged. See docs/redirect-chain-06.md.
+
 ## 0.6.0-dev.12
 
 - Add a conservative explicit missing-page pattern as a possible soft-404 review finding, keeping HTTP observations and actual index status separate. Registry version 3; old evidence remains immutable. Incomplete or ambiguous input stays unknown.
