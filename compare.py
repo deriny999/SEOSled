@@ -25,7 +25,7 @@ _PROFILE_FIELDS = frozenset({
     "schema", "seed", "product_token", "lease_seconds", "request_interval",
     "max_attempts", "max_discovered", "entry_urls",
     "resources", "sitemap_urls", "probe_sitemap", "canonical_targets", "mode", "page_first", "max_pages", "max_assets",
-    "rendering","render_strategy","render_timeout","render_wait","render_max_requests","render_data_urls","render_script_data_urls","concurrency","max_document_bytes",
+    "rendering","render_strategy","render_timeout","render_wait","render_max_requests","render_data_urls","render_script_data_urls","render_svg_data_urls","concurrency","max_document_bytes",
 })
 
 
@@ -81,7 +81,7 @@ def _valid_profile_value(key: str, value: Any) -> bool:
             isinstance(value, (int, float)) and not isinstance(value, bool)
             and math.isfinite(value) and (value > 0 if key == "lease_seconds" else value >= 0)
         )
-    if key in {"entry_urls", "sitemap_urls","render_data_urls","render_script_data_urls"}:
+    if key in {"entry_urls", "sitemap_urls","render_data_urls","render_script_data_urls","render_svg_data_urls"}:
         return isinstance(value, list) and all(isinstance(url, str) for url in value)
     return value is not None
 
@@ -89,7 +89,7 @@ def _valid_profile_value(key: str, value: Any) -> bool:
 def _profile_comparison(before: dict, after: dict) -> dict:
     defaults = {"resources": False, "sitemap_urls": [], "probe_sitemap": False, "canonical_targets": False,
                 "mode": "spider", "page_first": False,"max_pages":None,"max_assets":None,
-                "rendering":"static","render_strategy":"full","render_timeout":60.0,"render_wait":1.0,"render_max_requests":40,"render_data_urls":[],"render_script_data_urls":[],"concurrency":1,"max_document_bytes":2*1024*1024}
+                "rendering":"static","render_strategy":"full","render_timeout":60.0,"render_wait":1.0,"render_max_requests":40,"render_data_urls":[],"render_script_data_urls":[],"render_svg_data_urls":[],"concurrency":1,"max_document_bytes":2*1024*1024}
     left = {**defaults, **before["profile"]} if isinstance(before.get("profile"), dict) else {}
     right = {**defaults, **after["profile"]} if isinstance(after.get("profile"), dict) else {}
     keys = _PROFILE_FIELDS | set(left) | set(right)

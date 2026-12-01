@@ -20,7 +20,7 @@ from crawl_status import read_progress, read_tasks
 from url_resolution import normalize_retrieval_url
 
 
-VERSION = "0.6.0-dev.8"
+VERSION = "0.6.0-dev.9"
 PRODUCT_TOKEN = "SeoAuditCrawler"
 DEFAULT_ASSET_BYTES = 8 * 1024 * 1024
 
@@ -132,6 +132,10 @@ def run_live(args: argparse.Namespace) -> int:
     if any(not url.strip() or "#" in url or "\\" in url or len(url)>4096 or any(c.isspace() for c in url) for url in approved_scripts):
         raise ValueError("invalid exact script data URL")
     script_data_urls=tuple(dict.fromkeys(resolve_reference(args.seed,url) for url in approved_scripts))
+    approved_svgs=getattr(args,"render_svg_data_url",[])
+    if any(not url.strip() or "#" in url or "\\" in url or len(url)>4096 or any(c.isspace() for c in url) for url in approved_svgs):
+        raise ValueError("invalid exact SVG data URL")
+    svg_data_urls=tuple(dict.fromkeys(resolve_reference(args.seed,url) for url in approved_svgs))
     profile = Profile(
         seed=args.seed,
         product_token=PRODUCT_TOKEN,
@@ -148,7 +152,7 @@ def run_live(args: argparse.Namespace) -> int:
         page_first=not getattr(args, "resources_first", False),
         max_pages=getattr(args,"max_pages",None),max_assets=getattr(args,"max_assets",None),
         rendering=rendering,render_strategy=getattr(args,"render_strategy","full"),render_timeout=render_timeout,render_wait=getattr(args,"render_wait",1.0),
-        render_max_requests=getattr(args,"render_max_requests",40),render_data_urls=data_urls,render_script_data_urls=script_data_urls,
+        render_max_requests=getattr(args,"render_max_requests",40),render_data_urls=data_urls,render_script_data_urls=script_data_urls,render_svg_data_urls=svg_data_urls,
         concurrency=getattr(args,"concurrency",1),
         max_document_bytes=getattr(args,"document_limit_mib",2)*1024*1024,
     )
@@ -367,6 +371,7 @@ def main() -> int:
     crawl.add_argument("--render-max-requests",type=int,default=40,help="Maximum dependency requests per rendered page.")
     crawl.add_argument("--render-data-url",action="append",default=[],help="Explicit exact same-origin JSON GET URL; repeatable.")
     crawl.add_argument("--render-script-data-url",action="append",default=[],help="Explicit exact same-origin .js/.mjs GET URL for fetch/XHR; repeatable, opt-in.")
+    crawl.add_argument("--render-svg-data-url",action="append",default=[],help="Explicit exact same-origin .svg GET URL for fetch/XHR; repeatable, opt-in; bounded XML without DTD.")
     crawl.add_argument("--url-file", action="append", type=Path, default=[], help="UTF-8 TXT or CSV with URL/Address column.")
     crawl.add_argument("--resources-first", action="store_true", help="Use resource-first queue ordering.")
     crawl.add_argument("--adjust-run-limits", action="store_true", help="Explicitly increase discovery budget or adjust pacing/lease/order when no task is leased.")

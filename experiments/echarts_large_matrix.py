@@ -141,16 +141,18 @@ def native_fields(report,t):
         "image_count":(c.get("images") or {}).get("count"),"alt_missing":(c.get("images") or {}).get("alt_missing"),
         "text":{"source":text.get("source"),"words":text.get("word_count"),"sha256":text.get("fingerprint_sha256")}}
 
-def production(corpus,reference_result,out):
+def production(corpus,reference_result,out,*,routes=None,typed_svg=False):
     from concurrent_runner import run_concurrent
     ref={r["url"]:r for r in reference_result["rows"]}
     all_rows=[];batch_rows=[];start=time.monotonic()
-    for i in range(0,len(corpus.routes),BATCH):
-        urls=corpus.routes[i:i+BATCH];batch=out/f"batch-{i//BATCH+1}";batch.mkdir()
+    routes=tuple(routes) if routes is not None else corpus.routes
+    assert routes and len(set(routes))==len(routes) and set(routes)<=corpus.route_set
+    for i in range(0,len(routes),BATCH):
+        urls=routes[i:i+BATCH];batch=out/f"batch-{i//BATCH+1}";batch.mkdir()
         # Explicit approvals derived from this immutable public archive's
         # observed GET dependencies. No learned approval for absent blobs,
         # non-JSON data, arbitrary hosts or state-changing requests.
-        scripts=set();data=set()
+        scripts=set();data=set();svgs=set()
         for u in urls:
             for req in ref[u]["served"]:
                 if req["type"] not in {"xhr","fetch"}:continue
@@ -159,10 +161,11 @@ def production(corpus,reference_result,out):
                 mime=item[1].split(";",1)[0]
                 if p.path.endswith((".js",".mjs")) and mime=="application/javascript":scripts.add(url)
                 elif p.path.endswith(".json") and mime=="application/json":data.add(url)
-        script_urls=tuple(sorted(scripts)[:100]);data_urls=tuple(sorted(data)[:100])
+                elif typed_svg and p.path.endswith(".svg") and mime=="image/svg+xml":svgs.add(url)
+        script_urls=tuple(sorted(scripts)[:100]);data_urls=tuple(sorted(data)[:100]);svg_urls=tuple(sorted(svgs)[:100])
         prof=Profile(ROOT,product_token="SeoAuditCrawler",mode="list",entry_urls=urls,rendering="javascript",
             render_strategy="full",render_wait=WAIT,render_timeout=35,render_max_requests=40,
-            render_script_data_urls=script_urls,render_data_urls=data_urls,concurrency=2,request_interval=.005,
+            render_script_data_urls=script_urls,render_data_urls=data_urls,render_svg_data_urls=svg_urls,concurrency=2,request_interval=.005,
             lease_seconds=90,max_attempts=1,max_discovered=len(urls)+20,canonical_targets=False,resources=False,probe_sitemap=False)
         calls=Counter();missing=Counter()
         @contextmanager
@@ -172,7 +175,9 @@ def production(corpus,reference_result,out):
                 if c.kind=="robots" and c.url==ROOT+"robots.txt":return Response(404)
                 value=corpus.get(c.url)
                 if value is None:
-                    missing[c.kind]+=1;return Response(None,error="archive_dependency_unavailable")
+                    missing[c.kind]+=1
+                    return (Response(None,error="dependency_unavailable",retryable=False,failure_stage="local_dependency")
+                            if typed_svg else Response(None,error="archive_dependency_unavailable"))
                 b,m=value;return Response(200,b,{"content-type":m})
             yield fetch
         tick=[0];begin=time.monotonic()
@@ -205,19 +210,20 @@ def production(corpus,reference_result,out):
                 "inline_svg":sum(x[1] for x in native_counts) if native_counts is not None else None,
                 "blocked":len(r.get("blocked_resources") or []),"denied":len(r.get("denied") or []),"errors":len(r.get("errors") or []),
                 "script_data_fetched":sum(x.get("approval_type")=="script_data" and x["status"]=="fetched" for x in r.get("discoveries",[])),
+                "svg_data_fetched":sum(x.get("approval_type")=="svg_data" and x["status"]=="fetched" for x in r.get("discoveries",[])),
                 "rendered_bytes":r.get("rendered_bytes")}
             all_rows.append(row)
         stat={"batch":i//BATCH+1,"pages":len(urls),"seconds":round(time.monotonic()-begin,3),
               "stop_reason":result.stop_reason,"attempts":result.network_attempts,"calls":dict(calls),"missing":dict(missing),
-              "script_approvals":len(script_urls),"json_approvals":len(data_urls),
-              "approvals_truncated":len(scripts)>100 or len(data)>100}
+              "script_approvals":len(script_urls),"json_approvals":len(data_urls),"svg_approvals":len(svg_urls),
+              "approvals_truncated":len(scripts)>100 or len(data)>100 or len(svgs)>100}
         batch_rows.append(stat);dump(batch/"summary.json",stat)
         print(json.dumps({"stage":"batch_done",**stat}),flush=True)
         if result.stop_reason:break
     states=Counter(r["status"] or "not_run" for r in all_rows)
     diffs=Counter(f for r in all_rows for f in r["differences"])
     both_clean=[r for r in all_rows if r["reference_clean"] and r["status"]=="complete" and r["verified"]]
-    result={"engine":VERSION,"revision":REVISION,"routes":len(corpus.routes),"processed":len(all_rows),
+    result={"engine":VERSION,"revision":REVISION,"routes":len(routes),"corpus_routes":len(corpus.routes),"typed_svg":typed_svg,"processed":len(all_rows),
         "verified":sum(r["verified"] for r in all_rows),"compared":sum(r["compared"] for r in all_rows),
         "states":dict(states),"different_pages":sum(bool(r["differences"]) for r in all_rows),"field_differences":dict(diffs),
         "both_clean":len(both_clean),"both_clean_field_matches":sum(not r["differences"] for r in both_clean),
@@ -228,13 +234,20 @@ def production(corpus,reference_result,out):
     dump(out/"result.json",result);print(json.dumps({k:v for k,v in result.items() if k!="rows"},ensure_ascii=True),flush=True)
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument("phase",choices=("reference","production"));p.add_argument("--base",type=Path,required=True);p.add_argument("--output",type=Path,required=True);p.add_argument("--reference",type=Path);a=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument("phase",choices=("reference","production"));p.add_argument("--base",type=Path,required=True);p.add_argument("--output",type=Path,required=True);p.add_argument("--reference",type=Path);p.add_argument("--typed-svg",action="store_true");p.add_argument("--retry-frame-differences",type=Path);a=p.parse_args()
     c=MatrixCorpus(a.base);a.output.mkdir(parents=True,exist_ok=False);dump(a.output/"manifest.json",c.manifest())
     print(json.dumps({"stage":"manifest","routes":len(c.routes),"files":len(c.files),"bytes":c.bytes}),flush=True)
     if a.phase=="reference":reference(c,a.output)
     else:
         if a.reference is None:p.error("--reference required")
         assert json.loads((a.reference.parent/"manifest.json").read_text(encoding="utf-8"))==c.manifest()
-        production(c,json.loads(a.reference.read_text(encoding="utf-8")),a.output)
+        routes=None
+        if a.retry_frame_differences is not None:
+            baseline=json.loads(a.retry_frame_differences.read_text(encoding="utf-8"))
+            assert baseline["revision"]==REVISION and baseline["processed"]==len(c.routes)
+            assert {r["url"] for r in baseline["rows"]}==c.route_set
+            routes=tuple(r["url"] for r in baseline["rows"] if r.get("frame_counts_match") is False)
+            dump(a.output/"selection.json",{"baseline_sha256":sha(a.retry_frame_differences.read_bytes()),"routes":list(routes)})
+        production(c,json.loads(a.reference.read_text(encoding="utf-8")),a.output,routes=routes,typed_svg=a.typed_svg)
 
 if __name__=="__main__":main()
