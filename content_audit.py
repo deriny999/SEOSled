@@ -159,6 +159,7 @@ class _ContentParser(SourceHTMLParser):
     _BLOCK = frozenset({"address", "article", "aside", "blockquote", "br", "dd", "div", "dl", "dt", "fieldset", "figcaption", "figure", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6", "header", "hr", "li", "main", "nav", "ol", "p", "pre", "section", "table", "td", "th", "tr", "ul"})
     _SKIP = frozenset({"head", "title", "script", "style", "template", "noscript", "svg", "math", "iframe", "nav", "header", "footer", "aside"})
     _HEADING_SKIP = frozenset({"script", "style", "template", "svg", "math"})
+    _HIDDEN_FLAGS = frozenset({"hidden", "inert", "aria-hidden", "inline-hidden"})
     _HEAD_STARTS = frozenset({"html", "head", "base", "basefont", "bgsound", "link", "meta",
                               "title", "noscript", "noframes", "script", "style", "template"})
     _HEAD_BOUNDARIES = frozenset({"template", "noscript", "title", "style", "script", "noframes", "svg", "math"})
@@ -212,6 +213,38 @@ class _ContentParser(SourceHTMLParser):
         elif tag in {"td", "th"}:
             self._close({"td", "th"}, frozenset({"tr", "table"}))
 
+    def _recover_nested_anchor(self) -> None:
+        """Bounded in-body adoption recovery for a direct nested anchor.
+
+        A browser ends the previous active anchor when another starts. For
+        one intervening div the block is reparented out of that anchor;
+        its own exclusion attributes and enclosing scope still apply.
+        Previously collected text is not rewritten. Complex formatting
+        stacks and non-body insertion modes remain outside this recovery.
+        """
+        if (not self.html_syntax or not self.open_tags.get("a")
+                or any(self.open_tags.get(t) for t in
+                       self._HEAD_BOUNDARIES | {"head", "table", "select", "iframe", "object", "applet", "marquee"})):
+            return
+        index = self.open_tags["a"][-1]
+        suffix = self.stack[index + 1:]
+        if not suffix:
+            self._close({"a"})
+            return
+        if len(suffix) != 1 or suffix[0]["tag"] != "div":
+            return
+        outer = self.stack[index - 1] if index else {"flags": (), "suppressed": False}
+        div = suffix[0]
+        old_suppressed = div["suppressed"]
+        flags = tuple(dict.fromkeys((*outer["flags"], *div["own_flags"])))
+        div["flags"] = flags
+        div["suppressed"] = outer["suppressed"] or bool(self._HIDDEN_FLAGS.intersection(flags))
+        self.open_tags["a"].pop()
+        self.open_tags["div"][-1] = index
+        del self.stack[index]
+        if old_suppressed and not div["suppressed"]:
+            self._append_text(" ", div)
+
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         attrs = source_attributes(self, attrs, tag)
         # Repeated document-root tokens in body content must not create
@@ -226,22 +259,25 @@ class _ContentParser(SourceHTMLParser):
         if self.html_syntax and tag not in self._HEAD_STARTS:
             self._close({"head"}, self._HEAD_BOUNDARIES)
         self._implicit(tag)
+        if tag == "a":
+            self._recover_nested_anchor()
         attr = dict(attrs)
         parent = self.stack[-1] if self.stack else {"suppressed": False, "heading_skip": False,
             "main": False, "article": False, "heading": None, "flags": (), "inactive": False}
-        flags = list(parent["flags"])
-        for flag in ("template", "noscript", "svg", "math"):
-            if tag == flag and flag not in flags:
-                flags.append(flag)
+        own_flags = []
+        if tag in {"template", "noscript", "svg", "math"}:
+            own_flags.append(tag)
         for flag in ("hidden", "inert"):
-            if flag in attr and flag not in flags:
-                flags.append(flag)
-        if (attr.get("aria-hidden") or "").strip().lower() == "true" and "aria-hidden" not in flags:
-            flags.append("aria-hidden")
-        if _HIDDEN_STYLE.search(attr.get("style") or "") and "inline-hidden" not in flags:
-            flags.append("inline-hidden")
-        hidden = bool({"hidden", "inert", "aria-hidden", "inline-hidden"}.intersection(flags))
-        frame = {"tag": tag, "flags": tuple(flags), "suppressed": parent["suppressed"] or tag in self._SKIP or hidden,
+            if flag in attr:
+                own_flags.append(flag)
+        if (attr.get("aria-hidden") or "").strip().lower() == "true":
+            own_flags.append("aria-hidden")
+        if _HIDDEN_STYLE.search(attr.get("style") or ""):
+            own_flags.append("inline-hidden")
+        flags = tuple(dict.fromkeys((*parent["flags"], *own_flags)))
+        hidden = bool(self._HIDDEN_FLAGS.intersection(flags))
+        frame = {"tag": tag, "flags": flags, "own_flags": tuple(own_flags),
+                 "suppressed": parent["suppressed"] or tag in self._SKIP or hidden,
                  "heading_skip": parent["heading_skip"] or tag in self._HEADING_SKIP,
                  "main": parent["main"] or tag == "main", "article": parent["article"] or tag == "article",
                  "heading": parent["heading"]}
@@ -291,6 +327,14 @@ class _ContentParser(SourceHTMLParser):
 
     def handle_endtag(self, tag: str) -> None:
         super().handle_endtag(tag)
+        # In HTML's in-body mode, a stray </br> is processed as <br>.
+        # Keep this recovery bounded to ordinary body content; the source
+        # parser cannot emulate table/foreign/select insertion modes.
+        if (self.html_syntax and tag == "br"
+                and not any(self.open_tags.get(t) for t in
+                            self._HEAD_BOUNDARIES | {"head", "table", "select", "iframe"})):
+            self.handle_starttag("br", [])
+            return
         # HTML body/html end tokens change insertion mode rather than
         # popping the open body tree. Preserve descendant text regions
         # for later source tokens, including malformed repeated body tags.
@@ -299,6 +343,13 @@ class _ContentParser(SourceHTMLParser):
             return
         if tag in {"h1","h2","h3","h4","h5","h6"}:
             self._close({"h1","h2","h3","h4","h5","h6"},frozenset({"template","table","td","th","html"}))
+        elif self.html_syntax and tag == "li":
+            # An explicit </li> can only close a list item in list-item
+            # scope. In particular, a stray close inside an inner ul/ol
+            # must not pop the outer item and its hidden/navigation region.
+            self._close({"li"}, frozenset({"ul", "ol", "html", "table", "td", "th",
+                                          "caption", "template", "applet", "marquee",
+                                          "object", "svg", "math"}))
         elif tag not in self._VOID:
             self._close({tag})
 
