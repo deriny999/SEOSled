@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0-dev.14
+
+- Combine serial task completion with at most one next eligible durable reservation when control/progress callbacks are absent. Preserve pre-fetch commit, lease recovery, pacing, request and time budgets, and the existing interactive stop/progress path. No SQLite durability, dependency or rule-policy change.
+- Native sealed 200-route ABBA comparison: mean 20.30 -> 13.22 s; row-changing write contexts 403 -> 203; identical SEO projections. See docs/serial-transactions-06.md.
+
 ## 0.6.0-dev.13
 
 - Add independent per-URL redirect-chain findings for direct List/Spider entries, including loops, invalid or ambiguous Location and observed terminal HTTP errors. Unobserved/external targets remain unknown; successful direct HTTP or final 2xx resolves the redirect-specific rule. Registry version 4.
