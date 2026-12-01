@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0-dev.15
+
+- Coalesce already-ready render dependency reservations/completions on the two-lane SQLite owner. Commit before releasing lane futures, prioritize observed Retry-After completions, preserve all scope, robots, lease and budget checks. No artificial batching delay, transport or SQLite durability changes.
+- Native prototype ABBA mean 37.78 -> 34.88 s; final safety-refined candidate 34.36 s, 514 -> 411 row-changing write contexts, identical ten-route partial DOM/SEO projections. See docs/render-owner-batch-06.md.
+
 ## 0.6.0-dev.14
 
 - Combine serial task completion with at most one next eligible durable reservation when control/progress callbacks are absent. Preserve pre-fetch commit, lease recovery, pacing, request and time budgets, and the existing interactive stop/progress path. No SQLite durability, dependency or rule-policy change.
