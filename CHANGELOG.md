@@ -4,7 +4,7 @@
 
 - Replay exact active declared same-origin PNG favicons with MIME/header/body bounds, without broadening arbitrary other-resource requests.
 - Record bounded structural canvas/SVG counts in inline srcdoc frames separately from parent SEO observations.
-- Add reproducible 297-route ECharts archive matrix; independent reference complete, first 75 paired production routes verified with zero observed root-field or frame-count differences. See docs/real-js-matrix-06.md.
+- Add reproducible 297-route ECharts archive matrix; all 297 paired routes verified, 254 complete, 43 partial; 2970 matching root field observations, 285 matching inline-frame structural lists. Twelve frame differences and CI test refinement documented. See docs/real-js-matrix-06.md.
 
 ## 0.6.0-dev.7
 

@@ -47,7 +47,7 @@ First batch of 75 routes completed in 214.703 s, 1516 fixture fetch attempts, no
 
 Four partials: missing archive plugin/script dependencies on three routes (including a cache-busting script retry blocked after a transport failure), and a blocked XHR on the fourth. PNG icon recovered; no complete claim for those partials. Root field families: full title/description/H1 lists, H2 count, generic robots, applicable HTML canonical, raw hyperlink multiset, image/alt counts, text source/count/fingerprint triplet. Matching captured partial fields are not proof of completeness. Inline-frame counts do not assert chart pixel/content equality. 66 pages needed four replay passes and nine needed five; observed requests per page 19–22, median 19. This is an offline replay bottleneck to profile separately, not a competitive network-speed comparison.
 
-**Remaining matrix batches are not accepted at this checkpoint.** Do not count all 297 reference routes as completed paired production comparisons until the final result and per-batch integrity have been checked.
+The first-batch checkpoint above is retained for chronology; all four batches subsequently completed and were independently checked as recorded below.
 
 ## Reproduction
 
@@ -57,4 +57,33 @@ Retain the verified 24-file pilot corpus and tree.json as documented. In a separ
 
 Add the 47 exact selected paths to the sparse patterns; do not run any files. Arrange the saved tree, corpus-extended, sparse-source and literal-assets.json under one local base directory. Then run `experiments/echarts_large_matrix.py reference --base ... --output ...` and `experiments/echarts_large_matrix.py production --base ... --reference .../reference.json --output ...`. Use the existing browser environment. Output manifest equality enforced. No original workspace or archives in Git.
 
-P2 stays open for full matrix verification, representative real production-site collections, and five remaining targeted text cases. CI/clean installed dev.8 acceptance pending; no stable release.
+P2 stays open for unresolved dependency coverage, representative real production-site collections, and five remaining targeted text cases. No stable release.
+
+## Final paired matrix ? all 297 routes completed
+
+The production run finished normally in 859.250 s (two lanes, four independent durable batches). Read-only experiments/echarts_matrix_audit.py independently reconstructs root field and frame comparisons from all four sealed snapshots, verifies exact expected URL populations, checks each SQLite database with PRAGMA quick_check, confirms no pending/leased tasks and cross-checks the final aggregate. All checks passed; final result SHA-256 844e76008fea42ffa159b880245b53a5bed0967d2c729914e397fcd685955207.
+
+| Batch | Pages | Complete | Partial | Root field matches | Frame structural matches | Attempts | Seconds |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 75 | 71 | 4 | 750/750 | 75/75 | 1516 | 214.703 |
+| 2 | 75 | 58 | 17 | 750/750 | 67/75 | 1520 | 216.703 |
+| 3 | 75 | 66 | 9 | 750/750 | 73/75 | 1524 | 215.032 |
+| 4 | 72 | 59 | 13 | 720/720 | 70/72 | 1473 | 212.812 |
+| Total | 297 | 254 | 43 | 2970/2970 | 285/297 | 6033 | 859.250 |
+
+All 297 parent capture addresses verified, all 297 route-specific approved JS GET dependencies fetched. All 254 production-complete observations also have independent chart-ready, clean references, with exact matching parent SEO field families. 264 of 276 independently ready charts have a canvas or SVG in the production inline-frame observations; 12 structural differences remain. These counts do not establish child application-instance or pixel equality. Partial DOM matches do not prove completeness. The 12 differing frame observations are eight SVG-via-XHR map routes (pinned SVG is present but not approved by the JSON/JS policy), plus four routes where an unavailable archived plugin results in render_transport_failure for later already-approved JSON requests (two map routes and two nutrient scatter routes). Preserve those partials. No unrestricted network access or broad URL approvals.
+
+43 partial pages, 23 pages with observed JS errors, 34 blocked script and 19 blocked XHR occurrences. Denials: 26 archive_dependency_unavailable, 13 render_transport_failure, 7 out_of_scope. Multiple events can occur per page. Reference itself has 28 blocked-dependency and 10 error pages; do not claim all routes are clean or live-production acceptance. All four sealed snapshot hashes:
+
+- batch 1 e7f13f3bf7d531c01c69ab7baf258f3001f0f557d1b53f3121de7cfbb89db58a
+- batch 2 be14189a4a5dfb8a08f7b182b05fc333200e046bf260c6f9109d3ffe009613ea
+- batch 3 f23dd6dbebbd413c76781c05f33c3a6a8c3d5ff14a855d4f8b64e47ac1daa89a
+- batch 4 705b67beeb9f88abde6276d0dd51cde3bfdf2a714ac69f99d6087ba6b06ba6bd
+
+Performance evidence: 5384 render_asset requests over 31 exact unique asset addresses (5353 repeated occurrences), 348 render_data requests, 939692635 and 9470042 recorded response body bytes respectively; 297 page and four synthetic robots requests. 243 pages needed four replay passes, 53 five, one six. Median 19 dependencies, four replay passes and 34245 captured DOM bytes. This deliberately uncached archive replay exposes repetition and context replay overhead. It is not a claim of live traffic or competitive browser speed; any production optimization must preserve freshness, robots, budgets, isolation and exact observed evidence.
+
+Re-run the saved-output audit with experiments/echarts_matrix_audit.py --reference .../reference.json --matrix ... --output .../new-audit.json.
+
+## CI follow-up
+
+Initial GitHub CI 46610752381: Linux passed, Windows failed only test_png_icon_is_allowed_only_as_declared_exact_url because that Chromium did not initiate the optional favicon request. The deterministic parent-policy test independently requires acceptance of the declared exact PNG and rejects wrong MIME/body/robots/other addresses. Refine the browser regression to always assert blocking the unapproved fetch and to check exact favicon handling if the browser actually discovers it. Five focused tests passed locally after test-only correction; no runtime change since the full matrix. Corrected CI and installed dev.8 acceptance remain pending. P2 real application matrix completed within its archived scope, but coverage limitations, remaining text cases and representative authorized production sites remain open.
