@@ -3,7 +3,7 @@
 ## 0.6.0-dev.11
 
 - Honor supported declared Crawl-delay as a conservative per-origin pacing floor for pages, sitemaps, assets and browser dependencies. Keep RFC 9309 matching independent; preserve operator, retry and durable gates. Over-range selected delays fail closed with explicit evidence.
-- Add deterministic offline scheduling tests; public pilot replay uses virtual time without relaxing pacing. Development checkpoint: CI and installed acceptance required before integration.
+- Add deterministic offline scheduling tests; public pilot replay uses virtual time without relaxing pacing. Windows/Linux CI and hosted Windows installed upgrade acceptance on Python 3.11.9 and 3.14.10 passed. See docs/crawl-delay-06.md.
 
 ## 0.6.0-dev.10
 
