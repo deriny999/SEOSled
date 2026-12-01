@@ -99,6 +99,8 @@ def _canonical(task):
     data=_obj(task.get("observation")) if task else {}
     if not has_complete_html(task) or not isinstance(data.get("canonical_evidence"),list) or data.get("canonical_header_warnings"):
         return None
+    from seo_evidence import canonical_placement_uncertain
+    if canonical_placement_uncertain(data):return None
     return _array(data.get("canonical"))
 
 
@@ -280,7 +282,7 @@ def iter_results(report, audit):
             detail={"targets":targets,"annotations":evidence}
             # Two independently observed applicable HTTP Link canonicals
             # already conflict. Missing DOM cannot remove this evidence.
-            if rid=="canonical.conflict" and html==UNKNOWN and len(http_targets)>1:
+            if rid=="canonical.conflict" and result==UNKNOWN and len(http_targets)>1:
                 result=FAIL
                 detail.update(basis="http_link",targets=http_targets,dom_coverage="limited")
             yield _row(rid,url,result,evidence=detail)

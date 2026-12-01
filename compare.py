@@ -216,7 +216,10 @@ def _page_fields(task: dict, outgoing: list[dict]) -> dict:
     else:
         location = redirect_target = _UNKNOWN
 
-    if "canonical" in observation:
+    from seo_evidence import canonical_placement_uncertain
+    if canonical_placement_uncertain(observation):
+        canonical = _UNKNOWN
+    elif "canonical" in observation:
         canonical = _string_list(observation["canonical"])
         if canonical is not _UNKNOWN:
             canonical = sorted(set(canonical))

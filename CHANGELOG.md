@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0-dev.4
+
+- Preserve decoded literal control-character URL evidence without scheduling a silently altered target; safe visible tabular exports.
+- Withhold canonical applicability when malformed head noscript depends on scripting mode; preserve UNKNOWN across audit, findings, comparison and indexability.
+- Independent WCXB reference correction removes duplicate nested text roots; original and adjusted metrics retained separately. See docs/reference-evidence-06.md.
+
 ## 0.6.0-dev.3
 
 - Recover HTML-context CDATA-like bogus comments without swallowing the document body; preserve existing explicit foreign/XML behavior.

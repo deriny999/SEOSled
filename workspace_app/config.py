@@ -14,7 +14,7 @@ from uuid import UUID
 from crawler import Profile, origin, MAX_DOCUMENT_BYTES, DOCUMENT_LIMITS
 from crawler_cli import DEFAULT_ASSET_BYTES, PRODUCT_TOKEN, VERSION
 from release_version import RELEASE_VERSION
-from url_resolution import normalize_retrieval_url, resolve_reference
+from url_resolution import normalize_retrieval_url, resolve_reference, has_url_controls
 
 SOURCE = Path(__file__).resolve().parents[1]
 ENGINE_VERSION = VERSION
@@ -58,6 +58,7 @@ def clean_name(value: str, limit: int = 200) -> str:
 def checked_seed(value: str) -> str:
     if not isinstance(value, str) or len(value) > 8192 or not value.strip():
         raise ValueError("invalid site URL")
+    if has_url_controls(value):raise ValueError("invalid site URL")
     value = value.strip()
     if any(ord(c) < 33 or ord(c) == 127 for c in value) or "\\" in value:
         raise ValueError("invalid site URL")

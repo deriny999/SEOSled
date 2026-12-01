@@ -85,6 +85,9 @@ def _rows(report: dict, table: str, *, audit: dict | None = None, parts=None) ->
 def _cell(value):
     if isinstance(value, (dict, list)):
         return json.dumps(value, ensure_ascii=False, sort_keys=True)
+    if isinstance(value,str):
+        from url_resolution import visible_controls
+        value=visible_controls(value)
     if isinstance(value, str) and (
         value.startswith(("\t", "\r", "\n")) or value.lstrip(" \t\r\n\ufeff").startswith(("=", "+", "-", "@"))
     ):

@@ -12,7 +12,7 @@ import json
 import re
 from urllib.parse import urlsplit
 
-from url_resolution import normalize_retrieval_url, resolve_reference
+from url_resolution import normalize_retrieval_url, resolve_reference, has_url_controls
 
 
 _LANG_SHAPE = re.compile(r"^[A-Za-z]{1,8}(?:-[A-Za-z0-9]{1,8})*$")
@@ -20,6 +20,7 @@ _TOKEN = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
 
 
 def _origin(url: str) -> tuple[str, str, int] | None:
+    if has_url_controls(url):return None
     try:
         parts = urlsplit(normalize_retrieval_url(url))
         port = parts.port
@@ -49,7 +50,9 @@ def _annotation(source: str, language: str | None, href: str | None, base: str,
     raw_href = href if isinstance(href, str) else ""
     stripped = raw_href.strip()
     target = None
-    if not stripped:
+    if has_url_controls(raw_href):
+        issues.append("unsupported_href_whitespace_or_control")
+    elif not stripped:
         issues.append("empty_href")
     elif any(char.isspace() or ord(char) < 32 or ord(char) == 127 for char in stripped):
         issues.append("unsupported_href_whitespace_or_control")
