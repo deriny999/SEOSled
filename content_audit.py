@@ -13,8 +13,7 @@ import heapq
 import re
 import unicodedata
 from collections import defaultdict
-from html.parser import HTMLParser
-from html_source import source_attributes
+from html_source import SourceHTMLParser, source_attributes
 from urllib.parse import urlsplit, urlunsplit
 
 from url_resolution import resolve_reference
@@ -150,7 +149,7 @@ def _text_summary(pieces: dict[str, list[str]]) -> dict:
             "normalization": "nfkc_casefold_whitespace_v1", "similarity": similarity}
 
 
-class _ContentParser(HTMLParser):
+class _ContentParser(SourceHTMLParser):
     _VOID = frozenset({"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"})
     _BLOCK = frozenset({"address", "article", "aside", "blockquote", "br", "dd", "div", "dl", "dt", "fieldset", "figcaption", "figure", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6", "header", "hr", "li", "main", "nav", "ol", "p", "pre", "section", "table", "td", "th", "tr", "ul"})
     _SKIP = frozenset({"head", "title", "script", "style", "template", "noscript", "svg", "math", "iframe", "nav", "header", "footer", "aside"})
@@ -194,7 +193,7 @@ class _ContentParser(HTMLParser):
     def _implicit(self, tag: str) -> None:
         if tag in self._P_END:
             self._close({"p"}, frozenset({"button", "table", "template", "html"}))
-        if tag in {"h1", "h2", "h3", "h4", "h5", "h6"}:
+        if tag in {"h1", "h2", "h3", "h4", "h5", "h6"} and self.stack and self.stack[-1]["tag"] in {"h1", "h2", "h3", "h4", "h5", "h6"}:
             self._close({"h1", "h2", "h3", "h4", "h5", "h6"}, frozenset({"template"}))
         if tag == "li":
             self._close({"li"}, frozenset({"ul", "ol", "menu"}))
@@ -206,7 +205,7 @@ class _ContentParser(HTMLParser):
             self._close({"td", "th"}, frozenset({"tr", "table"}))
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        attrs = source_attributes(self, attrs)
+        attrs = source_attributes(self, attrs, tag)
         self._implicit(tag)
         attr = dict(attrs)
         parent = self.stack[-1] if self.stack else {"suppressed": False, "heading_skip": False,
@@ -272,7 +271,10 @@ class _ContentParser(HTMLParser):
             self.handle_endtag(tag)
 
     def handle_endtag(self, tag: str) -> None:
-        if tag not in self._VOID:
+        super().handle_endtag(tag)
+        if tag in {"h1","h2","h3","h4","h5","h6"}:
+            self._close({"h1","h2","h3","h4","h5","h6"},frozenset({"template","table","td","th","html"}))
+        elif tag not in self._VOID:
             self._close({tag})
 
     def handle_data(self, data: str) -> None:
@@ -338,7 +340,7 @@ class _ContentParser(HTMLParser):
                 "text": _text_summary(self.text), "images": images, "social": self.social}
 
 
-def inspect_content(html: str, page_url: str, *, max_document_chars: int | None = None) -> dict:
+def inspect_content(html: str, page_url: str, *, max_document_chars: int | None = None, html_syntax: bool = True) -> dict:
     """Inspect one bounded HTML response without fetching or retaining its body.
 
     Image counts include inactive/hidden markup; per-image flags expose this.
@@ -349,6 +351,7 @@ def inspect_content(html: str, page_url: str, *, max_document_chars: int | None 
     if type(limit) is not int or limit not in (2*1024*1024,4*1024*1024,8*1024*1024) or len(html)>limit:
         raise ValueError("document_size_limit")
     parser = _ContentParser()
+    parser.html_syntax=html_syntax
     parser.feed(html)
     parser.close()
     return parser.result(page_url)

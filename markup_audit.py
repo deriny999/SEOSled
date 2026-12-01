@@ -7,8 +7,7 @@ consistency check, not a Schema.org, rich-results, or language-code validator.
 from __future__ import annotations
 
 from collections import defaultdict
-from html.parser import HTMLParser
-from html_source import source_attributes
+from html_source import SourceHTMLParser, source_attributes
 import json
 import re
 from urllib.parse import urlsplit
@@ -259,7 +258,7 @@ def _script_result(text: str, locator: dict, index: int, terminated: bool) -> di
     return result
 
 
-class _MarkupParser(HTMLParser):
+class _MarkupParser(SourceHTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.base: str | None = None
@@ -271,7 +270,7 @@ class _MarkupParser(HTMLParser):
         self.script: tuple[list[str], dict] | None = None
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        attrs = source_attributes(self, attrs)
+        attrs = source_attributes(self, attrs, tag)
         if tag in {"template", "svg", "math", "noscript", "iframe", "noembed", "noframes"}:
             self.blocked.append(tag)
             return
@@ -293,7 +292,7 @@ class _MarkupParser(HTMLParser):
             self.base = attributes["href"] or ""
         elif tag == "link" and "hreflang" in attributes:
             if "alternate" in (attributes.get("rel") or "").lower().split():
-                self.alternates.append((attributes.get("hreflang"), attributes.get("href"), locator, self.head, self.body))
+                self.alternates.append((attributes.get("hreflang"), (attributes.get("href") or "") if "href" in attributes else None, locator, self.head, self.body))
         elif tag == "script":
             media_type = (attributes.get("type") or "").split(";", 1)[0].strip().lower()
             if media_type == "application/ld+json":
@@ -308,6 +307,7 @@ class _MarkupParser(HTMLParser):
             self.script[0].append(data)
 
     def handle_endtag(self, tag: str) -> None:
+        super().handle_endtag(tag)
         if self.blocked:
             if tag == self.blocked[-1]:
                 self.blocked.pop()
@@ -329,9 +329,10 @@ class _MarkupParser(HTMLParser):
             self.script = None
 
 
-def inspect_markup(html: str, page_url: str, link_header: str = "") -> dict:
+def inspect_markup(html: str, page_url: str, link_header: str = "", *, html_syntax: bool = True) -> dict:
     """Extract compact, JSON-serializable evidence from one static response."""
     parser = _MarkupParser()
+    parser.html_syntax=html_syntax
     parser.feed(html)
     parser.finish()
     base = page_url

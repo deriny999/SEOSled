@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0-dev.3
+
+- Recover HTML-context CDATA-like bogus comments without swallowing the document body; preserve existing explicit foreign/XML behavior.
+- Treat present valueless href as empty, retain empty canonical evidence; recover mismatched heading ends and nested-block headings.
+- WCXB identical-input comparison: 153 discrepant snapshots (168 previously), 3 anchor differences (17 previously), no previously matching field becomes different. Browser/HTML5 arbitration and remaining text/URL/placement issues documented.
+
 ## 0.6.0-dev.2
 
 - Preserve literal semicolonless named-reference prefixes in HTML attributes where the attribute-state rule requires it; prevent mutation of query parameters such as &reg=. Shared bounded start-tag correction, no new runtime dependency.

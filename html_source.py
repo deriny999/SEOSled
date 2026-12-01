@@ -12,6 +12,7 @@ from __future__ import annotations
 import html
 import re
 from html.entities import html5
+from html.parser import HTMLParser
 
 _SPACE = "\t\n\r\f "
 _ALNUM = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")
@@ -89,8 +90,10 @@ def _raw_attributes(raw: str):
     return None
 
 
-def source_attributes(parser, attrs):
+def source_attributes(parser, attrs, tag=None):
     """Keep event structure, correct semicolonless named references in attrs."""
+    if tag in ("svg","math") and isinstance(parser,SourceHTMLParser):
+        parser._source_foreign.append(tag)
     raw = parser.get_starttag_text()
     if not raw or "&" not in raw:
         return attrs
@@ -113,3 +116,32 @@ def source_attributes(parser, attrs):
             return attrs
         corrected.append((name, fixed))
     return corrected
+
+class SourceHTMLParser(HTMLParser):
+    """Bounded source-parser recovery, not an HTML5 tree builder.
+
+    In text/html an HTML-namespace CDATA opener is a bogus comment ending
+    at the first '>'. Retain the original parser's CDATA behavior within
+    explicitly open SVG/MathML roots, and for XML-media documents. This is
+    deliberately conservative for foreign integration points and malformed
+    foreign scope.
+    """
+    html_syntax = True
+
+    def reset(self):
+        self._source_foreign=[]
+        super().reset()
+
+    def handle_endtag(self,tag):
+        if tag in ("svg","math") and tag in self._source_foreign:
+            i=len(self._source_foreign)-1-self._source_foreign[::-1].index(tag)
+            del self._source_foreign[i:]
+        super().handle_endtag(tag)
+
+    def parse_html_declaration(self,i):
+        if self.html_syntax and not self._source_foreign and self.rawdata.startswith("<![CDATA[",i):
+            end=self.rawdata.find(">",i+9)
+            if end<0:return -1
+            self.handle_comment(self.rawdata[i+2:end])
+            return end+1
+        return super().parse_html_declaration(i)

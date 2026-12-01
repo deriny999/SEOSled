@@ -2,7 +2,7 @@
 
 SEOSled is a standalone local workspace and command-line crawler for technical SEO audits. It saves HTTP observations in SQLite, tracks link evidence, manages immutable crawl history and SEO findings, and builds reports you can compare between runs.
 
-SEOSled 0.6.0-dev.2 is a development checkpoint with bounded large static documents and corrected HTML attribute-state decoding. See docs/wcxb-attribute-06.md for independent real-corpus evidence. The published 0.5.0-rc.1 remains the release candidate. See docs/large-documents-06.md for the new immutable document limit and acceptance evidence.
+SEOSled 0.6.0-dev.3 is a development checkpoint with bounded large static documents, corrected HTML attribute-state decoding, and targeted recovery for malformed source HTML. See docs/source-recovery-06.md for the latest independent comparison. See docs/wcxb-attribute-06.md for independent real-corpus evidence. The published 0.5.0-rc.1 remains the release candidate. See docs/large-documents-06.md for the new immutable document limit and acceptance evidence.
 
 SEOSled 0.5.0-rc.1 is the Hybrid Rendering 2.0 release candidate. For that release both application and engine identities are 0.5.0-rc.1. It is not a stable release. See docs/hybrid-rendering-05.md and the installation section below.
 

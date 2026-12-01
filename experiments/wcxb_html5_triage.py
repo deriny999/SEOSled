@@ -41,7 +41,7 @@ def html5_reference(body):
     return values,Counter(e[1] for e in parser.errors),len(notices)
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument("--archive",type=Path,required=True);p.add_argument("--review",type=Path,required=True);p.add_argument("--output",type=Path,required=True);a=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument("--archive",type=Path,required=True);p.add_argument("--review",type=Path,required=True);p.add_argument("--output",type=Path,required=True);p.add_argument("--all-differences",action="store_true");a=p.parse_args()
     rows=[json.loads(x) for x in (a.review/"pages.jsonl").read_text(encoding="utf-8").splitlines()]
     bad={r["member"]:r for r in rows if r.get("different")}
     chosen={n for n,r in bad.items() if STRUCTURAL.intersection(r["different"])}
@@ -51,6 +51,7 @@ def main():
     for n,r in sorted(bad.items()):
         if n not in chosen and per_kind[r["kind"]]<3:
             chosen.add(n);per_kind[r["kind"]]+=1
+    if a.all_differences:chosen=set(bad)
     a.output.mkdir(parents=True,exist_ok=False)
     counts=defaultdict(Counter);cases=[];started=time.monotonic()
     for split,name,kind,m,b in items(a.archive):

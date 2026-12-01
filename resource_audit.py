@@ -11,8 +11,7 @@ import struct
 import zlib
 from bisect import bisect_right
 from collections import Counter, deque
-from html.parser import HTMLParser
-from html_source import source_attributes
+from html_source import SourceHTMLParser, source_attributes
 from urllib.parse import urlsplit
 
 from url_resolution import resolve_reference
@@ -255,14 +254,14 @@ def _scan_css(css: str, collector: _Collector, context: dict) -> None:
         index += 1
 
 
-class _ResourceParser(HTMLParser):
+class _ResourceParser(SourceHTMLParser):
     def __init__(self, base: str):
         super().__init__(convert_charrefs=True)
         self.collector = _Collector(base)
         self.in_style = False
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        attrs = source_attributes(self, attrs)
+        attrs = source_attributes(self, attrs, tag)
         attributes = dict(attrs)
         line, column = self.getpos()
         base_context = {"html_line": str(line), "html_column": str(column + 1), "html_tag": tag}
@@ -315,6 +314,7 @@ class _ResourceParser(HTMLParser):
         self.handle_endtag(tag)
 
     def handle_endtag(self, tag: str) -> None:
+        super().handle_endtag(tag)
         if tag == "style":
             self.in_style = False
 
@@ -325,8 +325,9 @@ class _ResourceParser(HTMLParser):
                                               "html_tag": "style", "attribute": "text"})
 
 
-def extract_html_resources(html: str, effective_base: str) -> tuple[list[tuple[str, str, dict]], bool]:
+def extract_html_resources(html: str, effective_base: str, *, html_syntax: bool = True) -> tuple[list[tuple[str, str, dict]], bool]:
     parser = _ResourceParser(effective_base)
+    parser.html_syntax=html_syntax
     parser.feed(html)
     parser.close()
     return parser.collector.found, parser.collector.truncated
