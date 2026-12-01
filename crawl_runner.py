@@ -65,6 +65,11 @@ def run_crawl(crawl: Crawl, fetch, *, max_requests: int, deadline: float,
         data["invocation_reused_observations"] = reused
         on_progress(data)
 
+    # With no observers/control callbacks, commit a completion together
+    # with the next eligible reservation. Keep callback-bearing invocations
+    # on the existing path so pause/progress still observe committed tasks.
+    coalesce = stop_requested is None and on_progress is None
+    reserved = None
     browser=None
     if crawl.profile.rendering=="javascript":
         from crawl_render import ReplayBrowser
@@ -79,12 +84,20 @@ def run_crawl(crawl: Crawl, fetch, *, max_requests: int, deadline: float,
                         raise ValueError("invalid stop request")
                     reason = decision
                     break
-            remaining = deadline - monotonic_clock()
-            if remaining <= 0:
-                reason = "time_budget"
-                break
-            now = wall_clock()
-            claim, next_poll = crawl.claim(now)
+            if reserved is None:
+                remaining = deadline - monotonic_clock()
+                if remaining <= 0:
+                    reason = "time_budget"
+                    break
+                now = wall_clock()
+                claim, next_poll = crawl.claim(now)
+            else:
+                # The next request is already durably reserved and was
+                # chosen within the prior deadline/budget check. Dispatch
+                # it just as after an ordinary claim; do not strand a lease
+                # because the commit crossed the deadline boundary.
+                claim, reserved = reserved, None
+                next_poll = None
             if claim is not None:
                 remaining = max(0.001, deadline - monotonic_clock())
                 response = fetch(claim, deadline_seconds=remaining)
@@ -97,12 +110,25 @@ def run_crawl(crawl: Crawl, fetch, *, max_requests: int, deadline: float,
                         browser_call=browser)
                     requests+=extra_requests
                     reused+=extra_reuse
-                crawl.finish(claim, response, wall_clock())
+                completed_at = wall_clock()
+                deadline_reached = False
+                def next_clock():
+                    nonlocal deadline_reached
+                    deadline_reached = monotonic_clock() >= deadline
+                    return None if deadline_reached else wall_clock()
+                if coalesce and requests + main_request < max_requests:
+                    reserved, _ = crawl.finish_and_claim(
+                        [(claim, response, completed_at)], clock=next_clock)
+                else:
+                    crawl.finish(claim, response, completed_at)
                 reused += int(response.reused_from is not None)
                 requests += main_request
                 processed += 1
                 if on_progress is not None:
                     emit()
+                if deadline_reached:
+                    reason = "time_budget"
+                    break
             elif next_poll is None:
                 break
             elif next_poll - now >= remaining:
