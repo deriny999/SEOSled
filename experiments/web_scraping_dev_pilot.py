@@ -338,10 +338,18 @@ def replay(root, out):
             raise ValueError("uncaptured or out-of-scope replay request")
         calls.append(claim.url)
         return corpus[claim.url]
+    # Advance a deterministic virtual clock instead of sleeping during
+    # offline replay. The production scheduler still applies all host gates.
+    virtual_time = [1000.0]
+    def clock():
+        return virtual_time[0]
+    def wait(seconds):
+        virtual_time[0] += seconds
     with Crawl(out / "crawl.sqlite", Profile(SEED, product_token=TOKEN, mode="list",
                entry_urls=requested, request_interval=0, max_attempts=1,
                max_discovered=100, lease_seconds=90)) as crawl:
-        run = run_crawl(crawl, offline, max_requests=100, deadline=time.monotonic()+60)
+        run = run_crawl(crawl, offline, max_requests=100, deadline=clock()+600,
+                        wall_clock=clock, monotonic_clock=clock, wait=wait)
         snapshot = crawl.report()
         integrity = crawl.db.execute("PRAGMA quick_check").fetchone()[0]
     replay_tasks = {r["url"]: r for r in snapshot["tasks"] if r["kind"] == "page"}

@@ -68,6 +68,8 @@ class SandboxPilotTests(unittest.TestCase):
             self.assertEqual(s["list_replay"]["quick_check"],"ok")
             self.assertEqual(s["list_replay"]["network_calls"],0)
             self.assertEqual(s["pacing_probe"]["declared_delay"],2)
+            self.assertTrue(s["pacing_probe"]["declared_delay_enforced_at_probe"])
+            self.assertIsNone(s["list_replay"]["stop_reason"])
 
     def test_rate_limit_stops_collection_without_followups(self):
         import httpx
