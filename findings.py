@@ -5,13 +5,15 @@ from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass
 import hashlib
 import json
+import re
+import unicodedata
 
 from compare import _report_parts
 from crawler import REDIRECTS, origin
 from seo_evidence import has_complete_html, has_final_http
-from content_audit import MIN_EXACT_DUPLICATE_WORDS
+from content_audit import MIN_EXACT_DUPLICATE_WORDS, _valid_text
 
-RULESET_VERSION = 2
+RULESET_VERSION = 3
 PASS, FAIL, UNKNOWN, NA, NOT_RUN = "PASS", "FAIL", "UNKNOWN", "NOT_APPLICABLE", "NOT_RUN"
 STATES = (PASS, FAIL, UNKNOWN, NA, NOT_RUN)
 SEVERITIES = ("high", "medium", "low", "info")
@@ -36,6 +38,7 @@ def rule(id, title, category, severity, action, acceptance, confidence="observed
 RULES = {r.id:r for r in (
     rule("render.incomplete","Неполный JavaScript-рендеринг","rendering","medium","Проверить браузерный компонент, разрешённые зависимости и бюджет рендеринга. Это ограничение наблюдений, не доказанная ошибка сайта.","В повторном обходе с тем же режимом DOM обработан без зарегистрированных ограничений.","review"),
     rule("http.page","HTTP-статус страницы","http","high","Проверить доступность URL и назначение ответа; для удалённых страниц исправить входящие ссылки.","Повторно получен ожидаемый ответ 2xx либо согласовано исключение."),
+    rule("http.soft404_candidate","Признаки возможного soft 404","http","medium","Проверить фактическое существование страницы и её полный DOM. Если ресурс удалён и замены нет, вернуть 404 или 410. Не менять HTTP-код только из-за noindex или пустого поиска.","Повторная проверка не выявляет эту комбинацию признаков либо подтверждает 404/410; это эвристика, а не статус индексации Google.","review"),
     rule("http.network","Нет HTTP-ответа","http","medium","Проверить DNS, TLS, сеть и доступность сервера.","Получен HTTP-ответ; его статус оценивается отдельно."),
     rule("robots.blocked","Обход запрещён robots.txt","indexing","low","Проверить, намеренно ли закрыт URL для выбранного краулера.","Разрешение подтверждено повторной проверкой либо запрет согласован."),
     rule("index.noindex","Обнаружен noindex","indexing","medium","Сверить назначение страницы с планом индексации; удалить директиву только там, где нужна индексация.","Для целевого поискового агента подтверждено отсутствие запрещающей директивы.", "review"),
@@ -153,6 +156,78 @@ def _truth(value):
     return FAIL if value is True else PASS if value is False else UNKNOWN
 
 
+
+# Exact error labels, not substring matches. Restrict the initial heuristic
+# to explicit English/German/Russian missing-resource templates. The versioned
+# rule is a review candidate, not an assertion of search-engine soft 404.
+_MISSING_LABELS = {
+    "not found": "generic", "page not found": "generic", "404": "generic",
+    "404 not found": "generic", "404 page not found": "generic",
+    "product not found": "product", "item not found": "product",
+    "seite nicht gefunden": "generic", "nicht gefunden": "generic",
+    "404 seite nicht gefunden": "generic", "produkt nicht gefunden": "product",
+    "страница не найдена": "generic", "не найдено": "generic",
+    "404 страница не найдена": "generic", "товар не найден": "product",
+}
+_TITLE_BOUNDARY = re.compile(r"\s*[|]\s*|\s+[-–—]\s+")
+_MAX_ERROR_WORDS = 80
+
+
+def _missing_label(value, *, title=False):
+    if not isinstance(value, str) or not value.strip() or len(value) > 1024:
+        return None
+    text = " ".join(unicodedata.normalize("NFKC", value).casefold().split())
+    # Remove a site-name suffix only at a clear separator. Do not match
+    # an article such as "How to fix product not found errors".
+    if title:
+        text = _TITLE_BOUNDARY.split(text, maxsplit=1)[0].strip()
+    text = text.rstrip(".!:").strip()
+    return _MISSING_LABELS.get(text)
+
+
+def _soft404_candidate(task, data):
+    status = _http(task)
+    detail = {"http_status": status, "method": "explicit_missing_template_v1",
+              "search_index_verified": False}
+    if status in {404, 410}:
+        return PASS, {**detail, "reason": "explicit_missing_http_status"}
+    if status is None:
+        return UNKNOWN, detail
+    if status != 200:
+        return NA, detail
+    if _html_state(task) != PASS:
+        return _html_state(task), {**detail, "reason": "html_not_complete"}
+    titles, headings = _array(data.get("titles")), _array(data.get("h1"))
+    content = _obj(data.get("content"))
+    text = content.get("text")
+    if (len(titles or []) != 1 or not titles[0].strip()
+            or headings is None or content.get("version") != 1 or not _valid_text(text)):
+        return UNKNOWN, {**detail, "reason": "missing_or_ambiguous_evidence"}
+    words = text["word_count"]
+    label = _missing_label(titles[0], title=True)
+    head_label = _missing_label(headings[0]) if len(headings) == 1 else None
+    detail.update(title_label=label, h1_label=head_label, h1_count=len(headings),
+                  main_text_words=words, text_source=text["source"],
+                  noindex=data.get("noindex") if type(data.get("noindex")) is bool else None)
+    if label is None:
+        return PASS, {**detail, "reason": "no_explicit_missing_title_label"}
+    # A missing H1 and zero words alone are common for JS shells.
+    # Require explicit error title AND a corroborating generic noindex.
+    if not headings and words == 0 and text["source"] == "none" and data.get("noindex") is True:
+        return FAIL, {**detail, "reason": "missing_title_noindex_empty_content"}
+    # A generic H1 projection alone does not establish heading placement.
+    # Require the primary text fingerprint to equal the normalized error
+    # heading itself. This is intentionally a narrow, high-evidence template,
+    # and does not infer a candidate from arbitrary short content.
+    if (head_label is not None and (head_label == label or head_label == "generic")
+            and 0 < words <= _MAX_ERROR_WORDS and text["source"] in {"main", "article"}):
+        heading = " ".join(unicodedata.normalize("NFKC", headings[0]).casefold().split())
+        if hashlib.sha256(heading.encode("utf-8")).hexdigest() == text["fingerprint_sha256"]:
+            return FAIL, {**detail, "reason": "missing_title_matching_primary_text"}
+    # Do not resolve a former candidate from an ambiguous or changed shell.
+    return UNKNOWN, {**detail, "reason": "error_title_without_corroboration"}
+
+
 def _scope_complete(report,audit):
     # Complete-within-crawl is not proof of universal site coverage; absence
     # checks are additionally guarded by per-rule evidence in comparisons.
@@ -241,6 +316,8 @@ def iter_results(report, audit):
                    "error_count":len(rendering["errors"]) if isinstance(rendering.get("errors"),list) else 0})
         yield _row("http.page",url,UNKNOWN if status is None else FAIL if status>=400 else PASS if 200<=status<300 else NA,
                    evidence=base,severity="medium" if status in {401,403,407,429} else None)
+        soft_status, soft_detail = _soft404_candidate(task, data)
+        yield _row("http.soft404_candidate",url,soft_status,evidence=soft_detail)
         yield _row("http.network",url,FAIL if _network(task) else PASS if status is not None else UNKNOWN,evidence=base)
         blocked=task.get("state")=="skipped" and task.get("reason")=="robots"
         yield _row("robots.blocked",url,FAIL if blocked else PASS if has_final_http(task) else UNKNOWN,evidence=base)
