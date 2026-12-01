@@ -1,4 +1,4 @@
-"""Independent SiteOne release against sealed public catalog HTML over loopback.
+"""Independent SiteOne release against sealed public or local commerce HTML over loopback.
 
 No public-site collection, no browser/AI/API, no operator data. Rehost original
 body bytes and recorded headers under a neutral loopback origin. Compare
@@ -23,6 +23,7 @@ from urllib.parse import urlsplit
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from crawler import Claim, Response, inspect_response
 from crawler_cli import VERSION
+from experiments.vendure_local_acceptance import CASES, manifest_check
 
 CATALOG_SHA="722f10c870ee90a1c407d06b3babae29601b419e11f0c54be1b6516058699d4b"
 SITEONE_SHA="6b6758daa866df99d9bd7a020b51eaeca2d5f52f3172ec5270f9f96b964c16db"
@@ -32,12 +33,20 @@ def sha(data):return hashlib.sha256(data).hexdigest()
 
 def norm(v):return " ".join(v.split()) if isinstance(v,str) else None
 
+def path_query(url):
+    u=urlsplit(url)
+    # Keep the literal path and query, including repeated parameters.
+    # No sorting, decoding or collapsing distinct search/facet routes.
+    return u.path+("?" + u.query if u.query else "")
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--corpus",type=Path,required=True)
     p.add_argument("--tool",type=Path,required=True)
     p.add_argument("--output",type=Path,required=True)
     p.add_argument("--sample",type=int,choices=(20,1195),default=20)
+    p.add_argument("--vendure-case",choices=CASES,help="Use the complete sealed Vendure case instead of Books to Scrape")
     a=p.parse_args()
     tool=a.tool.resolve()
     archive=tool/"siteone-crawler-v2.5.1-win-x64.zip"
@@ -47,25 +56,43 @@ def main():
     with zipfile.ZipFile(archive) as z:
         members=[n for n in z.namelist() if n.endswith("/siteone-crawler.exe")]
         assert len(members)==1 and sha(z.read(members[0]))==sha(exe.read_bytes())
-    raw=(a.corpus/"independent.json").read_bytes()
-    assert sha(raw)==CATALOG_SHA
-    manifest=json.loads(raw)
-    assert manifest["completed"] and len(manifest["rows"])==1195
     bodies={}
-    for r in manifest["raw"]:
-        u=urlsplit(r["url"])
-        assert u.scheme=="https" and u.netloc=="books.toscrape.com" and not u.query and not u.fragment
-        path=(a.corpus/r["body"]).resolve()
-        assert path.parent==(a.corpus/"bodies").resolve()
-        b=path.read_bytes()
-        assert len(b)==r["bytes"] and sha(b)==r["sha256"]
-        assert u.path not in bodies
-        bodies[u.path]=(r,b)
-    paths=[urlsplit(r["address"]).path for r in manifest["rows"]]
-    assert len(set(paths))==len(paths)==1195
-    if a.sample==20:
-        # Fixed, reproducible spread over the captured catalog order.
-        paths=[paths[i*(len(paths)-1)//19] for i in range(20)]
+    if a.vendure_case:
+        verified=manifest_check(a.corpus.resolve(),a.vendure_case)
+        manifest_sha=verified["manifest_sha256"]
+        manifest=json.loads((a.corpus/"manifest.json").read_bytes())
+        for r in manifest["responses"]:
+            k=path_query(r["url"])
+            assert k not in bodies and k!="/robots.txt"
+            b=(a.corpus/r["body"]).read_bytes()
+            assert len(b)==r["bytes"] and sha(b)==r["sha256"]
+            bodies[k]=({**r,"http_status":r["status"]},b)
+        paths=list(bodies)
+        assert len(paths)==verified["pages"]
+        bodies["/robots.txt"]=({"http_status":404,"headers":{"content-type":["text/plain"]}},b"Not Found")
+        corpus_kind="vendure_"+a.vendure_case
+        robots_basis="synthetic_404_for_offline_replay"
+    else:
+        raw=(a.corpus/"independent.json").read_bytes()
+        assert sha(raw)==CATALOG_SHA
+        manifest=json.loads(raw)
+        assert manifest["completed"] and len(manifest["rows"])==1195
+        manifest_sha=CATALOG_SHA
+        for r in manifest["raw"]:
+            u=urlsplit(r["url"])
+            assert u.scheme=="https" and u.netloc=="books.toscrape.com" and not u.query and not u.fragment
+            path=(a.corpus/r["body"]).resolve()
+            assert path.parent==(a.corpus/"bodies").resolve()
+            b=path.read_bytes()
+            assert len(b)==r["bytes"] and sha(b)==r["sha256"]
+            assert u.path not in bodies
+            bodies[u.path]=(r,b)
+        paths=[urlsplit(r["address"]).path for r in manifest["rows"]]
+        assert len(set(paths))==len(paths)==1195
+        if a.sample==20:
+            paths=[paths[i*(len(paths)-1)//19] for i in range(20)]
+        corpus_kind="books"
+        robots_basis="captured_response"
     scope=set(paths)
     requests=[]
     class Handler(BaseHTTPRequestHandler):
@@ -129,10 +156,11 @@ def main():
     results={}
     for row in doc.get("results",[]):
         u=urlsplit(row["url"])
-        if u.scheme!="http" or u.netloc!=server.authority or u.query or u.fragment:continue
-        if u.path in scope:
-            assert u.path not in results
-            results[u.path]=row
+        if u.scheme!="http" or u.netloc!=server.authority or u.fragment:continue
+        k=path_query(row["url"])
+        if k in scope:
+            assert k not in results
+            results[k]=row
     table=doc["tables"]["seo"]
     rows=table["rows"]
     if isinstance(rows,dict):rows=list(rows.values())
@@ -172,9 +200,12 @@ def main():
              "unexpected_local_request_count":sum(v for k,v in request_counts.items() if k not in scope|{"/robots.txt"}),
              "request_count":len(requests),"field_counts":{f:dict(v) for f,v in counts.items()},
              "seconds":round(time.perf_counter()-started,3),"report_sha256":sha(raw),
-             "corpus_manifest_sha256":CATALOG_SHA,"tool_archive_sha256":SITEONE_SHA}
+             "corpus_kind":corpus_kind,"robots_basis":robots_basis,
+             "corpus_manifest_sha256":manifest_sha,"tool_archive_sha256":SITEONE_SHA}
     (out/"summary.json").write_text(json.dumps(summary,indent=2),encoding="utf-8")
     (out/"differences.json").write_text(json.dumps(differences,ensure_ascii=False,indent=2),encoding="utf-8")
     print(json.dumps(summary,ensure_ascii=True),flush=True)
+    if summary["unexpected_local_request_count"]:
+        raise RuntimeError("Unexpected local request; inspect the bounded replay log")
 
 if __name__=="__main__":main()
