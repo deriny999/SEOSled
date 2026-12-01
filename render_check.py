@@ -91,6 +91,8 @@ class _SourceScripts(SourceHTMLParser):
         super().__init__(convert_charrefs=True)
         self.base = None
         self.scripts = []
+        self.png_icons = []
+        self.icons_truncated = False
         self.inactive = []
 
     def handle_starttag(self, tag, attrs):
@@ -102,6 +104,11 @@ class _SourceScripts(SourceHTMLParser):
             return
         if tag == "base" and self.base is None and "href" in attrs:
             self.base = attrs.get("href") or ""
+        if tag=="link" and attrs.get("href") and "icon" in (attrs.get("rel") or "").lower().split():
+            if len(self.png_icons)<MAX_EVENTS:
+                self.png_icons.append(attrs["href"])
+            else:
+                self.icons_truncated=True
         if tag != "script" or not attrs.get("src"):
             return
         script_type = (attrs.get("type") or "").strip().lower().split(";", 1)[0]
@@ -360,7 +367,16 @@ def _declared_media_urls(page_url, response):
            if context.get("resource_role")=="image" and context.get("html_tag")=="link"
            and context.get("attribute")=="href" and len(target)<=4096
            and origin(target)==origin(page_url) and urlsplit(target).path.lower().endswith(".ico")}
-    return images,icons,truncated
+    # Add only PNG addresses explicitly declared as active rel=icon.
+    # Preserve exact query variants and the existing ICO policy.
+    for raw in parser.png_icons:
+        if len(raw)>4096 or has_url_controls(raw):continue
+        try:target=resolve_reference(base,raw)
+        except (ValueError,UnicodeError):continue
+        if origin(target)==origin(page_url) and urlsplit(target).path.lower().endswith(".png"):
+            wire=_wire_url(target)
+            if wire:icons.add(wire)
+    return images,icons,truncated or parser.icons_truncated
 
 def _declared_image_urls(page_url,response):
     images,_,truncated=_declared_media_urls(page_url,response)
@@ -420,6 +436,14 @@ def _valid_script_data_body(body):
     try:text=body.decode("utf-8-sig").lstrip()
     except UnicodeError:return False
     return bool(text) and not text.startswith("<")
+
+def _png_icon_body(body):
+    # PNG signature + first IHDR chunk and plausible bounded dimensions.
+    # Do not decode or execute a response in the parent process.
+    return (len(body)>=33 and body[:8]==b"\x89PNG\r\n\x1a\n"
+            and body[8:16]==b"\x00\x00\x00\x0dIHDR"
+            and 1<=int.from_bytes(body[16:20],"big")<=4096
+            and 1<=int.from_bytes(body[20:24],"big")<=4096)
 
 def _dependency_order(item):
     # Stable sort inside one discovery pass. Do not infer actual SEO impact
@@ -523,7 +547,7 @@ def _render_with_assets(payload, policy, budget, declared_images=frozenset(), *,
                 row["approval_type"]="json"
             icon_request=(resource_type=="other" and url in approved_icons and isinstance(url,str)
                           and origin(url)==origin(payload["document"]["url"])
-                          and urlsplit(url).path.lower().endswith(".ico"))
+                          and urlsplit(url).path.lower().endswith((".ico",".png")))
             reason = (_asset_url_reason(payload["document"]["url"],raw_url,"script") if script_data_request
                       else "" if (data_request and origin(raw_url)==origin(payload["document"]["url"])) or icon_request
                       else _asset_url_reason(payload["document"]["url"], raw_url, resource_type, declared_images))
@@ -558,8 +582,11 @@ def _render_with_assets(payload, policy, budget, declared_images=frozenset(), *,
                     reason = "script_data_content_type"
                 elif script_data_request and not _valid_script_data_body(response.body):
                     reason = "script_data_body"
-                elif icon_request and response.header("content-type").split(";",1)[0].strip().lower() not in icon_types:
+                elif icon_request and response.header("content-type").split(";",1)[0].strip().lower() not in (
+                        {"image/png"} if urlsplit(url).path.lower().endswith(".png") else icon_types):
                     reason = "asset_content_type"
+                elif icon_request and urlsplit(url).path.lower().endswith(".png") and not _png_icon_body(response.body):
+                    reason = "icon_body"
                 elif not data_request and not script_data_request and not icon_request and response.header("content-type").split(";", 1)[0].strip().lower() not in _ASSET_TYPES[resource_type][1]:
                     reason = "asset_content_type"
                 else:
@@ -872,6 +899,22 @@ def _browser_session(payload):
                 browser.close()
 
 
+def _inline_frame_metrics(page):
+    frames=[f for f in page.frames if f!=page.main_frame and f.url=="about:srcdoc"]
+    result={"observed":len(frames),"items":[],"truncated":len(frames)>8}
+    for frame in frames[:8]:
+        try:
+            canvas=frame.locator("canvas").count()
+            svg=frame.locator("svg").count()
+            if frame.url!="about:srcdoc":
+                result["items"].append({"status":"unavailable"})
+                continue
+            result["items"].append({"status":"observed","canvas_count":min(canvas,10000),
+                                    "svg_count":min(svg,10000),"truncated":canvas>10000 or svg>10000})
+        except Exception:
+            result["items"].append({"status":"unavailable"})
+    return result
+
 def _worker(payload, shared_browser=None):
     # Lazy import keeps the static crawler usable without Playwright installed.
     try:
@@ -1015,6 +1058,8 @@ def _worker(payload, shared_browser=None):
                         capture["reason"]="document_size_limit"
                     elif not rendered_html:
                         capture["reason"]="document_empty"
+                    if capture["reason"]=="captured":
+                        capture["inline_frames"]=_inline_frame_metrics(page)
                     if capture["reason"]!="captured":
                         # A failed capture is not itself a truncated event log.
                         # Preserve both facts independently.

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0-dev.8
+
+- Replay exact active declared same-origin PNG favicons with MIME/header/body bounds, without broadening arbitrary other-resource requests.
+- Record bounded structural canvas/SVG counts in inline srcdoc frames separately from parent SEO observations.
+- Add reproducible 297-route ECharts archive matrix; all 297 paired routes verified, 254 complete, 43 partial; 2970 matching root field observations, 285 matching inline-frame structural lists. Twelve frame differences and CI test refinement documented. See docs/real-js-matrix-06.md.
+
 ## 0.6.0-dev.7
 
 - Add opt-in immutable exact same-origin typed JS GET dependencies for fetch/XHR with separate MIME/body checks; default empty, no direct browser network.
