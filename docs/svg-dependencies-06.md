@@ -22,7 +22,7 @@ Same manifest (365 pinned files; 21131445 bytes), revision 566f0e7d964f169b9e5fc
 
 Five SVG map routes recovered with no blocked dependencies. Four routes recovered canvas/SVG after a missing plugin no longer prevented already approved JSON; those four remain partial. Remaining three routes use two archived SVG files with DTD/entity declarations (Veins_Medical_Diagram_clip_art.svg and Map_of_Iceland.svg, latter used twice); reject these unchanged original bytes. No relaxation or silent rewriting. Four unavailable plugins, three svg_data_body denials, two out_of_scope denials in this targeted run. All 12 parent SEO projections match. Targeted run 46.750 s, 257 fixture attempts, no stop reason, SQLite quick_check ok. Result SHA-256 dc6bcdb2e4ecbc3b20ac356d01f16cae879f097b04507dc475dc9846842dc359; snapshot SHA-256 f2f4c6b42d285bed145fdecba765909a687c866ef3be526087879c678a1c0446. Frame counts are structural evidence, not chart pixel equality or child SEO content.
 
-Reproduce via experiments/echarts_large_matrix.py production --base ... --reference ... --retry-frame-differences .../matrix-dev8/result.json --typed-svg --output ... . The saved selection contains the baseline SHA-256 and routes. Omit --retry-frame-differences for the full 297-route paired matrix. The original dev.8 evidence stays intact. Full same-input rerun is underway; only sealed verified batches are counted. First 75: 71 complete, 4 partial, 750/750 root and 75/75 frame matches; no new discrepancies on that batch.
+Reproduce via experiments/echarts_large_matrix.py production --base ... --reference ... --retry-frame-differences .../matrix-dev8/result.json --typed-svg --output ... . The saved selection contains the baseline SHA-256 and routes. Omit --retry-frame-differences for the full 297-route paired matrix. The original dev.8 evidence stays intact. Full same-input rerun subsequently completed and is recorded below. The first 75-page checkpoint was 71 complete, 4 partial, 750/750 root and 75/75 frame matches.
 
 ## Cache opportunity (measurement, not change to production policy)
 
@@ -45,4 +45,29 @@ Observed 288 fewer transport calls (70.4% reduction in this controlled envelope)
 
 ## Verification
 
-Six new focused tests passed with actual Chromium; validate SVG profiles, XML bounds/rejections, approved GET and unapproved variant/POST, MIME/body/robots, endpoint/local failure isolation and retained host backoff, actual browser JSON recovery after unavailable plugin. First test-only naming bug corrected. Full local Windows Python 3.11.15 suite with Chromium enabled: 379 tests, 378 passed, one skipped, zero failures. UI TypeScript/Vite build passed. CI/clean installed dev.9 acceptance pending. No stable 1.0 release; full real-production-site comparisons and remaining text/JS coverage cases stay open.
+Six new focused tests passed with actual Chromium; validate SVG profiles, XML bounds/rejections, approved GET and unapproved variant/POST, MIME/body/robots, endpoint/local failure isolation and retained host backoff, actual browser JSON recovery after unavailable plugin. First test-only naming bug corrected. Full local Windows Python 3.11.15 suite with Chromium enabled: 379 tests, 378 passed, one skipped, zero failures. UI TypeScript/Vite build passed. Runtime commit 75ed680bc2b4529b173d6ef06152aa430f2a9d2a passed Windows/Linux CI 46633803607, clean installation and installed dev.8 -> dev.9 upgrade; package SHA-256 771916b30e8a737d3f0227b956d205e2292f98e6abd10cc9f114da83e044e1bd. Old snapshots and queues unchanged; new analysis/comparison, resume, full/adaptive fixtures, launcher protections, six exports passed. All six focused tests passed again against verified installed modules. Documentation-only follow-up CI remains pending. No stable 1.0 release; full real-production-site comparisons and remaining text/JS coverage cases stay open.
+
+## Final exact-input matrix: 297 paired routes
+
+All four durable batches finished without a stop reason. The read-only matrix audit verified SQLite quick_check and empty pending/leased queues for all four, manifest equality, exact URL sets, and independently cross-checked the aggregate. The paired delta helper verifies both audited snapshot hashes and compares actual parent field values. Original dev.8 result retained. New final result SHA-256 82a25f1c50834275e0ce337e28188f3dbd5f90f66ef1c5a33474f32bb969c77f.
+
+| Batch | Pages | Complete | Partial | Root field matches | Frame matches | Fixture attempts | Seconds |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 75 | 71 | 4 | 750/750 | 75/75 | 1517 | 220.531 |
+| 2 | 75 | 63 | 12 | 750/750 | 72/75 | 1531 | 246.094 |
+| 3 | 75 | 66 | 9 | 750/750 | 75/75 | 1531 | 247.469 |
+| 4 | 72 | 59 | 13 | 720/720 | 71/72 | 1475 | 209.328 |
+| Total | 297 | 259 | 38 | 2970/2970 | 293/297 | 6054 | 923.422 |
+
+All 297 verified parent captures and route-specific JS approvals; all 254 previous complete captures remain complete, five partial become complete and 38 remain partial. No actual parent field value changed. All 259 complete captures match clean ready references. 272 of 276 independently ready routes have observed production canvas/SVG. Frame transitions: 284 match->match, nine mismatch->match, three mismatch->mismatch, one match->mismatch. Three persistent mismatches are deliberate DTD SVG denials. The new scatter-weibo difference occurred on a previously partial route: both full runs recorded the same app exception (Cannot read properties of undefined (reading regions)), no blocked/denied dependencies, five replay passes and 20 dependency requests; old one canvas vs new zero. On two repeat trials per verified installed runtime with the same archived route/profile, both versions observed one canvas and the same exception, no blocked/denied dependencies, partial classification. The initial diagnostic harness imported modules from the wrong checkout; it failed and is excluded. Corrected harness verifies installed module paths before replay. The one new full-matrix structural discrepancy was not reproduced; retain it in statistics, do not infer deterministic engine regression or claim it resolved. No frame pixel equality claim.
+
+26 pages have JS errors (including app exceptions); 34 blocked script and six blocked XHR occurrences. Denial counts: dependency_unavailable 31, out_of_scope 7, svg_data_body 3. No broadening of browser network. Full replay time includes concurrent tests/cache experiment/install and different dependency work; not a competitive throughput comparison. All raw data retained outside Git. Snapshot hashes:
+
+- batch 1 42348f2f1b561244404709c61b4386422a604d8c5ed0edffa9ae8c1e8721a9c1
+- batch 2 4adb955f8bdcb3c092fd4f14b1387dc35d836560cdfb414d64466c742fc98e47
+- batch 3 7a8a56893776f444dd06b3de40ba2c9d2caa87aa2e8ff70cd1ced7d2a222666b
+- batch 4 0b0217a5273ca973d251ec72e9b30d70751f181ed2b74b92083894d449efefaf
+
+Reproduce paired delta: experiments/echarts_matrix_delta.py --before .../matrix-dev8 --after .../matrix-dev9 --before-audit .../matrix-dev8-audit-final.json --after-audit .../matrix-dev9-audit-final.json --output .../delta.json.
+
+Cache A/B saved result SHA-256 874f1e8b22e91664e0ef5c2edc9a102f36696cba47b9b43f37034c851145a69a. Both SQLite quick_check pass; 363 asset reservations in each, 288 reused with cache on, 25 render_data reservations each, zero reused. Existing cache reduces mock requests under the explicit public freshness envelope, not necessarily live wall time. Next P3 measurement: prior dev.8 recorded 1243 replay passes; nominal 0.75s fixed dwell totals 932.25 lane-seconds (not measured phase wall time). Profile dwell, context creation, serialization and parser costs before changing replay scheduling. P2 representative production-site gate remains open, including outstanding text and dependency coverage limitations.
