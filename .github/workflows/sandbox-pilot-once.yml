@@ -1,13 +1,13 @@
 name: One-shot public sandbox pilot
 on:
   pull_request:
-    types: [opened]
+    types: [synchronize]
     branches: [main]
 permissions:
   contents: read
 jobs:
   sandbox:
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'dev/1.0-sandbox-pilot'
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'dev/1.0-sandbox-pilot' && github.event.before == '5d77571ea7d6b2ff74294c339c4ed8886a6775e3'
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -19,6 +19,8 @@ jobs:
           python-version: '3.11'
       - name: Install experiment dependencies
         run: python -m pip install -r requirements.txt scrapy==2.20.0
+      - name: Verify harness without network
+        run: python -B -m unittest -v test_web_scraping_dev_pilot
       - name: Collect bounded public sandbox once
         run: python -B experiments/web_scraping_dev_pilot.py collect --live --root "$RUNNER_TEMP/sandbox-corpus"
       - name: Replay identical responses offline
