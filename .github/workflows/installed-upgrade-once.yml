@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   installed-upgrade:
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'dev/0.6-robots-crawl-delay' && github.event.before == '05a52ccaf85f526442683d2f9dbff4b9c7c22e20'
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'dev/0.6-robots-crawl-delay' && github.event.before == '4e494c294eb02fdfbd350889ef0485ce3f415a22'
     runs-on: windows-latest
     timeout-minutes: 20
     strategy:
@@ -42,6 +42,8 @@ jobs:
           if (Test-Path $base) { throw 'Expected a new acceptance directory' }
           New-Item -ItemType Directory -Path $base | Out-Null
           python --version
+          python -m pip install -r candidate/requirements.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Build dependencies unavailable' }
           if ((git -C candidate rev-parse HEAD) -ne $env:EXPECTED_HEAD) { throw 'Candidate checkout mismatch' }
           if ((git -C previous rev-parse HEAD) -ne 'a48f3daa567af978c52d016090c3dfb9553c70ef') { throw 'Previous checkout mismatch' }
           foreach ($name in @('previous','candidate')) {
