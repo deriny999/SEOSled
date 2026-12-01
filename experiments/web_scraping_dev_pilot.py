@@ -220,6 +220,7 @@ def map_reference(body):
 
 def replay(root, out):
     from scrapy.http import HtmlResponse
+    from lxml import etree
 
     manifest, corpus, independent_policy = load(root)
     out.mkdir(parents=True, exist_ok=False)
@@ -268,6 +269,10 @@ def replay(root, out):
     report = {"profile": asdict(profile), "rendering": "static_html", "tasks": tasks, "links": edges}
     comparison = review(report, {"rows": rows}, sample)
     write_json(out / "comparison.json", comparison)
+    print(json.dumps({"stage": "page_comparison", "observed_pages": len(observations),
+                      "population": comparison["population"], "field_counts": comparison["field_counts"],
+                      "all_value_difference_count": len(comparison["all_value_differences"]),
+                      "cases": cases}, ensure_ascii=True), flush=True)
 
     maps = {}
     for url in manifest["requested_sitemaps"]:
@@ -285,9 +290,33 @@ def replay(root, out):
                 expected = Counter(key(urljoin(url, u)) for u in locations)
                 m.update(reference_kind=kind, reference_entries=len(locations), native_entries=sum(actual.values()),
                          match=obs.reason == kind and actual == expected)
-            except (ValueError, OSError) as exc:
+            except etree.XMLSyntaxError:
+                # A malformed sitemap is an observation, not a harness crash.
+                # Keep invalid syntax separate from valid entry comparisons.
+                m.update(reference_state="invalid_xml",
+                         rejection_matches=obs.reason == "invalid_sitemap")
+            except (ValueError, OSError, EOFError) as exc:
                 m.update(reference_unavailable=type(exc).__name__)
         maps[path] = m
+    print(json.dumps({"stage": "sitemap_comparison", "sitemaps": maps}), flush=True)
+
+    # Probe the actual durable scheduler against the saved robots policy;
+    # no network and no implicit relaxation of declared politeness.
+    declared_delay = independent_policy.crawl_delay(TOKEN)
+    pacing = {"configured_interval": 1.0, "declared_delay": declared_delay}
+    with Crawl(out / "pacing.sqlite", Profile(SEED, product_token=TOKEN, mode="list",
+               entry_urls=(absolute("/slow-section/page/1"),), request_interval=1.0,
+               max_attempts=1, max_discovered=20, lease_seconds=90)) as crawl:
+        first, _ = crawl.claim(1000.0)
+        if first is None or first.kind != "robots":
+            raise RuntimeError("pacing probe did not reserve robots first")
+        crawl.finish(first, corpus[ROBOTS], 1000.1)
+        second, due = crawl.claim(1001.0)
+        pacing.update(page_reserved_at_one_second=second is not None and second.kind == "page",
+                      next_due_seconds=None if due is None else due - 1000.0)
+        if declared_delay is not None and declared_delay > 1:
+            pacing["declared_delay_enforced_at_probe"] = second is None and due is not None and due >= 1000.0 + declared_delay
+    print(json.dumps({"stage": "pacing_probe", **pacing}), flush=True)
 
     # List mode intentionally follows redirects. Exclude entries with an
     # uncaptured same-origin destination (including their predecessors),
@@ -321,7 +350,7 @@ def replay(root, out):
                "robots_blocked": len(manifest["blocked"]), "population": comparison["population"],
                "field_counts": comparison["field_counts"], "all_value_counts": comparison["all_value_counts"],
                "all_value_difference_count": len(comparison["all_value_differences"]),
-               "cases": cases, "sitemaps": maps,
+               "cases": cases, "sitemaps": maps, "pacing_probe": pacing,
                "list_replay": {"requested": len(requested), "omitted_uncaptured_redirects": len(omitted),
                                "saved_pages": len(replay_tasks), "network_calls": 0,
                                "fixture_attempts": len(calls), "stop_reason": run.stop_reason,
