@@ -238,7 +238,8 @@ def render_page(crawl,claim,response,fetch,*,deadline_seconds,max_requests,stop_
              "wait_seconds":profile.render_wait,"browser_executable":None,
              "user_agent":getattr(fetch,"user_agent",profile.product_token),
              "accessibility":False,"full_crawl":True,
-             "data_urls":[_wire_url(url) for url in profile.render_data_urls]}
+             "data_urls":[_wire_url(url) for url in profile.render_data_urls],
+             "script_data_urls":[_wire_url(url) for url in profile.render_script_data_urls]}
     try:
         declared,icons,truncated=_declared_media_urls(claim.url,response)
         payload["icon_urls"]=sorted(icons)

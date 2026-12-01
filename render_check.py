@@ -412,6 +412,15 @@ def _asset_url_reason(page_url, url, resource_type, declared_images=frozenset())
     return ""
 
 
+def _valid_script_data_body(body):
+    # A declared JS MIME is necessary, not sufficient. Reject empty, binary
+    # or clearly HTML responses. This is not a JS validator; execution stays
+    # in the existing isolated Chromium worker.
+    if not body or b"\0" in body:return False
+    try:text=body.decode("utf-8-sig").lstrip()
+    except UnicodeError:return False
+    return bool(text) and not text.startswith("<")
+
 def _dependency_order(item):
     # Stable sort inside one discovery pass. Do not infer actual SEO impact
     # or authorize a request here: all candidates still pass parent checks.
@@ -506,10 +515,17 @@ def _render_with_assets(payload, policy, budget, declared_images=frozenset(), *,
                 continue
             data_request = (payload.get("full_crawl") is True and resource_type in {"fetch","xhr"}
                             and url in set(payload.get("data_urls",[])))
+            script_data_request=(full_crawl and resource_type in {"fetch","xhr"}
+                                 and url in set(payload.get("script_data_urls",[])))
+            if script_data_request:
+                row["approval_type"]="script_data"
+            elif data_request:
+                row["approval_type"]="json"
             icon_request=(resource_type=="other" and url in approved_icons and isinstance(url,str)
                           and origin(url)==origin(payload["document"]["url"])
                           and urlsplit(url).path.lower().endswith(".ico"))
-            reason = ("" if (data_request and origin(raw_url)==origin(payload["document"]["url"])) or icon_request
+            reason = (_asset_url_reason(payload["document"]["url"],raw_url,"script") if script_data_request
+                      else "" if (data_request and origin(raw_url)==origin(payload["document"]["url"])) or icon_request
                       else _asset_url_reason(payload["document"]["url"], raw_url, resource_type, declared_images))
             if not reason and not policy.can_fetch(raw_url):
                 reason = "robots"
@@ -525,7 +541,7 @@ def _render_with_assets(payload, policy, budget, declared_images=frozenset(), *,
                 reason = "asset_bytes_limit"
             if not reason:
                 attempts += 1
-                kind=("render_data" if data_request else "render_asset") if payload.get("full_crawl") else "asset"
+                kind=("render_data" if data_request or script_data_request else "render_asset") if payload.get("full_crawl") else "asset"
                 response, transport_error = budget.get(kind, raw_url)
                 if response is None or transport_error:
                     reason = transport_error or "fetch_error"
@@ -538,9 +554,13 @@ def _render_with_assets(payload, policy, budget, declared_images=frozenset(), *,
                     reason = "asset_bytes_limit"
                 elif data_request and response.header("content-type").split(";",1)[0].strip().lower() not in {"application/json","application/ld+json"}:
                     reason = "data_content_type"
+                elif script_data_request and response.header("content-type").split(";",1)[0].strip().lower() not in _ASSET_TYPES["script"][1]:
+                    reason = "script_data_content_type"
+                elif script_data_request and not _valid_script_data_body(response.body):
+                    reason = "script_data_body"
                 elif icon_request and response.header("content-type").split(";",1)[0].strip().lower() not in icon_types:
                     reason = "asset_content_type"
-                elif not data_request and not icon_request and response.header("content-type").split(";", 1)[0].strip().lower() not in _ASSET_TYPES[resource_type][1]:
+                elif not data_request and not script_data_request and not icon_request and response.header("content-type").split(";", 1)[0].strip().lower() not in _ASSET_TYPES[resource_type][1]:
                     reason = "asset_content_type"
                 else:
                     entry = _entry(raw_url, response)
@@ -864,6 +884,7 @@ def _worker(payload, shared_browser=None):
     extended = payload.get("mode") == "browser"
     full_crawl = payload.get("full_crawl") is True
     allowed_data = set(payload.get("data_urls",[])) if full_crawl else set()
+    if full_crawl:allowed_data.update(payload.get("script_data_urls",[]))
     allowed_icons = set(payload.get("icon_urls",[])) if full_crawl else set()
     rendered_html = None
     capture = None

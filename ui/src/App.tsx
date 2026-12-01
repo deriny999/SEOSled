@@ -78,11 +78,12 @@ function CrawlForm({site,busy,onSave,onStart}:{site:Site;busy:boolean;onSave:(c:
   const [entry,setEntry]=useState(site.defaults.entry_urls.join("\n"));
   const [maps,setMaps]=useState(site.defaults.sitemap_urls.join("\n"));
   const [dataUrls,setDataUrls]=useState((site.defaults.render_data_urls||[]).join("\n"));
+  const [scriptDataUrls,setScriptDataUrls]=useState((site.defaults.render_script_data_urls||[]).join("\n"));
   const [expanded,setExpanded]=useState(false);
   const [fileError,setFileError]=useState("");
   const set=<K extends keyof Config>(key:K,value:Config[K])=>setConfig(c=>({...c,[key]:value}));
   const final=():Config=>({...config,max_document_bytes:config.rendering==="javascript"?2*1024*1024:config.max_document_bytes??2*1024*1024,concurrency:config.rendering==="javascript"||(config.max_document_bytes??0)>2*1024*1024?Math.min(2,config.concurrency??1):config.concurrency??1,entry_urls:entry.split(/\r?\n/).map(x=>x.trim()).filter(Boolean),sitemap_urls:config.mode==="list"?[]:maps.split(/\r?\n/).map(x=>x.trim()).filter(Boolean),probe_sitemap:config.mode==="list"?false:config.probe_sitemap,
-    render_data_urls:dataUrls.split(/\r?\n/).map(x=>x.trim()).filter(Boolean)});
+    render_data_urls:dataUrls.split(/\r?\n/).map(x=>x.trim()).filter(Boolean),render_script_data_urls:scriptDataUrls.split(/\r?\n/).map(x=>x.trim()).filter(Boolean)});
   async function loadList(file?:File) {
     if(!file)return;
     setFileError("");
@@ -120,7 +121,8 @@ function CrawlForm({site,busy,onSave,onStart}:{site:Site;busy:boolean;onSave:(c:
       <label>Ожидание DOM, секунд<input type="number" min="0" max="10" step=".25" value={config.render_wait??1} onChange={e=>set("render_wait",+e.target.value)}/></label>
       <label>Зависимостей на страницу<input type="number" min="0" max="100" value={config.render_max_requests??40} onChange={e=>set("render_max_requests",+e.target.value)}/></label></div>
       <label>Разрешённые точные JSON GET URL (необязательно, по одному в строке)<textarea rows={2} value={dataUrls} onChange={e=>setDataUrls(e.target.value)} placeholder="/api/public-data"/></label>
-      <p className="muted small">Только явно разрешённые адреса того же origin, без авторизации и изменений состояния. Не добавляй endpoints выполнения действий. Все остальные fetch/XHR блокируются.</p></div>}
+      <label>Разрешённые JS-файлы для fetch/XHR GET (эксперимент, точные URL)<textarea rows={2} value={scriptDataUrls} onChange={e=>setScriptDataUrls(e.target.value)} placeholder="/scripts/public-module.js"/></label>
+      <p className="muted small">Только явно разрешённые адреса того же origin, без авторизации и изменений состояния. JS — только .js/.mjs с подходящим MIME; не добавляй endpoints выполнения действий. Все остальные fetch/XHR блокируются. Изменение списка требует нового обхода.</p></div>}
     {config.mode==="list"&&<><label>Адреса для проверки<textarea rows={5} required value={entry} onChange={e=>setEntry(e.target.value)} placeholder="/page-1&#10;/page-2"/></label><label>Импорт TXT или CSV<input type="file" accept=".txt,.csv" onChange={e=>void loadList(e.target.files?.[0])}/></label>{fileError&&<p className="error">{fileError}</p>}</>}
     <button type="button" className="link-button" onClick={()=>setExpanded(x=>!x)}>{expanded?"Скрыть":"Расширенные настройки"}</button>
     {expanded&&<div className="advanced">

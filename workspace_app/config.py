@@ -98,7 +98,7 @@ def make_config(seed: str, options: dict | None = None) -> dict:
         "request_interval": 1.05, "timeout_seconds": 10.0, "max_attempts": 3, "max_discovered": 25000,
         "max_requests": 100000, "max_seconds": 86400, "max_asset_bytes": DEFAULT_ASSET_BYTES,
         "max_pages":None,"max_assets":None,
-        "rendering":"static","render_strategy":"full","render_timeout":60.0,"render_wait":1.0,"render_max_requests":40,"render_data_urls":[],
+        "rendering":"static","render_strategy":"full","render_timeout":60.0,"render_wait":1.0,"render_max_requests":40,"render_data_urls":[],"render_script_data_urls":[],
         "analysis_profile": "standard", "reuse_connections": True, "reuse_responses": True,
         "concurrency":1, "max_document_bytes":MAX_DOCUMENT_BYTES,
     }
@@ -132,6 +132,22 @@ def make_config(seed: str, options: dict | None = None) -> dict:
             raise ValueError("approved JSON URLs must stay on the selected origin")
         approved.append(value)
     config["render_data_urls"]=list(dict.fromkeys(approved))
+    if not isinstance(config["render_script_data_urls"],list) or len(config["render_script_data_urls"])>100:
+        raise ValueError("render_script_data_urls must contain up to 100 exact URLs")
+    scripts=[]
+    for url in config["render_script_data_urls"]:
+        if not isinstance(url,str) or not url or len(url)>4096 or "#" in url or "\\" in url or any(c.isspace() for c in url) or has_url_controls(url):
+            raise ValueError("invalid approved script data URL")
+        value=resolve_reference(seed,url)
+        if origin(value)!=origin(seed) or not urlsplit(value).path.lower().endswith((".js",".mjs")):
+            raise ValueError("approved script data URLs must be exact same-origin .js/.mjs files")
+        scripts.append(value)
+    config["render_script_data_urls"]=list(dict.fromkeys(scripts))
+    if scripts:
+        from render_check import _wire_url
+        script_wire={_wire_url(url) for url in scripts}
+        if "" in script_wire or script_wire.intersection(_wire_url(url) for url in approved):
+            raise ValueError("overlapping or invalid typed dependency URLs")
     for name in ("resources", "probe_sitemap", "canonical_targets", "page_first", "reuse_connections", "reuse_responses"):
         if type(config[name]) is not bool:
             raise ValueError(name + " must be boolean")
@@ -180,7 +196,7 @@ def profile_for(seed: str, config: dict) -> Profile:
         max_pages=config.get("max_pages"),max_assets=config.get("max_assets"),
         rendering=config.get("rendering","static"),render_strategy=config.get("render_strategy","full"),render_timeout=config.get("render_timeout",60.0),
         render_wait=config.get("render_wait",1.0),render_max_requests=config.get("render_max_requests",40),
-        render_data_urls=tuple(config.get("render_data_urls",[])),concurrency=config.get("concurrency",1),
+        render_data_urls=tuple(config.get("render_data_urls",[])),render_script_data_urls=tuple(config.get("render_script_data_urls",[])),concurrency=config.get("concurrency",1),
         max_document_bytes=config.get("max_document_bytes",MAX_DOCUMENT_BYTES),
     )
 

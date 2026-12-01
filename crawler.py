@@ -117,6 +117,7 @@ class Profile:
     render_wait: float = 1.0
     render_max_requests: int = 40
     render_data_urls: tuple[str,...] = ()
+    render_script_data_urls: tuple[str,...] = ()
     render_strategy: str = "full"
     concurrency: int = 1
     max_document_bytes: int = MAX_DOCUMENT_BYTES
@@ -748,6 +749,17 @@ class Crawl:
                 or any(not isinstance(url,str) or origin(url)!=self.origin or "#" in url or "\\" in url
                        for url in profile.render_data_urls)):
             raise ValueError("invalid rendering profile")
+        scripts=profile.render_script_data_urls
+        if (not isinstance(scripts,(tuple,list)) or len(scripts)>100 or
+                any(not isinstance(url,str) or not url or len(url)>4096 or origin(url)!=self.origin
+                    or "#" in url or "\\" in url or any(c.isspace() for c in url)
+                    or not urlsplit(url).path.lower().endswith((".js",".mjs")) for url in scripts)):
+            raise ValueError("invalid approved script data URLs")
+        if scripts:
+            from render_check import _wire_url
+            approved_scripts={_wire_url(url) for url in scripts}
+            if "" in approved_scripts or approved_scripts.intersection(_wire_url(url) for url in profile.render_data_urls):
+                raise ValueError("overlapping or invalid typed dependency URLs")
         if profile.rendering=="javascript" and profile.lease_seconds<profile.render_timeout+15:
             raise ValueError("lease must include the bounded rendering deadline")
         if type(profile.concurrency) is not int or not 1<=profile.concurrency<=8:
@@ -1023,6 +1035,7 @@ class Crawl:
                 old_profile.setdefault("render_wait",1.0)
                 old_profile.setdefault("render_max_requests",40)
                 old_profile.setdefault("render_data_urls",[])
+                old_profile.setdefault("render_script_data_urls",[])
                 old_profile.setdefault("concurrency",1)
                 old_profile.setdefault("max_document_bytes",MAX_DOCUMENT_BYTES)
                 current = json.loads(profile_data)
@@ -1379,7 +1392,7 @@ class Crawl:
                 return None,None,"render_request_budget"
             if kind=="render_data":
                 from render_check import _wire_url
-                if _wire_url(url) not in {_wire_url(value) for value in self.profile.render_data_urls}:
+                if _wire_url(url) not in {_wire_url(value) for value in (*self.profile.render_data_urls,*self.profile.render_script_data_urls)}:
                     return None,None,"data_url_not_approved"
             run=self.db.execute("SELECT ready_at,recovery_state,recovery_pause_until FROM run WHERE id=1").fetchone()
             if run["recovery_state"]!="normal":
