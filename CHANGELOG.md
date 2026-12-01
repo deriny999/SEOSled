@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0-dev.6
+
+- Retain main/article text regions across malformed repeated HTML document roots and recover non-whitespace head data outside protected markup.
+- Eight fewer differing WCXB snapshots under the corrected reference, no new compared discrepancies.
+- Initial three-route offline Apache ECharts application replay records JS dependency limitations; no network policy change or claim of complete rendering. See docs/content-scope-06.md and docs/real-js-archive-pilot.md.
+
 ## 0.6.0-dev.5
 
 - Recover source content after an omitted HTML head end without exposing inactive/raw markup; keep XHTML behavior unchanged.

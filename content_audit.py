@@ -214,6 +214,12 @@ class _ContentParser(SourceHTMLParser):
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         attrs = source_attributes(self, attrs, tag)
+        # Repeated document-root tokens in body content must not create
+        # a new source text scope. This targeted recovery retains the
+        # existing root attributes; it does not emulate DOM attribute merging.
+        if (self.html_syntax and tag in {"html","body"} and self.open_tags.get(tag)
+                and not any(self.open_tags.get(t) for t in self._HEAD_BOUNDARIES)):
+            return
         # In HTML an omitted </head> must not suppress the real body.
         # Close the explicitly open head on a non-head start, except inside
         # protected/raw/inactive markup. Do not apply HTML recovery to XHTML.
@@ -285,12 +291,22 @@ class _ContentParser(SourceHTMLParser):
 
     def handle_endtag(self, tag: str) -> None:
         super().handle_endtag(tag)
+        # HTML body/html end tokens change insertion mode rather than
+        # popping the open body tree. Preserve descendant text regions
+        # for later source tokens, including malformed repeated body tags.
+        if (self.html_syntax and tag in {"html","body"}
+                and not any(self.open_tags.get(t) for t in self._HEAD_BOUNDARIES)):
+            return
         if tag in {"h1","h2","h3","h4","h5","h6"}:
             self._close({"h1","h2","h3","h4","h5","h6"},frozenset({"template","table","td","th","html"}))
         elif tag not in self._VOID:
             self._close({tag})
 
     def handle_data(self, data: str) -> None:
+        # Non-space character data can implicitly terminate HTML head.
+        # Never expose title/script/style/template/foreign/noscript text.
+        if self.html_syntax and data.strip(" \t\r\n\f"):
+            self._close({"head"},self._HEAD_BOUNDARIES)
         frame = self.stack[-1] if self.stack else {"suppressed": False, "heading_skip": False,
             "main": False, "article": False, "heading": None}
         if not frame["suppressed"]:
