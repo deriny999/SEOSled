@@ -1,5 +1,7 @@
 # P2 independent SiteOne comparison ? real saved catalog
 
+**Follow-up (2026-12-02):** [full SiteOne commerce source comparison](siteone-scale-1.0.md) completed on all 2274 archived pages. Earlier SiteOne scale-pending statements below are historical. Other declared limitations remain.
+
 2026-12-01. Engine 0.6.0-dev.11, integrated main 2578f2470d17cad8b2a51c168b4ce5e4c8fa3f7b. Operator Windows device reconnected; native install/upgrade acceptance completed on Python 3.14.7 (see crawl-delay-06.md).
 
 ## Scope

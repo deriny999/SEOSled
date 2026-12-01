@@ -1,5 +1,7 @@
 # P2 — full sealed Vendure source acceptance (closed within declared scope)
 
+**Follow-up (2026-12-02):** [full SiteOne commerce source comparison](siteone-scale-1.0.md) completed on all 2274 archived pages. Earlier SiteOne scale-pending statements below are historical. Other declared limitations remain.
+
 2026-12-01. Integrated engine 0.6.0-dev.13 at f479575dc34fbb78aa420e5fdaa78ec994ac18c4 (PR #33 merged after Windows/Linux CI 46734371469). This is an experiment-only evidence follow-up.
 
 ## Execution prerequisite resolved
