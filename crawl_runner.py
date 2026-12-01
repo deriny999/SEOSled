@@ -111,10 +111,14 @@ def run_crawl(crawl: Crawl, fetch, *, max_requests: int, deadline: float,
                     requests+=extra_requests
                     reused+=extra_reuse
                 completed_at = wall_clock()
+                deadline_reached = False
+                def next_clock():
+                    nonlocal deadline_reached
+                    deadline_reached = monotonic_clock() >= deadline
+                    return None if deadline_reached else wall_clock()
                 if coalesce and requests + main_request < max_requests:
                     reserved, _ = crawl.finish_and_claim(
-                        [(claim, response, completed_at)],
-                        clock=lambda: wall_clock() if monotonic_clock() < deadline else None)
+                        [(claim, response, completed_at)], clock=next_clock)
                 else:
                     crawl.finish(claim, response, completed_at)
                 reused += int(response.reused_from is not None)
@@ -122,6 +126,9 @@ def run_crawl(crawl: Crawl, fetch, *, max_requests: int, deadline: float,
                 processed += 1
                 if on_progress is not None:
                     emit()
+                if deadline_reached:
+                    reason = "time_budget"
+                    break
             elif next_poll is None:
                 break
             elif next_poll - now >= remaining:
