@@ -1,5 +1,7 @@
 # P2 commerce scale capture and source-DOM adjudication
 
+**Follow-up:** the full sealed source and durable acceptance was executed successfully. See [verified full results](vendure-scale-acceptance-1.0.md). The earlier blockers below are historical; hydrated JS remains open.
+
 2026-12-01. Engine 0.6.0-dev.11, tested integrated source d0a620e27822c2ffa45866d6f3c692fc4a6b09eb. PR #29 merged after successful Windows/Linux CI 46674451123. The two existing isolated Vendure user services remained active. No production service or operator installation changed.
 
 ## Sealed full commerce capture ? complete

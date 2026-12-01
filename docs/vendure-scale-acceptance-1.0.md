@@ -1,0 +1,53 @@
+# P2 — full sealed Vendure source acceptance (closed within declared scope)
+
+2026-12-01. Integrated engine 0.6.0-dev.13 at f479575dc34fbb78aa420e5fdaa78ec994ac18c4 (PR #33 merged after Windows/Linux CI 46734371469). This is an experiment-only evidence follow-up.
+
+## Execution prerequisite resolved
+
+The previous attempt to process the corpus was blocked by the remote client before execution. The official Desktop Commander support procedure clarified that this is not a server permissions error: https://desktopcommander.app/help/troubleshooting/tool-call-blocked-by-safety-checks . A subsequent unchanged command retry was accepted and reached the server. Its initial Git clone failed with a TLS connection reset through the configured proxy. Read-only direct Git query returned the exact accepted main commit. A separate checkout and Python 3.12.3 virtual environment were then created using the working public Git/PyPI route on a per-command basis, with no global proxy, TLS verification, security settings, privileged access, or existing services changed. Scrapy 2.20.0, lxml 6.2.1 and pinned core requirements installed; pip check passed. One initial shell quoting error was corrected before any setup ran. The capture was not copied or collected again. Intermittent client checks may recur; use the supported unchanged-retry/review procedure rather than altering the command to evade it.
+
+## Verified full source and durable acceptance
+
+Actual `experiments/vendure_local_acceptance.py --case scale` ran directly on the authorized Ubuntu host holding the immutable corpus. Verified all 2274 body hashes and exact manifest SHA-256 c1486d330170c5bdb58e54f26c127f633f777b60f4641dbf09e411e029c3427a (367286538 bytes). All ten route strata, both locales and both known-missing controls verified. No actual network fetch in the comparative source/replay stages.
+
+| Stratum | Responses |
+|---|---:|
+| Product | 2108 |
+| Home | 2 |
+| Collection | 18 |
+| Collection pagination | 54 |
+| Collection sort | 36 |
+| Search pagination | 14 |
+| Search term | 8 |
+| Facet | 24 |
+| Combined facets | 8 |
+| Known missing | 2 |
+| Total | 2274 |
+
+| Acceptance metric | Verified result |
+|---|---:|
+| Shared HTML URL identities | 2274/2274 |
+| HTTP status, first Title, Description, H1 (each) | 2274/2274 |
+| Full metadata field families (seven) | 15918/15918 |
+| Same-origin anchor occurrences | 59120/59120 |
+| Pages with matching anchor multisets | 2274/2274 |
+| Shared unique requested link pairs | 38322/38322 |
+| Extra URL identities, different full-value or link checks | 0 |
+| First applicable HTML canonical projection | 58 matched, 2216 unavailable |
+| First generic meta robots projection | 2274 unavailable |
+| Unavailable full-value/link checks | 0 |
+| Durable List attempts | 2275 (2274 pages + synthetic robots) |
+| SQLite integrity / foreign-key errors | ok / 0 |
+| Known missing soft404 candidates | 2/2 |
+| Additional soft404 candidates | 0 |
+| Receipt state | matched_within_declared_scope |
+
+The seven full-value families are Title, Description, H1, generic meta robots, X-Robots-Tag, applicable HTML canonical and HTTP canonical; matching empty lists are distinct from absent evidence. The first-field comparator deliberately withholds non-head canonical and agent-scoped robots cases; these are not counted as comparable first-value matches. All recorded HTTP responses were 200. This is an identical-source static List comparison, not independent live transport, full Spider graph discovery, hydration parity or search index verification.
+
+Actual source processing 71.027 s, durable processing 69.675 s; combined 140.702 s, invocation completed 142.22 s. Receipt SHA-256 a9fec15b983afd83e8f50359b142bf141cba7cdd810b8d86f538cb441c34492f, source summary ea0fb9357a7e55c13b8981f5d3bdfa68bcc125e82318023a66620f0f1794a134, durable summary c2c72f7690f60ac0ce7d7af54f77c41025c15abedf1f3fb839a2b7065ecf564a. Outputs remain private on the lab host; no raw capture or local host identifier committed. Both commerce services still active after the run.
+
+## Technical observations requiring separate interpretation
+
+Canonical declarations: 2216 body-only (all 2108 product routes and 108 collection/pagination/sort routes); two head declarations on locale home routes; 56 routes without canonical. Generic noindex observed on 56 search/facet/missing routes. Durable rule results: HTTP 2274 PASS; possible soft404 2272 PASS and 2 FAIL; H1 missing 2272 PASS and 2 FAIL; canonical missing 2 PASS and 2272 FAIL; canonical invalid 58 PASS and 2216 FAIL; canonical conflict 2274 PASS; two canonical targets UNKNOWN. The generic noindex rule is not an automatic indexing error and the soft404 pattern is not a verified Google index status.
+
+Next.js documents streaming metadata after initial UI and disabling it for HTML-limited User-Agents, as well as differing 200/404 status for streamed/non-streamed notFound() responses. See https://nextjs.org/docs/app/api-reference/functions/generate-metadata , https://nextjs.org/docs/app/api-reference/config/next-config-js/htmlLimitedBots and https://nextjs.org/docs/app/api-reference/file-conventions/not-found . Preserve raw source placement; do not infer search-engine rejection or silently relax canonical rules. A controlled local User-Agent comparison is the next evidence step, then actual hydrated DOM with safe dependencies. The full 2274-page source and durable acceptance blocker is closed; hydrated commerce JS, complete graph/independent SiteOne scale and representative authorized production-site P2 gates remain open.

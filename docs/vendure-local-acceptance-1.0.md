@@ -1,5 +1,7 @@
 # P2 — portable acceptance of the sealed commerce corpus
 
+**Follow-up:** the full sealed source and durable acceptance was executed successfully. See [verified full results](vendure-scale-acceptance-1.0.md). The earlier blockers below are historical; hydrated JS remains open.
+
 2026-12-01. Runtime 0.6.0-dev.12. Integrated base fc2720dcc50cbaa14bb80f52e1a52f08b4b9febe (PR #31, Windows/Linux CI 46706354928). Experiment-only follow-up; no production parser, scheduler, network security, application version or dependencies changed.
 
 ## Complete local runner
