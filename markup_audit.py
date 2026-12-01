@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from html.parser import HTMLParser
+from html_source import source_attributes
 import json
 import re
 from urllib.parse import urlsplit
@@ -270,6 +271,7 @@ class _MarkupParser(HTMLParser):
         self.script: tuple[list[str], dict] | None = None
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attrs = source_attributes(self, attrs)
         if tag in {"template", "svg", "math", "noscript", "iframe", "noembed", "noframes"}:
             self.blocked.append(tag)
             return

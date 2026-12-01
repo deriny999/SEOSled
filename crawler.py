@@ -15,6 +15,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import timezone
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
+from html_source import source_attributes
 from io import BytesIO
 from itertools import groupby
 from pathlib import Path
@@ -224,6 +225,7 @@ class PageParser(HTMLParser):
             self._close_in_scope({"option"}, {"select", "datalist"})
 
     def handle_starttag(self, tag, attrs) -> None:
+        attrs = source_attributes(self, attrs)
         self._implicitly_close(tag)
         # HTML uses the first occurrence of a duplicate attribute.
         attributes = {}
@@ -377,6 +379,7 @@ class _EncodingParser(HTMLParser):
         self.encodings: list[str] = []
 
     def handle_starttag(self, tag, attrs) -> None:
+        attrs = source_attributes(self, attrs)
         if tag != "meta":
             return
         attributes = {}

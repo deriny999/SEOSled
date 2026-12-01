@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0-dev.2
+
+- Preserve literal semicolonless named-reference prefixes in HTML attributes where the attribute-state rule requires it; prevent mutation of query parameters such as &reg=. Shared bounded start-tag correction, no new runtime dependency.
+- Independent WCXB archive: 2002 comparable snapshots, 30 corrected raw-anchor multisets, zero new discrepant snapshots; other differences remain open. See docs/wcxb-attribute-06.md.
+
 ## 0.6.0-dev.1
 
 - Opt-in immutable 4/8 MiB static page document limits, default 2 MiB. Separate role-aware HTTP limits, up to two lanes in extended mode, compatible legacy defaults, recheck and comparison guard.

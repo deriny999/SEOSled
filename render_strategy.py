@@ -7,6 +7,7 @@ remain unperformed. The default strategy is the existing full replay.
 from __future__ import annotations
 
 from html.parser import HTMLParser
+from html_source import source_attributes
 from urllib.parse import urlsplit
 from crawler import decode_document
 
@@ -35,6 +36,7 @@ class _Triage(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.tags=0
     def handle_starttag(self,tag,attrs):
+        attrs = source_attributes(self, attrs)
         self.tags+=1
         if self.tags>MAX_TRIAGE_TAGS:raise _Escalate("tag_budget")
         if tag in DYNAMIC_TAGS:raise _Escalate(DYNAMIC_TAGS[tag])
