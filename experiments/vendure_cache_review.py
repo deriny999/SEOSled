@@ -9,7 +9,6 @@ No live transport timing, browser cache change or permission expansion.
 from __future__ import annotations
 import argparse
 from collections import Counter
-from dataclasses import replace
 import hashlib,json,sys,time
 from pathlib import Path
 from urllib.parse import urlsplit

@@ -16,7 +16,7 @@ from experiments import vendure_browser_review as lab
 from crawler import Crawl
 from crawler_cli import VERSION
 from experiments.vendure_browser_review import (
-    documents,load_assets,production,compare,require,WAIT,dump,
+    documents,load_assets,production,compare,require,dump,
 )
 
 def digest(path):
