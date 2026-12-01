@@ -13,7 +13,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from crawler import Crawl,Profile,Response,origin
 from crawl_runner import run_crawl
 from crawler_cli import VERSION
-from experiments.vendure_local_acceptance import manifest_check
+from experiments.vendure_local_acceptance import manifest_check,CASES
 from render_check import _browser_executable,_ASSET_TYPES
 from url_resolution import normalize_retrieval_url
 
@@ -108,10 +108,68 @@ def select_pilot(rows):
     require(len({r["url"] for r in selected})==10,"pilot URL uniqueness")
     return selected
 
-def documents(root):
-    manifest_check(root.resolve(),"pilot")
-    m=json.loads((root/"manifest.json").read_bytes())
-    chosen=select_pilot(m["responses"])
+def select_scale(rows):
+    groups=defaultdict(list)
+    for row in rows:groups[(row["locale"],row["kind"])].append(row)
+    require(set(groups)=={(lang,kind) for lang in ("en","de") for kind in CASES["scale"]["strata"]},
+            "scale locale/stratum mismatch")
+    selected={}
+    for key,group in sorted(groups.items()):
+        group=sorted(group,key=lambda r:r["url"])
+        if key[1]=="product":
+            require(len(group)==1054,"unexpected product stratum")
+            group=[group[i*(len(group)-1)//16] for i in range(17)]
+        selected[key]=group
+    # Round robin: the first batch covers every route/locale stratum.
+    result=[group[i] for i in range(max(map(len,selected.values())))
+            for group in selected.values() if i<len(group)]
+    require(len(result)==len({r["url"] for r in result})==200,"scale sample size/identity")
+    require(Counter(r["locale"] for r in result)=={"en":100,"de":100},"locale balance")
+    return result
+
+def export_sample(corpus,out):
+    verified=manifest_check(corpus.resolve(),"scale")
+    raw=(corpus/"manifest.json").read_bytes()
+    source=json.loads(raw);rows=select_scale(source["responses"])
+    out.mkdir(parents=True,exist_ok=False);(out/"bodies").mkdir()
+    (out/"source-manifest.json").write_bytes(raw)
+    total=0
+    for r in rows:
+        b=(corpus/r["body"]).read_bytes()
+        require(sha(b)==r["sha256"] and len(b)==r["bytes"],"selected source body changed")
+        p=out/r["body"];require(p.parent==(out/"bodies") and not p.exists(),"sample body path")
+        p.write_bytes(b);total+=len(b)
+    sample={"source_manifest_sha256":verified["manifest_sha256"],"sample":len(rows),"bytes":total,"responses":rows}
+    dump(out/"sample-manifest.json",sample)
+    print(json.dumps({"sample":len(rows),"bytes":total,"strata":dict(Counter(r["kind"] for r in rows)),
+          "sample_manifest_sha256":sha((out/"sample-manifest.json").read_bytes())}),flush=True)
+
+def load_scale_sample(root,expected,batch):
+    raw=(root/"source-manifest.json").read_bytes()
+    require(sha(raw)==CASES["scale"]["sha"],"original manifest identity")
+    m=json.loads(raw);expected_rows=select_scale(m["responses"])
+    sample=(root/"sample-manifest.json").read_bytes()
+    require(sha(sample)==expected,"sample manifest identity")
+    subset=json.loads(sample)
+    require(subset["source_manifest_sha256"]==CASES["scale"]["sha"] and subset["responses"]==expected_rows
+            and subset["sample"]==200,"sample identity")
+    total=0
+    for r in expected_rows:
+        p=(root/r["body"]).resolve()
+        require(p.parent==(root/"bodies").resolve() and p.stat().st_size==r["bytes"] and r["bytes"]<=2*1024*1024,"sample body path/size")
+        require(sha(p.read_bytes())==r["sha256"],"sample body hash")
+        total+=r["bytes"]
+    require(total==subset["bytes"],"sample bytes")
+    require(type(batch) is int and 0<=batch<10,"batch index must be 0..9")
+    return expected_rows[batch*20:(batch+1)*20]
+
+def documents(root,case="pilot",sample_sha=None,batch=None):
+    if case=="pilot":
+        manifest_check(root.resolve(),"pilot")
+        m=json.loads((root/"manifest.json").read_bytes())
+        chosen=select_pilot(m["responses"])
+    else:
+        chosen=load_scale_sample(root,sample_sha,batch)
     result={}
     for r in chosen:
         b=(root/r["body"]).read_bytes()
@@ -256,22 +314,28 @@ def compare(docs,ref,report):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("mode",choices=("capture","review"))
+    p.add_argument("mode",choices=("capture","export-sample","review"))
     p.add_argument("--storefront",type=Path);p.add_argument("--assets",type=Path)
     p.add_argument("--asset-sha256");p.add_argument("--corpus",type=Path)
+    p.add_argument("--case",choices=("pilot","scale"),default="pilot");p.add_argument("--sample-sha256");p.add_argument("--batch",type=int)
     p.add_argument("--output",type=Path,required=True);p.add_argument("--live-local",action="store_true")
     a=p.parse_args()
     if a.mode=="capture":
         if not a.live_local or a.storefront is None:p.error("capture requires --live-local and --storefront")
         capture(a.storefront,a.output);return
-    if a.assets is None or a.corpus is None or not a.asset_sha256:p.error("review requires verified assets and pilot corpus")
-    docs=documents(a.corpus);assets,kinds=load_assets(a.assets,a.asset_sha256)
+    if a.mode=="export-sample":
+        if a.corpus is None:p.error("export-sample requires sealed full corpus")
+        export_sample(a.corpus,a.output);return
+    if a.assets is None or a.corpus is None or not a.asset_sha256:p.error("review requires verified assets and corpus")
+    if a.case=="scale" and (not a.sample_sha256 or a.batch is None):p.error("scale requires sample hash and batch")
+    docs=documents(a.corpus,a.case,a.sample_sha256,a.batch);assets,kinds=load_assets(a.assets,a.asset_sha256)
     a.output.mkdir(parents=True,exist_ok=False)
     ref,elapsed=reference(docs,assets,kinds,a.output)
     report,timing=production(docs,assets,a.output)
     rows,summary=compare(docs,ref,report)
     summary.update(engine=VERSION,scope="actual Next.js JavaScript; isolated offline same saved documents and bounded static assets; partial observations not completeness",
-                   asset_manifest_sha256=a.asset_sha256,reference_seconds=elapsed,production=timing)
+                   asset_manifest_sha256=a.asset_sha256,case=a.case,batch=a.batch,sample_manifest_sha256=a.sample_sha256,
+                   reference_seconds=elapsed,production=timing)
     dump(a.output/"rows.json",rows);dump(a.output/"summary.json",summary)
     print(json.dumps(summary,ensure_ascii=True),flush=True)
     print("summary_sha256",sha((a.output/"summary.json").read_bytes()),flush=True)
