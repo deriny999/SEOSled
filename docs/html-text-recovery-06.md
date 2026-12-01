@@ -36,6 +36,6 @@ Evidence SHA-256: baseline pages.jsonl 4d0e6636bab1947f1468fce833832b393d953347e
 
 ## Verification and remaining gate
 
-32 related tests passed. Full Windows Python 3.11.15 suite with actual Chromium and built UI: 387 tests, 386 passed, one skipped, zero failures. TypeScript/Vite build passed. Cross-platform CI and clean installed upgrade acceptance remain required for this checkpoint before merging.
+32 related tests passed. Full Windows Python 3.11.15 suite with actual Chromium and built UI: 387 tests, 386 passed, one skipped, zero failures. TypeScript/Vite build passed. Windows/Linux CI 46644767500 passed for runtime commit 3545c65254233559f0c064bae113939043ae9412. Clean installation and independent dev.9 -> dev.10 workspace upgrade passed, including immutable old artifacts and queues, new analysis/comparison, workflow retention, current-engine resume, static/full/adaptive fixtures, six exports and launcher checks (automatic port, safe conflict and duplicate-workspace handling, API authentication, cross-origin blocking, zero browser errors, no Node runtime requirement). Package SHA-256 4b6f3c948810fde3746c5dd50592e61b8e49c7bf66e1e52e4e735ed0495175e6. User installation untouched. Documentation-only follow-up CI pending.
 
 P2 remains open for representative authorized production sites, independent discovery/graph comparison, and representative JS coverage. Archived input checks do not establish full real-site crawler parity, live throughput, or zero HTML/DOM limitations.

@@ -4,7 +4,7 @@
 
 - Correct bounded malformed HTML text recovery for stray closing br tokens, direct nested anchors and a single intervening div, and out-of-scope closing li tokens.
 - Paired WCXB review: 2,002 documents, five text projections changed, all five now match independent Chromium. No other compared field changed. Original lxml and corrected reference differences remain explicit; 18/19 targeted Chromium triplets match, one scripting-mode difference is documented.
-- 386 of 387 tests passed with actual Chromium and built UI; one skipped. See docs/html-text-recovery-06.md. CI and installed acceptance pending.
+- 386 of 387 tests passed with actual Chromium and built UI; one skipped. See docs/html-text-recovery-06.md. Runtime CI and installed upgrade acceptance passed.
 
 ## 0.6.0-dev.9
 
