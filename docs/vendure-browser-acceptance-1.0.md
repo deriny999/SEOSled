@@ -1,5 +1,7 @@
 # P2 — actual isolated Next.js JavaScript pilot
 
+**Follow-up (2026-12-02):** [full SiteOne commerce source comparison](siteone-scale-1.0.md) completed on all 2274 archived pages. Earlier SiteOne scale-pending statements below are historical. Other declared limitations remain.
+
 2026-12-01. Integrated runtime 0.6.0-dev.13; main 68671d51ec235ae5f43f04dd9ffa8ae3a52be1a2 after PR #34, Windows/Linux CI 46738417102. This is experiment-only evidence, not a new runtime release.
 
 ## Execution environment and blocker
