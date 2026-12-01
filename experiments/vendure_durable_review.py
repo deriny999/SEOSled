@@ -60,7 +60,7 @@ def main():
     if integrity!="ok" or foreign_keys or result.stop_reason or not report["complete"] or len(calls)!=len(corpus)+1:
         raise RuntimeError("replay did not finish in its declared scope")
     audited=audit_report(report,profile="standard");rows=collect(report,audited)
-    selected=("http.page","index.noindex","meta.h1.missing","canonical.missing",
+    selected=("http.page","http.soft404_candidate","index.noindex","meta.h1.missing","canonical.missing",
               "canonical.invalid","canonical.conflict","canonical.target")
     checks={rid:dict(Counter(r["status"] for r in rows.values() if r["rule_id"]==rid)) for rid in selected}
     missing=[{"url":r["url"],"rule":r["rule_id"],"status":r["status"],"target":r.get("target")}

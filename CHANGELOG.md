@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0-dev.12
+
+- Add a conservative explicit missing-page pattern as a possible soft-404 review finding, keeping HTTP observations and actual index status separate. Registry version 3; old evidence remains immutable. Incomplete or ambiguous input stays unknown.
+- Native controls: both known missing Vendure product routes detected, no candidates among 52 other pilot routes and 1,195 archived catalog pages. Seven new focused tests. See docs/soft404-06.md.
+
 ## 0.6.0-dev.11
 
 - Honor supported declared Crawl-delay as a conservative per-origin pacing floor for pages, sitemaps, assets and browser dependencies. Keep RFC 9309 matching independent; preserve operator, retry and durable gates. Over-range selected delays fail closed with explicit evidence.
