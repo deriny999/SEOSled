@@ -60,6 +60,87 @@ def _redirect_chain(start: str, pages: dict[str, dict], redirects: dict[str, lis
         current = edge["target"]
 
 
+def redirect_outcomes(pages: dict[str, dict], links: list[dict]) -> dict[str, dict]:
+    """Compact, linear-time outcomes for every observed page redirect.
+
+    Unlike link-group chain previews, this covers direct List entries too.
+    Only already observed HTTP facts and saved edges are used. Each redirect
+    vertex is visited once; no full suffix chain is materialized per URL.
+    The observed_redirects count includes the last redirect in a loop or
+    invalid/unobserved-location chain, but not a nonredirect terminal page.
+    """
+    redirects = defaultdict(list)
+    for edge in links:
+        if edge.get("source_kind", "page") == "page" and edge["relation"] == "redirect":
+            redirects[edge["source"]].append(edge)
+    starts = {url for url, task in pages.items()
+              if _redirect_observed(task) and task["http_status"] in REDIRECTS}
+    memo = {}
+
+    def terminal(url):
+        task = pages.get(url)
+        if not _redirect_observed(task):
+            return {"outcome": "unobserved", "unobserved_url": url,
+                    "unobserved_state": task.get("state") if task else None,
+                    "unobserved_reason": task.get("reason") if task else None,
+                    "observed_redirects": 0}
+        if task["http_status"] not in REDIRECTS:
+            return {"outcome": "final_http", "final_url": url,
+                    "final_http_status": task["http_status"], "observed_redirects": 0}
+        raise ValueError("unexpected redirect terminal")
+
+    for start in starts:
+        if start in memo:
+            continue
+        current = start
+        path = []
+        positions = {}
+        while current in starts and current not in memo and current not in positions:
+            positions[current] = len(path)
+            path.append(current)
+            edges = redirects[current]
+            if len(edges) != 1:
+                reason = pages[current].get("reason")
+                outcome = ("ambiguous_location" if edges else
+                           "invalid_location" if reason in {"invalid_redirect", "redirect_invalid_location"}
+                           else "unobserved_location")
+                memo[current] = {"outcome": outcome, "terminal_redirect": current,
+                                 "observed_redirects": 1}
+                path.pop()
+                break
+            edge = edges[0]
+            target = edge["target"]
+            if edge.get("in_scope") is False or origin(target) != origin(current):
+                memo[current] = {"outcome": "unobserved", "unobserved_url": target,
+                                 "unobserved_reason": "outside_origin_scope",
+                                 "observed_redirects": 1}
+                path.pop()
+                break
+            current = target
+        if current in positions and current not in memo:
+            cut = positions[current]
+            cycle = path[cut:]
+            representative = min(cycle)
+            for url in cycle:
+                memo[url] = {"outcome": "loop", "loop_at": url, "cycle_key": representative,
+                             "loop_length": len(cycle), "observed_redirects": len(cycle)}
+            path = path[:cut]
+        if current not in memo:
+            memo[current] = terminal(current)
+        outcome = memo[current]
+        for url in reversed(path):
+            outcome = {**outcome, "observed_redirects": outcome["observed_redirects"] + 1}
+            memo[url] = outcome
+
+    result = {}
+    for url in starts:
+        edges = redirects[url]
+        result[url] = {"http_status": pages[url]["http_status"], **memo[url]}
+        if len(edges) == 1:
+            result[url]["first_target"] = edges[0]["target"]
+    return result
+
+
 def _locator(context: dict) -> dict | None:
     try:
         line, column = int(context.get("html_line", "")), int(context.get("html_column", ""))

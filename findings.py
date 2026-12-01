@@ -13,7 +13,7 @@ from crawler import REDIRECTS, origin
 from seo_evidence import has_complete_html, has_final_http
 from content_audit import MIN_EXACT_DUPLICATE_WORDS, _valid_text
 
-RULESET_VERSION = 3
+RULESET_VERSION = 4
 PASS, FAIL, UNKNOWN, NA, NOT_RUN = "PASS", "FAIL", "UNKNOWN", "NOT_APPLICABLE", "NOT_RUN"
 STATES = (PASS, FAIL, UNKNOWN, NA, NOT_RUN)
 SEVERITIES = ("high", "medium", "low", "info")
@@ -39,6 +39,7 @@ RULES = {r.id:r for r in (
     rule("render.incomplete","Неполный JavaScript-рендеринг","rendering","medium","Проверить браузерный компонент, разрешённые зависимости и бюджет рендеринга. Это ограничение наблюдений, не доказанная ошибка сайта.","В повторном обходе с тем же режимом DOM обработан без зарегистрированных ограничений.","review"),
     rule("http.page","HTTP-статус страницы","http","high","Проверить доступность URL и назначение ответа; для удалённых страниц исправить входящие ссылки.","Повторно получен ожидаемый ответ 2xx либо согласовано исключение."),
     rule("http.soft404_candidate","Признаки возможного soft 404","http","medium","Проверить фактическое существование страницы и её полный DOM. Если ресурс удалён и замены нет, вернуть 404 или 410. Не менять HTTP-код только из-за noindex или пустого поиска.","Повторная проверка не выявляет эту комбинацию признаков либо подтверждает 404/410; это эвристика, а не статус индексации Google.","review"),
+    rule("http.redirect_chain","Проблемная цепочка HTTP-редиректов","http","high","Проверить сохранённые переходы, устранить цикл или некорректный Location, направить на доступную конечную страницу. Непроверенные цели не считать ошибкой.","Повторно наблюдается успешный HTTP-ответ без редиректа либо цепочка с подтверждённым конечным 2xx."),
     rule("http.network","Нет HTTP-ответа","http","medium","Проверить DNS, TLS, сеть и доступность сервера.","Получен HTTP-ответ; его статус оценивается отдельно."),
     rule("robots.blocked","Обход запрещён robots.txt","indexing","low","Проверить, намеренно ли закрыт URL для выбранного краулера.","Разрешение подтверждено повторной проверкой либо запрет согласован."),
     rule("index.noindex","Обнаружен noindex","indexing","medium","Сверить назначение страницы с планом индексации; удалить директиву только там, где нужна индексация.","Для целевого поискового агента подтверждено отсутствие запрещающей директивы.", "review"),
@@ -237,6 +238,8 @@ def _scope_complete(report,audit):
 
 def iter_results(report, audit):
     pages, edges=_report_parts(report,"snapshot")
+    from audit import redirect_outcomes
+    redirect_results=redirect_outcomes(pages,edges)
     tasks={(task["kind"],task["url"]):task for task in report["tasks"]}
     site=_obj(audit.get("site"))
     content=audit.get("content")
@@ -316,6 +319,21 @@ def iter_results(report, audit):
                    "error_count":len(rendering["errors"]) if isinstance(rendering.get("errors"),list) else 0})
         yield _row("http.page",url,UNKNOWN if status is None else FAIL if status>=400 else PASS if 200<=status<300 else NA,
                    evidence=base,severity="medium" if status in {401,403,407,429} else None)
+        chain = redirect_results.get(url)
+        if chain is not None:
+            outcome = chain["outcome"]
+            final = chain.get("final_http_status")
+            chain_state = (FAIL if outcome in {"loop", "invalid_location", "ambiguous_location"}
+                           or outcome == "final_http" and final >= 400
+                           else PASS if outcome == "final_http" and 200 <= final < 300 else UNKNOWN)
+            group = chain.get("cycle_key") or chain.get("terminal_redirect") or chain.get("final_url") or url
+            yield _row("http.redirect_chain",url,chain_state,evidence=chain,group=group)
+        else:
+            # A fresh direct 2xx can resolve a prior redirect-specific issue;
+            # an absent observation or a direct error must not resolve it.
+            yield _row("http.redirect_chain",url,
+                       UNKNOWN if status is None else PASS if 200<=status<300 else NA,
+                       evidence={"http_status":status,"outcome":"no_observed_redirect"})
         soft_status, soft_detail = _soft404_candidate(task, data)
         yield _row("http.soft404_candidate",url,soft_status,evidence=soft_detail)
         yield _row("http.network",url,FAIL if _network(task) else PASS if status is not None else UNKNOWN,evidence=base)
