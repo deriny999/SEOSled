@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0-dev.9
+
+- Add immutable opt-in exact same-origin SVG fetch/XHR GET approvals with MIME and bounded non-DTD XML checks.
+- Isolate explicitly unavailable local dependency and known endpoint-local timeout evidence without relaxing host failure, robots, backoff or request budgets.
+- Recheck all twelve previously differing ECharts iframe observations: nine recovered, five complete, all 120 parent fields match. Existing cache A/B on 20 clean routes: 409 to 121 mock HTTP requests with exact observation agreement. Full paired rerun tracked in docs/svg-dependencies-06.md.
+
 ## 0.6.0-dev.8
 
 - Replay exact active declared same-origin PNG favicons with MIME/header/body bounds, without broadening arbitrary other-resource requests.

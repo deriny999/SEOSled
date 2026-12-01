@@ -210,7 +210,16 @@ class RenderBudget:
         if response.status in {429,503}:
             self.block_reason="render_host_backoff"
         elif response.status is None:
-            self.block_reason="render_transport_failure"
+            # A trusted fetch adapter can report a missing local dependency
+            # without asserting a network outage. The live HTTP transport
+            # separately identifies endpoint-local read timeouts. Preserve
+            # their failure evidence but allow other approved requests.
+            local_missing=(response.failure_stage=="local_dependency" and
+                           response.error=="dependency_unavailable" and not response.retryable)
+            local_timeout=(response.error=="request_timeout" and
+                           response.failure_stage in {"response_wait","response_body"})
+            if not (local_missing or local_timeout):
+                self.block_reason="render_transport_failure"
         return response,response.error
 
 
@@ -239,7 +248,8 @@ def render_page(crawl,claim,response,fetch,*,deadline_seconds,max_requests,stop_
              "user_agent":getattr(fetch,"user_agent",profile.product_token),
              "accessibility":False,"full_crawl":True,
              "data_urls":[_wire_url(url) for url in profile.render_data_urls],
-             "script_data_urls":[_wire_url(url) for url in profile.render_script_data_urls]}
+             "script_data_urls":[_wire_url(url) for url in profile.render_script_data_urls],
+             "svg_data_urls":[_wire_url(url) for url in profile.render_svg_data_urls]}
     try:
         declared,icons,truncated=_declared_media_urls(claim.url,response)
         payload["icon_urls"]=sorted(icons)

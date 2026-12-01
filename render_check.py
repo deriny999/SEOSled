@@ -437,6 +437,46 @@ def _valid_script_data_body(body):
     except UnicodeError:return False
     return bool(text) and not text.startswith("<")
 
+def _valid_svg_data_body(body):
+    """Bounded XML/SVG sanity gate, not a general SVG sanitizer.
+
+    No tree is retained or external entities resolved in the parent.
+    DTD, PI, scripts, foreignObject and event attributes are rejected.
+    Other content remains subject to the existing isolated browser.
+    """
+    from xml.parsers import expat
+    if not body or len(body)>4*1024*1024 or b"\0" in body:return False
+    parser=expat.ParserCreate("UTF-8", "}")
+    depth=nodes=0
+    def reject(*args):
+        raise ValueError("unsafe SVG")
+    def start(name,attrs):
+        nonlocal depth,nodes
+        nodes+=1
+        depth+=1
+        if depth==1 and name!="http://www.w3.org/2000/svg}svg":reject()
+        if depth>128 or nodes>100000:reject()
+        if name.rsplit("}",1)[-1].lower() in {"script","foreignobject"}:reject()
+        for attr,value in attrs.items():
+            local=attr.rsplit("}",1)[-1].lower()
+            if local.startswith("on") or (local=="href" and value.lstrip().lower().startswith(("javascript:","data:text/html"))):
+                reject()
+    def end(name):
+        nonlocal depth
+        depth-=1
+    parser.StartDoctypeDeclHandler=reject
+    parser.EntityDeclHandler=reject
+    parser.ExternalEntityRefHandler=reject
+    parser.ProcessingInstructionHandler=reject
+    parser.StartElementHandler=start
+    parser.EndElementHandler=end
+    try:
+        body.decode("utf-8-sig")
+        parser.Parse(body,True)
+        return nodes>0 and depth==0
+    except (ValueError,UnicodeError,expat.ExpatError):
+        return False
+
 def _png_icon_body(body):
     # PNG signature + first IHDR chunk and plausible bounded dimensions.
     # Do not decode or execute a response in the parent process.
@@ -541,14 +581,21 @@ def _render_with_assets(payload, policy, budget, declared_images=frozenset(), *,
                             and url in set(payload.get("data_urls",[])))
             script_data_request=(full_crawl and resource_type in {"fetch","xhr"}
                                  and url in set(payload.get("script_data_urls",[])))
-            if script_data_request:
+            svg_data_request=(full_crawl and resource_type in {"fetch","xhr"}
+                              and url in set(payload.get("svg_data_urls",[])))
+            if svg_data_request:
+                row["approval_type"]="svg_data"
+            elif script_data_request:
                 row["approval_type"]="script_data"
             elif data_request:
                 row["approval_type"]="json"
             icon_request=(resource_type=="other" and url in approved_icons and isinstance(url,str)
                           and origin(url)==origin(payload["document"]["url"])
                           and urlsplit(url).path.lower().endswith((".ico",".png")))
-            reason = (_asset_url_reason(payload["document"]["url"],raw_url,"script") if script_data_request
+            reason = (("" if origin(raw_url)==origin(payload["document"]["url"])
+                        and urlsplit(url).path.lower().endswith(".svg") else "svg_data_url")
+                      if svg_data_request
+                      else _asset_url_reason(payload["document"]["url"],raw_url,"script") if script_data_request
                       else "" if (data_request and origin(raw_url)==origin(payload["document"]["url"])) or icon_request
                       else _asset_url_reason(payload["document"]["url"], raw_url, resource_type, declared_images))
             if not reason and not policy.can_fetch(raw_url):
@@ -565,7 +612,7 @@ def _render_with_assets(payload, policy, budget, declared_images=frozenset(), *,
                 reason = "asset_bytes_limit"
             if not reason:
                 attempts += 1
-                kind=("render_data" if data_request or script_data_request else "render_asset") if payload.get("full_crawl") else "asset"
+                kind=("render_data" if data_request or script_data_request or svg_data_request else "render_asset") if payload.get("full_crawl") else "asset"
                 response, transport_error = budget.get(kind, raw_url)
                 if response is None or transport_error:
                     reason = transport_error or "fetch_error"
@@ -580,6 +627,10 @@ def _render_with_assets(payload, policy, budget, declared_images=frozenset(), *,
                     reason = "data_content_type"
                 elif script_data_request and response.header("content-type").split(";",1)[0].strip().lower() not in _ASSET_TYPES["script"][1]:
                     reason = "script_data_content_type"
+                elif svg_data_request and response.header("content-type").split(";",1)[0].strip().lower()!="image/svg+xml":
+                    reason = "svg_data_content_type"
+                elif svg_data_request and not _valid_svg_data_body(response.body):
+                    reason = "svg_data_body"
                 elif script_data_request and not _valid_script_data_body(response.body):
                     reason = "script_data_body"
                 elif icon_request and response.header("content-type").split(";",1)[0].strip().lower() not in (
@@ -587,7 +638,7 @@ def _render_with_assets(payload, policy, budget, declared_images=frozenset(), *,
                     reason = "asset_content_type"
                 elif icon_request and urlsplit(url).path.lower().endswith(".png") and not _png_icon_body(response.body):
                     reason = "icon_body"
-                elif not data_request and not script_data_request and not icon_request and response.header("content-type").split(";", 1)[0].strip().lower() not in _ASSET_TYPES[resource_type][1]:
+                elif not data_request and not script_data_request and not svg_data_request and not icon_request and response.header("content-type").split(";", 1)[0].strip().lower() not in _ASSET_TYPES[resource_type][1]:
                     reason = "asset_content_type"
                 else:
                     entry = _entry(raw_url, response)
@@ -927,7 +978,9 @@ def _worker(payload, shared_browser=None):
     extended = payload.get("mode") == "browser"
     full_crawl = payload.get("full_crawl") is True
     allowed_data = set(payload.get("data_urls",[])) if full_crawl else set()
-    if full_crawl:allowed_data.update(payload.get("script_data_urls",[]))
+    if full_crawl:
+        allowed_data.update(payload.get("script_data_urls",[]))
+        allowed_data.update(payload.get("svg_data_urls",[]))
     allowed_icons = set(payload.get("icon_urls",[])) if full_crawl else set()
     rendered_html = None
     capture = None

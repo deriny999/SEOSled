@@ -464,7 +464,7 @@ def compare_findings(before, after, old_rows, new_rows, *, comparable_global=Fal
                       and before.get("rendering","static_html")==after.get("rendering","static_html")
                       and all(left_profile.get(key,default)==right_profile.get(key,default)
                               for key,default in (("rendering","static"),("render_strategy","full"),("render_timeout",60.0),("render_wait",1.0),
-                                                  ("render_max_requests",40),("render_data_urls",[]),("render_script_data_urls",[]),("max_document_bytes",2*1024*1024))))
+                                                  ("render_max_requests",40),("render_data_urls",[]),("render_script_data_urls",[]),("render_svg_data_urls",[]),("max_document_bytes",2*1024*1024))))
     # Even two completed spiders can discover different page sets. A missing
     # former member cannot prove a global duplicate or graph issue was fixed.
     comparable_global=(comparable_global and local_comparable
