@@ -1,16 +1,18 @@
-"""Offline acceptance of 0.4 installation -> 0.5 release candidate.
-Only synthetic fixtures; run each phase with the respective installed venv."""
+"""Offline acceptance of a versioned engine/application installation upgrade.
+Only synthetic fixtures; run each phase with the respective installed venv.
+Historical defaults preserve the original 0.4 -> 0.5 acceptance contract."""
 import argparse,json,sys
 from pathlib import Path
 from release_acceptance import check_install,log,drain,deny,factory,digest_files,verify_fresh,verify_launcher,SEED
 
-def prepare(base,install):
+def prepare(base,install,expected_version,expected_engine,expected_commit=None):
     from workspace_app.catalog import Workspace,sha256
     from workspace_app.backup import create_backup
     from workspace_app.worker import process_one
     from workspace_app.findings_store import results,decision
     m=check_install(install)
-    assert m["version"]=="0.4.0-rc.1" and m["engine_version"]=="0.3.0-rc.1"
+    assert m["version"]==expected_version and m["engine_version"]==expected_engine
+    if expected_commit is not None:assert m["commit"]==expected_commit
     base.mkdir(parents=True,exist_ok=True)
     root=base/"previous-workspace"
     assert not root.exists()
@@ -34,14 +36,14 @@ def prepare(base,install):
     qa=ws.queue_analysis(runs[0]["id"],"quick")
     qc=ws.queue_comparison(runs[1]["id"],runs[0]["id"])
     b=create_backup(ws);archive=root/"backups"/b["name"]
-    plan={"old_engine":m["engine_version"],"site_id":site["id"],"finished":[r["id"] for r in runs],
+    plan={"old_engine":m["engine_version"],"old_install_commit":m["commit"],"site_id":site["id"],"finished":[r["id"] for r in runs],
           "analysis_id":a["id"],"finding_id":finding["id"],"comparison_id":comp["id"],
           "paused_id":paused["id"],"queued":[["run",queued["id"]],["analysis",qa["id"]],["comparison",qc["id"]]],
           "archive":str(archive),"archive_sha":sha256(archive),"original_hashes":digest_files(root)}
     (base/"engine-upgrade-plan.json").write_text(json.dumps(plan,indent=2),encoding="utf-8")
     log("previous_fixture_ready",engine=m["engine_version"],ready_runs=2,queued_jobs=3,paused_attempts=paused["progress"]["network_attempts"])
 
-def accept(base,install):
+def accept(base,install,expected_version,expected_engine,expected_commit=None):
     from workspace_app.catalog import Workspace,sha256
     from workspace_app.backup import restore_backup
     from workspace_app.worker import process_one
@@ -50,8 +52,10 @@ def accept(base,install):
     from workspace_app.compare_studio import url_page
     from workspace_app.config import ENGINE_VERSION
     m=check_install(install)
-    assert m["version"]==m["engine_version"]==ENGINE_VERSION=="0.5.0-rc.1"
+    assert m["version"]==expected_version and m["engine_version"]==ENGINE_VERSION==expected_engine
+    if expected_commit is not None:assert m["commit"]==expected_commit
     plan=json.loads((base/"engine-upgrade-plan.json").read_text(encoding="utf-8"))
+    assert plan["old_engine"]!=ENGINE_VERSION,"expected a cross-engine upgrade"
     archive=Path(plan["archive"]);original=base/"previous-workspace"
     assert sha256(archive)==plan["archive_sha"]
     ws=Workspace(restore_backup(archive,base/"restored-previous"),create=False)
@@ -120,12 +124,19 @@ def accept(base,install):
     assert r["state"]=="partial" and r["coverage"]["rendering_counts"].get("source_only",0)>0
     log("adaptive_installed_pass",rendering=r["coverage"]["rendering_counts"])
     verify_launcher(base,install)
-    log("ALL_RC05_LOCAL_CHECKS_PASS",commit=m["commit"])
+    log("ALL_VERSIONED_UPGRADE_CHECKS_PASS",commit=m["commit"],old_commit=plan.get("old_install_commit"),version=m["version"],engine=m["engine_version"],python=sys.version.split()[0])
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("phase",choices=["prepare","accept"]);p.add_argument("--install",type=Path,required=True);p.add_argument("--base",type=Path,required=True)
+    p.add_argument("--expected-version",help="Expected application identity")
+    p.add_argument("--expected-engine",help="Expected engine identity")
+    p.add_argument("--expected-commit",help="Exact packaged source commit")
     a=p.parse_args();install=a.install.resolve();base=a.base.resolve()
+    if (a.expected_version is None)!=(a.expected_engine is None):
+        p.error("supply both expected application and engine versions")
+    defaults=("0.4.0-rc.1","0.3.0-rc.1") if a.phase=="prepare" else ("0.5.0-rc.1","0.5.0-rc.1")
+    expected=(a.expected_version,a.expected_engine) if a.expected_version is not None else defaults
     sys.path.insert(0,str(install/"app"))
-    (prepare if a.phase=="prepare" else accept)(base,install)
+    (prepare if a.phase=="prepare" else accept)(base,install,*expected,a.expected_commit)
 if __name__=="__main__":main()

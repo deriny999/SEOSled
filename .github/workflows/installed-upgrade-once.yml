@@ -1,0 +1,83 @@
+name: One-shot installed upgrade acceptance
+on:
+  pull_request:
+    types: [synchronize]
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  installed-upgrade:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'dev/0.6-robots-crawl-delay' && github.event.before == '05a52ccaf85f526442683d2f9dbff4b9c7c22e20'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.11', '3.14']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: a48f3daa567af978c52d016090c3dfb9553c70ef
+          path: previous
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Build and install both pinned versions
+        shell: pwsh
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $base = Join-Path $env:RUNNER_TEMP 'seosled-installed-acceptance'
+          if (Test-Path $base) { throw 'Expected a new acceptance directory' }
+          New-Item -ItemType Directory -Path $base | Out-Null
+          python --version
+          if ((git -C candidate rev-parse HEAD) -ne $env:EXPECTED_HEAD) { throw 'Candidate checkout mismatch' }
+          if ((git -C previous rev-parse HEAD) -ne 'a48f3daa567af978c52d016090c3dfb9553c70ef') { throw 'Previous checkout mismatch' }
+          foreach ($name in @('previous','candidate')) {
+            python -B "$name/release_build.py" --output "$base/$name.zip"
+            if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+            Expand-Archive -LiteralPath "$base/$name.zip" -DestinationPath "$base/$name-extract"
+            python -B "$base/$name-extract/install_release.py" --destination "$base/$name-installed"
+            if ($LASTEXITCODE -ne 0) { throw 'Install failed' }
+          }
+      - name: Verify installed offline upgrade and packaged browser runtime
+        shell: pwsh
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $base = Join-Path $env:RUNNER_TEMP 'seosled-installed-acceptance'
+          $script = Join-Path $env:GITHUB_WORKSPACE 'candidate/experiments/engine_upgrade_acceptance.py'
+          $old = Join-Path $base 'previous-installed'
+          $new = Join-Path $base 'candidate-installed'
+          & "$old/venv/Scripts/python.exe" -B $script prepare --install $old --base "$base/upgrade" --expected-version 0.6.0-dev.10 --expected-engine 0.6.0-dev.10 --expected-commit a48f3daa567af978c52d016090c3dfb9553c70ef
+          if ($LASTEXITCODE -ne 0) { throw 'Previous fixture preparation failed' }
+          Push-Location "$new/app"
+          try {
+            & "$new/venv/Scripts/python.exe" -B -c "from crawl_render import browser_available; assert browser_available(), 'browser required'"
+            & "$new/venv/Scripts/python.exe" -B $script accept --install $new --base "$base/upgrade" --expected-version 0.6.0-dev.11 --expected-engine 0.6.0-dev.11 --expected-commit $env:EXPECTED_HEAD
+            if ($LASTEXITCODE -ne 0) { throw 'Upgrade acceptance failed' }
+            & "$new/venv/Scripts/python.exe" -B -c "import sys, pathlib, crawler, unittest; assert pathlib.Path(crawler.__file__).resolve().parent == pathlib.Path.cwd().resolve(); sys.path.append(str(pathlib.Path(r'${{ github.workspace }}') / 'candidate')); unittest.main(module='test_robots_crawl_delay', verbosity=2)"
+            if ($LASTEXITCODE -ne 0) { throw 'Installed pacing tests failed' }
+          } finally { Pop-Location }
+      - name: Verify independent sandbox mock contracts without live traffic
+        working-directory: candidate
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -m pip install -r requirements.txt scrapy==2.20.0
+          python -B -m unittest -v test_web_scraping_dev_pilot
+          if ($LASTEXITCODE -ne 0) { throw 'Offline sandbox tests failed' }
