@@ -62,3 +62,48 @@ Actual 20-route batches 0 and 1 finished, both exit 0. Reconciled aggregate rece
 Batch summary SHA-256s: 9fccfa6338a1a37a41e664e3580ee0dde5bafc7910157b50d8fab070b9bbdc32 and 645f3e4fc4ac916854448f97b0205a37cb43cfa56cb318c20b0f99b99c0b2967. Native 521 offline fixture attempts per batch, including 500 asset observations, 20 documents and synthetic robots. Both databases passed integrity and FK checks. Total native blocked image/fetch events 252/320, optimizer parameter denials 270. No unavailable local dependency fetch. No security relaxation. Same placement across source and actual DOM for all 40 routes, not a general framework guarantee.
 
 The aggregate has 40/200 completed, eight missing batches (2..9). Includes every route kind and both locales. Do not add the separate 10-route pilot to the scale denominator: it can overlap. Full browser scale comparison and review of persistent blocked resources remain open. Prior full 2274-route source acceptance remains closed. No current operator application or data overwritten.
+
+
+## All ten scale batches ? verified completion
+
+The exact 200-route browser sample is fully compared on native Windows. Final aggregate receipt SHA-256 3367122262f4f4d362d6368bc66dfd47a9fd05a40561bcbd907461676f290c2c. Every selected URL occurs exactly once across the ten 20-route batches; no missing batch, no different or unavailable comparison among the six tested field families. The separate ten-route pilot is not added to this denominator.
+
+| Criterion | Result |
+|---|---:|
+| Distinct selected / verified reference / verified native URLs | 200 / 200 / 200 |
+| Locale balance (English / German) | 100 / 100 |
+| Reference React attachment witnesses | 200 |
+| Reference JS error pages | 0 |
+| Native complete / partial / fallback | 0 / 200 / 0 |
+| Title / Description / H1 matches (each) | 200 |
+| Generic meta robots / canonical targets and placement / same-origin anchor multiset matches (each) | 200 |
+| Total matching field-family checks | 1200 |
+| Different / unavailable comparable field-family checks | 0 / 0 |
+| Source canonical head / body / absent | 2 / 142 / 56 |
+| Observed partial DOM canonical head / body / absent | 2 / 142 / 56 |
+| Source-to-DOM canonical target and placement unchanged | 200/200 |
+| Verified SQLite databases / FK violations | 10 / 0 |
+| Total offline fixture attempts / asset observations | 5210 / 5000 |
+
+All ten route kinds and both locales covered: 34 products, 18 collections, 54 collection pagination, 36 collection sort, 24 facet, 8 facet combination, 2 home, 2 known missing, 14 search pagination and 8 search term routes. All samples derive from the previously sealed corpus. Native attempts also include 200 page observations and 10 synthetic robots observations. No additional collection or live website/browser traffic.
+
+The four-process PowerShell wrapper for batches 2..5 could not obtain the child exit codes and returned an erroneous aggregate failure. All four child summary/row files were present, stderr files empty, and the subsequent content verification passed. Batches 6..9 executed in separate tracked processes with exit code 0. The wrapper issue does not substitute for browser evidence: the added independent receipt reviewer recomputed all comparisons from saved reference and production snapshots, checked every database read-only against its snapshot tasks, verified quick_check and foreign keys, and reconciled main/asset request counts and all finished reservations. No unfinished page or render reservation remained. No previous batch output was overwritten.
+
+## Blocked-resource and professional audit evidence
+
+The offline reviewer experiments/vendure_blocked_resource_review.py checks completed batch identities, recomputes field comparisons, verifies SQLite and derives descriptive blocked-request categories. It never requests event-log URLs or changes authorization. Three new classification contracts plus four existing input/receipt contracts passed. The final independent review SHA-256 is 73c81aeaf053a85673fd5ac350585da286947ea4f1ddd57822bb26a016287f5d.
+
+| Reference blocked-request shape | Observed events |
+|---|---:|
+| Next.js image optimizer with absolute cross-origin source | 1686 |
+| Fetch with RSC query on other local routes | 1280 |
+| Fetch with RSC query on commerce/account routes | 276 |
+| Total | 3242 |
+
+186 pages had cross-origin optimizer sources; all 200 had RSC-query events in both route categories. Native diagnostics separately retain 1686 blocked image and 1556 blocked fetch events, 1794 optimizer-parameter denials (different diagnostic denominator, not additional reference requests). A URL shape does not prove prefetch intent, harmlessness or permission. Do not authorize arbitrary image-optimizer targets or commerce/account/RSC fetches. Captured static build files suffice for all six observed field families, but not complete unrestricted hydration.
+
+Recomputed actual professional rules over the 200 saved partial observations: HTTP page 200 PASS; render.incomplete 200 FAIL (explicit limited coverage, not site failure); canonical.missing/invalid/conflict and possible soft404 each 200 UNKNOWN. Agent-specific noindex states: 56 FAIL (observed restrictions), 720 UNKNOWN, 224 NOT_APPLICABLE. Prior source-only acceptance on 2274 pages and its two labeled missing products remain separate valid evidence, not erased by unknown partial DOM.
+
+The observed 142 body canonical declarations remain outside head after execution. Next.js documentation describes UA-dependent streaming metadata, but Google Search Central explicitly specifies head placement for HTML rel=canonical. Preserve source and DOM evidence and the existing canonical applicability policy. Neither framework detection nor partial DOM agreement proves actual Google acceptance. References: https://nextjs.org/docs/app/api-reference/functions/generate-metadata and https://developers.google.com/search/docs/crawling-indexing/consolidate-duplicate-urls . No runtime policy change.
+
+The planned 200-route isolated browser comparison is now complete within its declared scope. Full unrestricted rendering was deliberately not claimed. Remaining P2 work: independent SiteOne scale on the complete commerce source corpus, additional representative authorized production-site coverage, and defensible handling of legitimate missing browser dependencies without weakening the existing security boundary. P3 performance profiling remains separate. No operator installation or production service changed.
