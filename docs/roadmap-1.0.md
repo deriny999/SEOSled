@@ -85,6 +85,8 @@ Full 100k pipeline completed with both exit codes zero; durable 4698.688 s, anal
 
 ## P3 — final optimization and quality [OPEN]
 
+**Measured preparation:** [render-profiling-1.0.md](render-profiling-1.0.md). Dev.13 native isolated Vendure pilot: browser round trips 40.84/61.26 s, dependency reserve/fetch/finish 18.41 s, final parse/commit 0.83 s. Shorter configured wait 1.2 -> 0.5 s yielded 39.98 s (34.7% less elapsed), all 60 compared projections retained; actual 850 ms delayed-content control loses Title/H1/link at 0.5 s despite complete label, so default stays unchanged. Existing HttpTransport accelerated mock cache replay with verified live-local cache headers: 250 -> 46 requests, 204 reuses and identical body/status/MIME projections. No transport or durability policy change. Next: measured concurrency and safe durability-cost profiling; representative authorized production-site P2 acceptance remains open.
+
 - Resolve P1/P2 release-blocking defects. Profile measured hotspots, then optimize; Rust, async transport, DuckDB/Polars and other dependencies are optional only on measured benefit.
 - Practical UX review, component/style consolidation where it improves consistency, keyboard and manual accessibility review (automated axe is not full WCAG conformance).
 - Recheck graph budgets and render behavior, separate scope/evidence from arbitrary health scores. No blanket exemption for blocked resources. Keep adaptive mode experimental until representative evidence supports a broader claim.
