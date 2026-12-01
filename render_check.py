@@ -17,8 +17,7 @@ import socket
 import subprocess
 import sys
 import time
-from html.parser import HTMLParser
-from html_source import source_attributes
+from html_source import SourceHTMLParser, source_attributes
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
@@ -85,7 +84,7 @@ def select_sample(seed: str, paths=None, crawl_report=None, limit: int = 3) -> l
     return selected[:limit]
 
 
-class _SourceScripts(HTMLParser):
+class _SourceScripts(SourceHTMLParser):
     """Only script tags present in the original document can cause a fetch."""
 
     def __init__(self):
@@ -95,7 +94,7 @@ class _SourceScripts(HTMLParser):
         self.inactive = []
 
     def handle_starttag(self, tag, attrs):
-        attrs = source_attributes(self, attrs)
+        attrs = source_attributes(self, attrs, tag)
         attrs = dict(attrs)
         if tag in {"template", "noscript", "svg", "math"}:
             self.inactive.append(tag)
@@ -112,6 +111,7 @@ class _SourceScripts(HTMLParser):
             self.scripts.append(attrs["src"])
 
     def handle_endtag(self, tag):
+        super().handle_endtag(tag)
         if self.inactive and tag == self.inactive[-1]:
             self.inactive.pop()
 
@@ -206,6 +206,7 @@ def _robots(seed, budget, product_token):
 
 def _prepare_scripts(page_url, response, policy, budget):
     parser = _SourceScripts()
+    parser.html_syntax=response.header("content-type").split(";",1)[0].strip().lower()=="text/html"
     parser.feed(decode_document(response.body, response.header("content-type")))
     parser.close()
     base = resolve_reference(page_url, parser.base) if parser.base is not None else page_url
@@ -342,12 +343,13 @@ def _declared_media_urls(page_url, response):
 
     html = decode_document(response.body, response.header("content-type"))
     parser = _SourceScripts()
+    parser.html_syntax=response.header("content-type").split(";",1)[0].strip().lower()=="text/html"
     parser.feed(html)
     parser.close()
     base = resolve_reference(page_url, parser.base) if parser.base is not None else page_url
     if origin(base) is None:
         base = page_url
-    found, truncated = extract_html_resources(html, base)
+    found, truncated = extract_html_resources(html, base,html_syntax=parser.html_syntax)
     images = {_wire_url(target) for _, target, context in found
               if context.get("resource_role") == "image" and context.get("html_tag") in {"img", "source"}
               and context.get("attribute") in {"src", "srcset"} and len(target) <= 4096}

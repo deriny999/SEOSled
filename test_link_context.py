@@ -97,14 +97,14 @@ class LinkContextTests(unittest.TestCase):
             <base href="/one//two/"><base href="/ignored/">
         """)
         refs = observation.references
-        self.assertEqual([ref.relation for ref in refs], ["link", "link", "link", "canonical_ignored"])
-        self.assertEqual([ref.raw for ref in refs], ["?", "#fragment", "/a?x=1&y=2", "../canonical"])
+        self.assertEqual([ref.relation for ref in refs], ["link", "link", "link", "link", "canonical_ignored"])
+        self.assertEqual([ref.raw for ref in refs], ["?", "#fragment", "/a?x=1&y=2", "", "../canonical"])
         self.assertEqual([ref.target for ref in refs], [
             SITE + "/one//two/?", SITE + "/one//two/", SITE + "/a?x=1&y=2",
-            SITE + "/one//canonical",
+            SITE + "/one//two/", SITE + "/one//canonical",
         ])
         self.assertEqual(refs[2].context["anchor"], "Query & text")
-        self.assertEqual(refs[3].context["placement"], "body")
+        self.assertEqual(refs[4].context["placement"], "body")
         self.assertEqual(observation.data["canonical"], [])
         self.assertEqual(observation.data["canonical_evidence"][0]["target"], SITE + "/one//canonical")
         self.assertFalse(observation.data["canonical_evidence"][0]["applicable"])

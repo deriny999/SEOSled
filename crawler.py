@@ -14,8 +14,7 @@ from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from datetime import timezone
 from email.utils import parsedate_to_datetime
-from html.parser import HTMLParser
-from html_source import source_attributes
+from html_source import SourceHTMLParser, source_attributes
 from io import BytesIO
 from itertools import groupby
 from pathlib import Path
@@ -137,7 +136,7 @@ def origin(url: str) -> tuple[str, str, int] | None:
     return parts.scheme, parts.hostname, default_port if port is None else port
 
 
-class PageParser(HTMLParser):
+class PageParser(SourceHTMLParser):
     # HTMLParser does not maintain an element tree or close HTML void elements.
     _VOID = frozenset({
         "area", "base", "br", "col", "embed", "hr", "img", "input", "link",
@@ -209,7 +208,7 @@ class PageParser(HTMLParser):
         # list item or anchor. This is not a replacement for an HTML5 DOM.
         if tag in self._P_END_STARTS:
             self._close_in_scope({"p"}, {"button", "table", "template", "html"})
-        if tag in {"h1", "h2", "h3", "h4", "h5", "h6"}:
+        if tag in {"h1", "h2", "h3", "h4", "h5", "h6"} and self._stack and self._stack[-1][0] in {"h1", "h2", "h3", "h4", "h5", "h6"}:
             self._close_in_scope({"h1", "h2", "h3", "h4", "h5", "h6"}, {"template"})
         if tag == "a":
             self._close_in_scope({"a"}, {"template"})
@@ -225,7 +224,7 @@ class PageParser(HTMLParser):
             self._close_in_scope({"option"}, {"select", "datalist"})
 
     def handle_starttag(self, tag, attrs) -> None:
-        attrs = source_attributes(self, attrs)
+        attrs = source_attributes(self, attrs, tag)
         self._implicitly_close(tag)
         # HTML uses the first occurrence of a duplicate attribute.
         attributes = {}
@@ -251,7 +250,7 @@ class PageParser(HTMLParser):
         suppressed = (self._stack[-1][4] if self._stack else False) or tag in {"script", "style"}
         if tag == "template":
             self._active_anchor = None
-        href = attributes.get("href")
+        href = (attributes.get("href") or "") if "href" in attributes else None
         if (tag == "base" and self.base is None and "href" in attributes
                 and not {"template", "foreign"}.intersection(flags)):
             self.base = href if href is not None else ""
@@ -312,12 +311,15 @@ class PageParser(HTMLParser):
             ))
 
     def handle_endtag(self, tag) -> None:
+        super().handle_endtag(tag)
         if tag == "head":
             self._head_closed = True
         if tag == "title":
             self.inside_title = False
             self._active_title = None
-        if tag not in self._VOID:
+        if tag in {"h1","h2","h3","h4","h5","h6"}:
+            self._close_in_scope({"h1","h2","h3","h4","h5","h6"}, {"template","table","td","th","html"})
+        elif tag not in self._VOID:
             self._close_in_scope({tag}, {"template"} if tag == "a" else frozenset())
 
     def handle_data(self, data) -> None:
@@ -373,13 +375,13 @@ def header_noindex(value: str) -> bool:
     return any(item in {"noindex", "none"} for item in scoped_header_rules([value]).get("*", []))
 
 
-class _EncodingParser(HTMLParser):
+class _EncodingParser(SourceHTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=False)
         self.encodings: list[str] = []
 
     def handle_starttag(self, tag, attrs) -> None:
-        attrs = source_attributes(self, attrs)
+        attrs = source_attributes(self, attrs, tag)
         if tag != "meta":
             return
         attributes = {}
@@ -408,6 +410,7 @@ def decode_document(body: bytes, content_type: str) -> str:
         candidates.append(charset.group(1))
     if content_type.split(";", 1)[0].strip().lower() in {"text/html", "application/xhtml+xml"}:
         parser = _EncodingParser()
+        parser.html_syntax=content_type.split(";",1)[0].strip().lower()=="text/html"
         parser.feed(body[:1024].decode("latin-1"))
         parser.close()
         candidates.extend(parser.encodings)
@@ -563,20 +566,22 @@ def inspect_response(claim: Claim, response: Response, resources: bool = False, 
     html = decode_document(response.body, content_type)
     if len(html) > max_document_bytes:
         return Observation("failed", "document_size_limit")
+    html_syntax=content_type.split(";",1)[0].strip().lower()=="text/html"
     parser = PageParser()
+    parser.html_syntax=html_syntax
     parser.feed(html)
     parser.close()
     page = parser.observation(claim.url, response.header("x-robots-tag"))
     data = {
         **page.data,
-        "content": inspect_content(html, claim.url, max_document_chars=max_document_bytes),
-        "markup": inspect_markup(html, claim.url, response.header("link")),
+        "content": inspect_content(html, claim.url, max_document_chars=max_document_bytes,html_syntax=html_syntax),
+        "markup": inspect_markup(html, claim.url, response.header("link"),html_syntax=html_syntax),
     }
     references = page.references
     if resources:
         from resource_audit import extract_html_resources
 
-        found, truncated = extract_html_resources(html, page.data["document_base"])
+        found, truncated = extract_html_resources(html, page.data["document_base"],html_syntax=html_syntax)
         data["resources"] = {"version": 1, "references_truncated": truncated}
         references += tuple(Reference("resource", raw, target, "asset", context)
                             for raw, target, context in found)
