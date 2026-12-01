@@ -1299,6 +1299,7 @@ class Crawl:
         robots = self.db.execute("SELECT id, state, reason FROM task WHERE id = ?", (run["robots_task_id"],)).fetchone()
         if robots is None or robots["state"] == "failed":
             return None, None
+        legacy_delay_due = 0.0
         if robots["state"] == "done" and robots["reason"] != "redirect":
             checked_at = run["robots_checked_at"]
             expired = (not isinstance(checked_at, (int, float)) or
@@ -1320,11 +1321,24 @@ class Crawl:
                 saved = json.loads(self.db.execute("SELECT observation FROM task WHERE id = ?", (robots["id"],)).fetchone()[0])
                 self._robots_policy = RobotsPolicy.parse(saved["robots"], self.profile.product_token)
                 self._robots_generation = run["robots_generation"]
+                # A direct CLI/core reopen of a legacy DB may have a robots
+                # response without the new pacing evidence. Delay the next
+                # reservation conservatively; leave historical observations
+                # immutable. Workspace engine-version guards remain intact.
+                delay = self._robots_policy.crawl_delay.seconds
+                if "robots_crawl_delay" not in saved and delay:
+                    legacy_delay_due = now + delay
+                    self.db.execute("UPDATE run SET ready_at=MAX(ready_at,?) WHERE id=1",
+                                    (legacy_delay_due,))
         if robots["state"] != "done" or robots["reason"] == "redirect":
             self._robots_policy = None
             self._robots_generation = None
         policy = self._robots_policy
-        host_ready = run["ready_at"]
+        if policy is not None and policy.crawl_delay.state == "unsupported":
+            # An old successful robots snapshot with an unsupported delay
+            # cannot authorize requests under the new engine.
+            return None, None
+        host_ready = max(run["ready_at"], legacy_delay_due)
         kinds = (("sitemap", "page", "asset") if self.profile.page_first else ("sitemap", "asset", "page")) if self.profile.resources else ("sitemap", "page")
         if policy is None:
             if active["n"]:
@@ -1371,9 +1385,10 @@ class Crawl:
                 "UPDATE task SET state = 'leased', token = ?, lease_until = ? WHERE id = ?",
                 (token, now + self.profile.lease_seconds, row["id"]),
             )
+            interval = max(self.profile.request_interval, policy.crawl_delay.seconds or 0.0) if policy is not None else self.profile.request_interval
             self.db.execute("""UPDATE run SET ready_at=?,
                 sitemap_streak=CASE WHEN ?='sitemap' THEN MIN(sitemap_streak+1,?) ELSE 0 END WHERE id=1""",
-                (now+self.profile.request_interval,row["kind"],self._SITEMAP_BURST))
+                (now+interval,row["kind"],self._SITEMAP_BURST))
             if self.profile.concurrency>1:
                 self.db.execute("INSERT INTO dispatch(token,task_id,attempt,reserved_at) VALUES(?,?,?,?)",
                                 (token,row["id"],row["attempts"]+1,now))
@@ -1388,7 +1403,10 @@ class Crawl:
         checked=self.db.execute("SELECT robots_checked_at FROM run WHERE id=1").fetchone()[0]
         if not row or row[0]<=now or checked is None or now>=checked+ROBOTS_MAX_AGE_SECONDS:
             return None
-        return self._robots_policy
+        policy = self._robots_policy
+        if policy is not None and policy.crawl_delay.state == "unsupported":
+            return None
+        return policy
 
     def reserve_render_request(self,claim:Claim,url:str,kind:str,now:float):
         with self._write():
@@ -1415,7 +1433,8 @@ class Crawl:
                 return None,due,None
             row=self.db.execute("INSERT INTO render_request(task_id,attempt,url,kind,started,lease_token) VALUES(?,?,?,?,?,?)",
                                (claim.task_id,claim.attempt,url,kind,now,claim.token))
-            self.db.execute("UPDATE run SET ready_at=? WHERE id=1",(now+self.profile.request_interval,))
+            interval = max(self.profile.request_interval, policy.crawl_delay.seconds or 0.0)
+            self.db.execute("UPDATE run SET ready_at=? WHERE id=1",(now+interval,))
             return row.lastrowid,None,None
 
     def finish_render_request(self,identifier,claim,response,now,error=None):
@@ -1547,6 +1566,23 @@ class Crawl:
             resource, _ = inspect_asset(claim.url, response, body_complete=False)
             observation = Observation(observation.state, observation.reason,
                                       {**observation.data, "resource": resource}, observation.references)
+        if claim.kind == "robots" and observation.state == "done" and observation.reason in {"robots_loaded", "robots_absent"}:
+            delay = RobotsPolicy.parse(observation.data["robots"], self.profile.product_token).crawl_delay
+            data = {**observation.data, "robots_crawl_delay": asdict(delay)}
+            if delay.state == "unsupported":
+                # Retain the policy and declaration evidence but do not
+                # schedule sitemap/page work on an unsupported host delay.
+                observation = Observation("failed", "robots_crawl_delay_unsupported", data, tuple(
+                    Reference(ref.relation, ref.raw, ref.target, None, ref.context)
+                    for ref in observation.references))
+            else:
+                observation = Observation(observation.state, observation.reason, data, observation.references)
+                if delay.seconds:
+                    # The first request (or refresh) has just completed.
+                    # Be conservative from completion, retain any stricter
+                    # operator or previously persisted host gate.
+                    self.db.execute("UPDATE run SET ready_at=MAX(ready_at,?) WHERE id=1",
+                                    (now+delay.seconds,))
         if claim.kind == "robots" and observation.reason == "redirect":
             target = observation.references[0].target
             robots_count = self.db.execute(

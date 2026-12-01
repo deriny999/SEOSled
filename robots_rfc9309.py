@@ -9,6 +9,7 @@ Other records (for example Sitemap) do not terminate a group.
 """
 from __future__ import annotations
 
+import re
 import urllib.parse
 from dataclasses import dataclass
 from typing import Dict, List, Sequence, Tuple
@@ -153,10 +154,87 @@ class Group:
     rules: List[Rule]
 
 
+# Crawl-delay is an optional extension, not an RFC 9309 rule. Parse it
+# independently so extension records never change Allow/Disallow grouping.
+MAX_CRAWL_DELAY_SECONDS = 86400
+_DELAY_NUMBER = re.compile(r"[+]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)\Z")
+
+
+@dataclass(frozen=True)
+class CrawlDelay:
+    seconds: float | None = None
+    state: str = "absent"
+    selected_kind: str = "none"
+    invalid_records: int = 0
+
+
+def _declared_crawl_delay(text: str, product_token: str) -> CrawlDelay:
+    groups = []
+    agents = []
+    records = []
+    have_directive = False
+
+    def flush():
+        nonlocal agents, records, have_directive
+        if agents:
+            groups.append((agents, records))
+        agents, records, have_directive = [], [], False
+
+    for raw in text.splitlines():
+        line = _strip_comment(raw)
+        name, sep, value = line.partition(":")
+        if not sep:
+            continue
+        name, value = name.strip().lower(), value.strip()
+        if name == "user-agent":
+            if have_directive:
+                flush()
+            if value:
+                agents.append(value.lower())
+        elif agents and name in {"allow", "disallow", "crawl-delay"}:
+            have_directive = True
+            if name == "crawl-delay":
+                records.append(value)
+    flush()
+    token = product_token.lower()
+    selected = [r for a, r in groups if token in a]
+    kind = "exact"
+    if not selected:
+        selected = [r for a, r in groups if "*" in a]
+        kind = "wildcard" if selected else "none"
+    largest_ms = None
+    invalid = 0
+    unsupported = False
+    for group in selected:
+        for raw in group:
+            if not _DELAY_NUMBER.fullmatch(raw):
+                invalid += 1
+                continue
+            whole, _, fraction = raw.lstrip("+").partition(".")
+            whole = whole.lstrip("0") or "0"
+            # Never parse an unbounded integer or silently shorten a large
+            # valid request. Delays beyond the supported range fail closed.
+            if len(whole) > 5:
+                unsupported = True
+                continue
+            milliseconds = (int(whole) * 1000 + int(fraction[:3].ljust(3, "0"))
+                            + int(any(ch != "0" for ch in fraction[3:])))
+            if milliseconds > MAX_CRAWL_DELAY_SECONDS * 1000:
+                unsupported = True
+            else:
+                largest_ms = milliseconds if largest_ms is None else max(largest_ms, milliseconds)
+    if unsupported:
+        return CrawlDelay(None, "unsupported", kind, invalid)
+    if largest_ms is None:
+        return CrawlDelay(None, "invalid" if invalid else "absent", kind, invalid)
+    return CrawlDelay(largest_ms / 1000, "supported", kind, invalid)
+
+
 class RobotsPolicy:
     def __init__(self, product_token: str, groups: Sequence[Group]):
         self.product_token = product_token
         self.groups = list(groups)
+        self.crawl_delay = CrawlDelay()
         token = product_token.lower()
         exact = [group for group in self.groups if any(agent.lower() == token for agent in group.agents)]
         if exact:
@@ -222,7 +300,9 @@ class RobotsPolicy:
             # Other records, notably Sitemap, do not terminate the group.
 
         flush()
-        return cls(product_token, groups)
+        policy = cls(product_token, groups)
+        policy.crawl_delay = _declared_crawl_delay(text, product_token)
+        return policy
 
     @staticmethod
     def target_for_url(url: str) -> str:
