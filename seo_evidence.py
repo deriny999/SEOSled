@@ -22,6 +22,12 @@ def has_complete_html(task: dict | None) -> bool:
     return not isinstance(rendering,dict) or rendering.get("status")=="complete"
 
 
+def canonical_placement_uncertain(data: dict) -> bool:
+    evidence=data.get("canonical_evidence")
+    return isinstance(evidence,list) and any(isinstance(x,dict) and
+        "canonical_head_placement_depends_on_scripting" in (x.get("issues") or [])
+        for x in evidence)
+
 def has_noindex(value: str) -> bool:
     return any(token in {"noindex", "none"} for token in re.split(r"[\s,]+", value.lower()))
 

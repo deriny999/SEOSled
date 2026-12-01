@@ -209,7 +209,13 @@ def _seo_findings(pages: dict[str, dict], links: list[dict]) -> dict:
         stored = _array(data.get("canonical"))
         # The legacy crawler retained every canonical edge for parsed HTML.
         # A malformed field without an edge is unknown, not evidence of absence.
-        if edges:
+        from seo_evidence import canonical_placement_uncertain
+        uncertain=canonical_placement_uncertain(data)
+        if uncertain:
+            canonical=None
+            unavailable.append("canonical")
+            notes.append("canonical_head_placement_uncertain")
+        elif edges:
             canonical = list(dict.fromkeys(edge["target"] for edge in edges))
             if stored is not None and set(stored) != set(canonical):
                 notes.append("canonical_evidence_inconsistent")
@@ -218,7 +224,10 @@ def _seo_findings(pages: dict[str, dict], links: list[dict]) -> dict:
             unavailable.append("canonical")
         else:
             canonical = stored if stored is not None else []
-        if edges:
+        if uncertain:
+            canonical_count=None
+            unavailable.append("canonical_tag_count")
+        elif edges:
             canonical_count = len(edges)
         elif canonical == []:
             canonical_count = 0

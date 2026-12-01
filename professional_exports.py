@@ -8,6 +8,7 @@ from collections import Counter
 from pathlib import Path
 
 from findings import RULES, SEVERITIES, STATES, FAIL
+from url_resolution import visible_controls
 
 SEVERITY_LABEL={"high":"Высокая","medium":"Средняя","low":"Низкая","info":"Информация"}
 STATUS_LABEL={"PASS":"Пройдено","FAIL":"Находка","UNKNOWN":"Недостаточно данных","NOT_APPLICABLE":"Неприменимо","NOT_RUN":"Не выполнялось"}
@@ -17,7 +18,7 @@ def safe_cell(value):
     if isinstance(value,(dict,list)):
         value=json.dumps(value,ensure_ascii=False,separators=(",",":"))
     if isinstance(value,str):
-        value="".join(c if ord(c)>=32 or c in "\n\r\t" else "\ufffd" for c in value)
+        value=visible_controls(value)
         if value.lstrip("\ufeff \t\r\n").startswith(("=","+","-","@")) or value.startswith(("\t","\r","\n")):
             value="'"+value
         if len(value)>32000:
@@ -29,6 +30,7 @@ def _csv_cell(value):
     # CSV has no Excel cell-length restriction; retain full evidence.
     if isinstance(value,(dict,list)):
         value=json.dumps(value,ensure_ascii=False,separators=(",",":"))
+    if isinstance(value,str):value=visible_controls(value)
     if isinstance(value,str) and (value.lstrip("\ufeff \t\r\n").startswith(("=","+","-","@")) or value.startswith(("\t","\r","\n"))):
         return "'"+value
     return value

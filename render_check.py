@@ -25,7 +25,7 @@ import httpx
 
 from crawler import Claim, MAX_DOCUMENT_BYTES, REDIRECTS, decode_document, inspect_response, origin, retry_delay
 from robots_rfc9309 import RobotsPolicy
-from url_resolution import normalize_retrieval_url, resolve_reference
+from url_resolution import normalize_retrieval_url, resolve_reference, has_url_controls
 
 
 MAX_PAGES = 10
@@ -118,6 +118,7 @@ class _SourceScripts(SourceHTMLParser):
 
 def _wire_url(url: str) -> str:
     """Match Chromium's percent-encoded wire URLs without folding query variants."""
+    if has_url_controls(url):return ""
     try:
         return str(httpx.URL(normalize_retrieval_url(url)))
     except (httpx.InvalidURL, ValueError):

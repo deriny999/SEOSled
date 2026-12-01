@@ -25,6 +25,15 @@ def decode_attribute(raw: str) -> str:
     def replace(match):
         name = match.group()[1:]
         if name.startswith("#"):
+            # Python text-state decoding removes some disallowed numeric
+            # codepoints. HTML retains non-NUL C0/DEL references as parse-error
+            # evidence. Do not silently delete a byte from a URL attribute.
+            base=16 if name[1:2].lower()=="x" else 10
+            digits=name[2 if base==16 else 1:].rstrip(";").lstrip("0")
+            if digits and len(digits)<=3:
+                code=int(digits,base)
+                if 0<code<32 or code==127:
+                    return chr(code)
             return html.unescape(match.group())
         for length in range(len(name), 0, -1):
             key = name[:length]

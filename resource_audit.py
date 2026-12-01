@@ -14,7 +14,7 @@ from collections import Counter, deque
 from html_source import SourceHTMLParser, source_attributes
 from urllib.parse import urlsplit
 
-from url_resolution import resolve_reference
+from url_resolution import resolve_reference, has_url_controls
 
 
 MAX_RESOURCE_REFERENCES = 10_000
@@ -56,6 +56,7 @@ class _Collector:
         from crawler import origin
 
         value = _css_unescape(raw) if css else raw
+        if has_url_controls(value):return
         value = value.strip()
         if re.match(r"(?i)^(?:data|blob|javascript|mailto|tel):", value):
             return

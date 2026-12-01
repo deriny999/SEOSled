@@ -25,7 +25,7 @@ from xml.etree import ElementTree
 
 from robots_rfc9309 import RobotsPolicy
 from seo_evidence import SEARCH_AGENTS, has_noindex, robots_evidence, scoped_header_rules
-from url_resolution import MAX_RETRIEVAL_URL_CHARS, normalize_retrieval_url, resolve_reference
+from url_resolution import MAX_RETRIEVAL_URL_CHARS, normalize_retrieval_url, resolve_reference, has_url_controls
 
 
 REDIRECTS = {301, 302, 303, 307, 308}
@@ -123,7 +123,7 @@ class Profile:
 
 
 def origin(url: str) -> tuple[str, str, int] | None:
-    if not isinstance(url, str) or len(url) > MAX_RETRIEVAL_URL_CHARS:
+    if not isinstance(url, str) or len(url) > MAX_RETRIEVAL_URL_CHARS or has_url_controls(url):
         return None
     try:
         parts = urlsplit(normalize_retrieval_url(url))
@@ -164,6 +164,7 @@ class PageParser(SourceHTMLParser):
         self.meta_robots: list[str] = []
         self.robots_meta: dict[str, list[str]] = {}
         self._head_closed = False
+        self._head_noscript_ambiguous = False
         # Frames hold tag, label, region, flags, text suppression, and the
         # active anchor buffer. Links remain in source order, including links
         # in inactive or foreign markup.
@@ -225,6 +226,13 @@ class PageParser(SourceHTMLParser):
 
     def handle_starttag(self, tag, attrs) -> None:
         attrs = source_attributes(self, attrs, tag)
+        # A disallowed token inside head noscript changes head placement
+        # under HTML5 parsing with scripting disabled. With scripting enabled
+        # the same markup is text. Do not assert one canonical placement.
+        in_head_noscript=(self.html_syntax and not self._head_closed and bool(self._open_tags.get("noscript"))
+                          and not any(self._open_tags.get(x) for x in ("template","style","noframes","script")))
+        if in_head_noscript and tag not in {"html","basefont","bgsound","link","meta","noframes","style"}:
+            self._head_noscript_ambiguous=True
         self._implicitly_close(tag)
         # HTML uses the first occurrence of a duplicate attribute.
         attributes = {}
@@ -273,8 +281,10 @@ class PageParser(SourceHTMLParser):
             self._active_anchor = None
         elif tag == "link" and href is not None and not {"template", "foreign"}.intersection(flags):
             if "canonical" in (attributes.get("rel") or "").lower().split():
-                placement = "body" if self._head_closed else "head"
-                relation = "canonical_ignored" if self._head_closed else "canonical"
+                uncertain=(not self._head_closed and self.html_syntax and
+                           (self._head_noscript_ambiguous or "noscript" in flags))
+                placement = "body" if self._head_closed else "head_uncertain" if uncertain else "head"
+                relation = "canonical_ignored" if self._head_closed else "canonical_uncertain" if uncertain else "canonical"
                 self.links.append((relation, href, {"source": "html", "placement": placement}, None))
         elif tag == "title" and not {"template", "foreign"}.intersection(flags):
             self.inside_title = True
@@ -323,6 +333,10 @@ class PageParser(SourceHTMLParser):
             self._close_in_scope({tag}, {"template"} if tag == "a" else frozenset())
 
     def handle_data(self, data) -> None:
+        if (self.html_syntax and not self._head_closed and self._open_tags.get("noscript")
+                and not any(self._open_tags.get(x) for x in ("template","style","noframes","script"))
+                and data.strip(" \t\r\n\f")):
+            self._head_noscript_ambiguous=True
         flags = self._stack[-1][3] if self._stack else ()
         suppressed = self._stack[-1][4] if self._stack else False
         if self.inside_title and "template" not in flags:
@@ -346,7 +360,10 @@ class PageParser(SourceHTMLParser):
                 context = dict(context)
                 text = " ".join("".join(anchor_text or []).split())
                 context["anchor"] = text or context.get("aria_label", "")
-            target = "" if relation.startswith("canonical") and not href.strip() else resolve_reference(effective_base, href)
+            unsafe=has_url_controls(href)
+            if unsafe and context is not None:
+                context={**context,"unsafe_reference":"control_character"}
+            target = "" if relation.startswith("canonical") and not unsafe and not href.strip() else resolve_reference(effective_base, href)
             references.append(Reference(
                 relation, href, target, "page" if relation == "link" else None, context,
             ))
@@ -365,7 +382,10 @@ class PageParser(SourceHTMLParser):
             "noindex": robots["noindex_by_agent"]["*"],
             "canonical_evidence": [
                 {"raw": ref.raw, "target": ref.target, "source": "html", "placement": ref.context["placement"],
-                 "applicable": ref.relation == "canonical", "issues": (["canonical_outside_head"] if ref.relation != "canonical" else [])}
+                 "applicable": ref.relation == "canonical",
+                 "issues": ((["canonical_outside_head"] if ref.relation == "canonical_ignored" else
+                             ["canonical_head_placement_depends_on_scripting"] if ref.relation=="canonical_uncertain" else [])
+                            +(["canonical_unsafe_reference"] if has_url_controls(ref.raw) else []))}
                 for ref in references if ref.relation.startswith("canonical")
             ],
         })

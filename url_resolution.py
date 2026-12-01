@@ -11,16 +11,28 @@ a different valid URL.
 from __future__ import annotations
 
 import urllib.parse
+import re
 
 import idna
 
 MAX_RETRIEVAL_URL_CHARS = 8192
+_URL_CONTROLS = re.compile(r"[\x00-\x1f\x7f]")
+_DISPLAY_CONTROLS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ufffe\uffff]")
+
+def has_url_controls(value: str) -> bool:
+    return bool(_URL_CONTROLS.search(value))
+
+def visible_controls(value: str) -> str:
+    """Render non-printable/XML-unsafe controls visibly in tabular exports."""
+    return _DISPLAY_CONTROLS.sub(lambda m: "\\u%04x" % ord(m.group()),value)
 
 
 def normalize_retrieval_url(url: str) -> str:
     if not url:
         return ""
-    raw = str(url).strip()
+    raw = str(url)
+    if has_url_controls(raw):return raw
+    raw = raw.strip()
     if len(raw) > MAX_RETRIEVAL_URL_CHARS:
         return raw.split("#", 1)[0]
     try:
@@ -106,8 +118,13 @@ def resolve_reference(base_url: str, reference: str) -> str:
     preserves repeated path separators. The fragment is removed because it does
     not alter the HTTP representation retrieved by this crawler.
     """
+    # urlsplit strips several literal C0 characters. Preserve unsafe inputs
+    # as unresolved evidence instead of turning them into a different URL.
+    ref_raw = str(reference or "")
+    if has_url_controls(ref_raw):return ref_raw
+    if has_url_controls(base_url):return ""
     base_raw = normalize_retrieval_url(base_url)
-    ref_raw = str(reference or "").strip()
+    ref_raw = ref_raw.strip()
     if len(ref_raw) > MAX_RETRIEVAL_URL_CHARS or len(base_raw) > MAX_RETRIEVAL_URL_CHARS:
         # Keep the rejected reference as evidence; never turn it into the seed.
         return ref_raw.split("#", 1)[0] if len(ref_raw) > MAX_RETRIEVAL_URL_CHARS else ""
