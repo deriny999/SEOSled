@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0-dev.5
+
+- Recover source content after an omitted HTML head end without exposing inactive/raw markup; keep XHTML behavior unchanged.
+- Reject literal unsafe controls in the media/social URL evidence projection.
+- Four previously discrepant real WCXB text projections now match independent lxml and Chromium; no new compared discrepancies. See docs/content-recovery-06.md.
+
 ## 0.6.0-dev.4
 
 - Preserve decoded literal control-character URL evidence without scheduling a silently altered target; safe visible tabular exports.

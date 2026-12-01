@@ -16,7 +16,7 @@ from collections import defaultdict
 from html_source import SourceHTMLParser, source_attributes
 from urllib.parse import urlsplit, urlunsplit
 
-from url_resolution import resolve_reference
+from url_resolution import resolve_reference, has_url_controls
 
 
 MAX_DOCUMENT_CHARS = 2 * 1024 * 1024
@@ -49,6 +49,8 @@ def _short(value: str, limit: int = MAX_VALUE_LENGTH) -> tuple[str, bool]:
 
 
 def _valid_http_url(value: str) -> bool:
+    if has_url_controls(value):
+        return False
     try:
         parts = urlsplit(value)
         return (parts.scheme in {"http", "https"} and bool(parts.hostname)
@@ -65,6 +67,9 @@ def _safe_url(base: str, raw: str | None) -> dict:
     """
     result = {"url": None, "type": "missing", "query_omitted": False, "truncated": False}
     if raw is None:
+        return result
+    if has_url_controls(raw):
+        result["type"] = "invalid"
         return result
     if not raw.strip():
         result["type"] = "empty"
@@ -154,6 +159,9 @@ class _ContentParser(SourceHTMLParser):
     _BLOCK = frozenset({"address", "article", "aside", "blockquote", "br", "dd", "div", "dl", "dt", "fieldset", "figcaption", "figure", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6", "header", "hr", "li", "main", "nav", "ol", "p", "pre", "section", "table", "td", "th", "tr", "ul"})
     _SKIP = frozenset({"head", "title", "script", "style", "template", "noscript", "svg", "math", "iframe", "nav", "header", "footer", "aside"})
     _HEADING_SKIP = frozenset({"script", "style", "template", "svg", "math"})
+    _HEAD_STARTS = frozenset({"html", "head", "base", "basefont", "bgsound", "link", "meta",
+                              "title", "noscript", "noframes", "script", "style", "template"})
+    _HEAD_BOUNDARIES = frozenset({"template", "noscript", "title", "style", "script", "noframes", "svg", "math"})
     _P_END = frozenset({"address", "article", "aside", "blockquote", "div", "dl", "fieldset", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6", "header", "hr", "main", "nav", "ol", "p", "pre", "section", "table", "ul"})
 
     def __init__(self) -> None:
@@ -206,6 +214,11 @@ class _ContentParser(SourceHTMLParser):
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         attrs = source_attributes(self, attrs, tag)
+        # In HTML an omitted </head> must not suppress the real body.
+        # Close the explicitly open head on a non-head start, except inside
+        # protected/raw/inactive markup. Do not apply HTML recovery to XHTML.
+        if self.html_syntax and tag not in self._HEAD_STARTS:
+            self._close({"head"}, self._HEAD_BOUNDARIES)
         self._implicit(tag)
         attr = dict(attrs)
         parent = self.stack[-1] if self.stack else {"suppressed": False, "heading_skip": False,
