@@ -2,7 +2,7 @@
 import tempfile
 import unittest
 from pathlib import Path
-from experiments.compare_external import compare,csv_rows,sample_file,key
+from experiments.compare_external import compare,csv_rows,sample_file,key,strata_file,MAX_SAMPLE
 
 ROOT="https://fixture.test/"
 OTHER=ROOT+"missing"
@@ -80,3 +80,54 @@ class ExternalComparisonTests(unittest.TestCase):
             with self.assertRaises(ValueError):sample_file(p)
             p.write_text("Address,Status Code\n"+ROOT+"\n",encoding="utf-8")
             with self.assertRaises(ValueError):list(csv_rows(p))
+
+    def test_large_sample_boundary_and_normalized_duplicate(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d)/"sample.txt"
+            urls=[ROOT+"catalog/"+str(i) for i in range(MAX_SAMPLE)]
+            p.write_text("\n".join(urls),encoding="utf-8")
+            self.assertEqual(sample_file(p),urls)
+            p.write_text("\n".join(urls+[ROOT+"one-more"]),encoding="utf-8")
+            with self.assertRaises(ValueError):sample_file(p)
+            p.write_text(ROOT+"\nhttps://FIXTURE.test/\n",encoding="utf-8")
+            with self.assertRaises(ValueError):sample_file(p)
+
+    def test_strata_retains_missing_and_ambiguous_coverage(self):
+        missing=ROOT+"missing-external"
+        duplicate=ROOT+"duplicate"
+        absent=ROOT+"absent-both"
+        urls=[ROOT,OTHER,missing,duplicate,absent]
+        groups={ROOT:"editorial",OTHER:"catalog",missing:"catalog",duplicate:"editorial",absent:"catalog"}
+        out=compare(report([html(),observation(OTHER),html(missing),html(duplicate)]),
+                    [export(),export(OTHER,statuscode="410"),export(duplicate),export(duplicate)],urls,strata=groups)
+        e=out["strata"]["editorial"];c=out["strata"]["catalog"]
+        self.assertEqual(e["population"],{"shared":1,"ambiguous":1})
+        self.assertEqual(c["population"],{"shared":1,"only_seosled":1,"neither":1})
+        self.assertEqual(e["shared_html"],1)
+        self.assertEqual(c["shared_html"],0)
+        for field,counts in out["field_counts"].items():
+            for state,n in counts.items():
+                self.assertEqual(n,e["field_counts"][field][state]+c["field_counts"][field][state])
+        with self.assertRaises(ValueError):
+            compare(report([html()]),[export()],[ROOT],strata={OTHER:"wrong"})
+
+    def test_strata_file_exact_scope_and_validation(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d)/"strata.csv"
+            for body in (
+                f"Address,Stratum\n{ROOT},article\n",
+                f"Address,Stratum\n{ROOT},article\n{ROOT},duplicate\n",
+                f"Address,Stratum\n{ROOT},article\n{OTHER},\n",
+                f"Address,Stratum\n{ROOT},article\n{OTHER},catalog\nhttps://other.test/,foreign\n",
+            ):
+                p.write_text(body,encoding="utf-8")
+                with self.subTest(body=body),self.assertRaises(ValueError):strata_file(p,[ROOT,OTHER])
+            p.write_text(f"Address,Stratum\n{ROOT},article\n{OTHER},catalog\n",encoding="utf-8-sig")
+            self.assertEqual(strata_file(p,[ROOT,OTHER]),{ROOT:"article",OTHER:"catalog"})
+
+    def test_csv_budget_enforced_before_parse(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d)/"input.csv"
+            p.write_text("Address,Status Code\n"+ROOT+",200\n",encoding="utf-8")
+            with self.assertRaises(ValueError):list(csv_rows(p,max_bytes=1))
+            self.assertEqual(len(list(csv_rows(p,max_bytes=1024))),1)

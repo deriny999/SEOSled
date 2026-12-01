@@ -15,8 +15,10 @@ from crawler import origin,REDIRECTS
 from seo_evidence import has_final_http,has_complete_html
 from url_resolution import normalize_retrieval_url
 
-MAX_SAMPLE=500
+MAX_SAMPLE=5000
 MAX_INPUT_BYTES=128*1024*1024
+MAX_STRATA=100
+MAX_STRATUM_LENGTH=120
 FIELDS=("http_status","title_first","description_first","h1_first","html_canonical_first",
         "http_canonical_first","meta_robots_first","x_robots_first","redirect_target")
 
@@ -36,7 +38,7 @@ def sample_file(path):
     rows=[line.strip() for line in path.read_text(encoding="utf-8-sig").splitlines() if line.strip() and not line.lstrip().startswith("#")]
     urls=[key(x) for x in rows]
     if not 1<=len(urls)<=MAX_SAMPLE or None in urls or len(set(urls))!=len(urls):
-        raise ValueError("sample must contain 1..500 unique absolute URLs")
+        raise ValueError(f"sample must contain 1..{MAX_SAMPLE} unique absolute URLs")
     if len({origin(u) for u in urls})!=1:raise ValueError("sample must use one origin")
     return urls
 
@@ -45,8 +47,8 @@ def header(value):
     return re.sub(r"[^a-z0-9]","",value.strip().lower())
 
 
-def csv_rows(path,required=(),alternatives=()):
-    if path.stat().st_size>MAX_INPUT_BYTES:raise ValueError("CSV exceeds local input budget")
+def csv_rows(path,required=(),alternatives=(),*,max_bytes=MAX_INPUT_BYTES):
+    if path.stat().st_size>max_bytes:raise ValueError("CSV exceeds local input budget")
     with path.open(encoding="utf-8-sig",newline="") as stream:
         reader=csv.reader(stream)
         names=[header(x) for x in next(reader,[])]
@@ -57,6 +59,29 @@ def csv_rows(path,required=(),alternatives=()):
         for cells in reader:
             if len(cells)!=len(names):raise ValueError("malformed CSV row")
             yield dict(zip(names,cells))
+
+
+def validate_strata(strata, urls):
+    if set(strata)!=set(urls):
+        raise ValueError("strata must cover exactly the declared sample")
+    labels=set(strata.values())
+    if (len(labels)>MAX_STRATA or any(not isinstance(x,str) or not x.strip()
+            or x!=x.strip() or len(x)>MAX_STRATUM_LENGTH
+            or any(ord(c)<32 or ord(c)==127 for c in x) for x in labels)):
+        raise ValueError("invalid or too many strata")
+    return strata
+
+
+def strata_file(path, urls):
+    strata={}
+    for row in csv_rows(path,("address","stratum")):
+        url=key(row["address"])
+        if url is None or url in strata:
+            raise ValueError("invalid or duplicate stratum URL")
+        if len(strata)>=MAX_SAMPLE:
+            raise ValueError("too many stratum rows")
+        strata[url]=row["stratum"]
+    return validate_strata(strata,urls)
 
 
 def index_unique(rows,address):
@@ -100,11 +125,12 @@ def canonical(data,kind):
     return target(matches[0].get("target")) if matches else ""
 
 
-def compare(report,external,urls,link_rows=None):
+def compare(report,external,urls,link_rows=None,*,strata=None):
     profile=report.get("profile") or {}
     if profile.get("rendering")!="static" or report.get("rendering","static_html")!="static_html":
         raise ValueError("only explicit static/source HTML snapshots are accepted")
     scope=set(urls)
+    if strata is not None:validate_strata(strata,urls)
     local,local_dup=index_unique((r for r in report["tasks"] if r.get("kind")=="page"),"url")
     remote,remote_dup=index_unique(external,"address")
     redirects=defaultdict(set);edges=set()
@@ -153,6 +179,24 @@ def compare(report,external,urls,link_rows=None):
          "shared_html":len(comparable_html),"field_counts":{k:dict(v) for k,v in counts.items()},"rows":rows,
          "extra_seosled_urls":len(set(local)-scope),"extra_external_urls":len(set(remote)-scope),
          "note":"First observed values only, whitespace collapsed; blank CSV value cannot distinguish absent from empty. Differences are review candidates. Indexability, depth and sitemap are not inferred from this List comparison."}
+    if strata is not None:
+        groups={}
+        for row in rows:
+            label=strata[row["url"]]
+            if label not in groups:
+                groups[label]={"sample_urls":0,"shared_html":0,"population":Counter(),
+                               "field_counts":{f:Counter({"match":0,"different":0,"unavailable":0,"not_applicable":0}) for f in FIELDS}}
+            group=groups[label]
+            group["sample_urls"]+=1
+            group["shared_html"]+=int(row["url"] in comparable_html)
+            group["population"][row["population"]]+=1
+            for name,value in row.get("fields",{}).items():
+                group["field_counts"][name][value["state"]]+=1
+        out["strata"]={label:{"sample_urls":g["sample_urls"],"shared_html":g["shared_html"],
+                              "population":dict(g["population"]),
+                              "field_counts":{k:dict(v) for k,v in g["field_counts"].items()}}
+                       for label,g in sorted(groups.items())}
+        out["strata_note"]="Operator-declared sample labels, not inferred templates or evidence of whole-site coverage."
     if link_rows is not None:
         pair_set=set()
         for row in link_rows:
@@ -172,16 +216,25 @@ def main():
     p.add_argument("--sample",type=Path,required=True)
     p.add_argument("--inlinks",type=Path,help="Optional complete All Inlinks export")
     p.add_argument("--output",type=Path,required=True,help="New JSON result file")
+    p.add_argument("--strata",type=Path,help="Optional Address,Stratum CSV covering every requested URL")
+    p.add_argument("--input-limit-mib",type=int,choices=(128,256,512),default=128,
+                   help="Per-file snapshot/CSV byte budget; larger inputs need additional RAM")
     a=p.parse_args()
-    if a.snapshot.stat().st_size>MAX_INPUT_BYTES:p.error("snapshot exceeds local input budget")
+    max_bytes=a.input_limit_mib*1024*1024
+    if a.snapshot.stat().st_size>max_bytes:p.error("snapshot exceeds local input budget")
+    urls=sample_file(a.sample)
+    strata=strata_file(a.strata,urls) if a.strata else None
     report=json.loads(a.snapshot.read_text(encoding="utf-8"))
-    result=compare(report,csv_rows(a.internal,("address","statuscode","content")),sample_file(a.sample),csv_rows(a.inlinks,("type",),(("source","from"),("destination","to"))) if a.inlinks else None)
+    result=compare(report,csv_rows(a.internal,("address","statuscode","content"),max_bytes=max_bytes),urls,
+                   csv_rows(a.inlinks,("type",),(("source","from"),("destination","to")),max_bytes=max_bytes) if a.inlinks else None,
+                   strata=strata)
+    result["input_limit_mib"]=a.input_limit_mib
     def digest(path):
         h=hashlib.sha256()
         with path.open("rb") as f:
             for block in iter(lambda:f.read(1024*1024),b""):h.update(block)
         return h.hexdigest()
-    result["input_sha256"]={name:digest(path) for name,path in (("snapshot",a.snapshot),("internal",a.internal),("sample",a.sample),("inlinks",a.inlinks)) if path is not None}
+    result["input_sha256"]={name:digest(path) for name,path in (("snapshot",a.snapshot),("internal",a.internal),("sample",a.sample),("inlinks",a.inlinks),("strata",a.strata)) if path is not None}
     result["engine_version"]=report.get("crawler_version")
     with a.output.open("x",encoding="utf-8") as f:json.dump(result,f,ensure_ascii=False,indent=2)
     print(json.dumps({k:v for k,v in result.items() if k!="rows"},ensure_ascii=True),flush=True)
