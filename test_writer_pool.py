@@ -176,7 +176,7 @@ class GatewayTests(unittest.TestCase):
             except RuntimeError:pass
             return response,0,0
         with Crawl(self.path,profile()) as crawl,patch("crawl_render.render_page",render),patch.object(
-                crawl,"reserve_render_request",side_effect=RuntimeError("fixture DB failure")):
+                crawl,"_reserve_render_request_in_tx",side_effect=RuntimeError("fixture DB failure")):
             with self.assertRaisesRegex(RuntimeError,"fixture DB failure"):
                 run_concurrent(crawl,factory,max_requests=20,deadline=monotonic()+5)
             self.assertFalse(crawl.report()["complete"])

@@ -33,6 +33,8 @@ class _RenderGateway:
         self.stopped=Event()
         self.closed=Event()
         self.fatal=None
+        self._pending_writes=[]
+        self._flush_scheduled=False
 
     def _call(self,fn,*args):
         if self.closed.is_set():
@@ -56,28 +58,87 @@ class _RenderGateway:
     def render_policy(self,claim,now):
         return self._call(lambda:self.crawl.render_policy(claim,time()))
 
+    def _queue_write(self,kind,args,future):
+        if self.closed.is_set():
+            future.set_exception(RuntimeError("render gateway closed"))
+            return
+        self._pending_writes.append((kind,args,future))
+        if not self._flush_scheduled:
+            self._flush_scheduled=True
+            # Collect only work already queued for this event-loop turn.
+            # Do not wait for a second lane or defer a completion by a timer.
+            self.loop.call_soon(self._flush_writes)
+
+    def _write_call(self,kind,*args):
+        if self.closed.is_set():
+            raise RuntimeError("render gateway closed")
+        result=Future()
+        self.loop.call_soon_threadsafe(self._queue_write,kind,args,result)
+        return result.result()
+
+    def _flush_writes(self):
+        self._flush_scheduled=False
+        batch,self._pending_writes=self._pending_writes,[]
+        if not batch:
+            return
+        if self.closed.is_set():
+            for _,_,future in batch:
+                future.set_exception(RuntimeError("render gateway closed"))
+            return
+        issued,requests,reused=self.issued,self.requests,self.reused
+        results=[]
+        try:
+            if len(batch)>self.profile.concurrency:
+                raise RuntimeError("render write batch exceeds lane cap")
+            # Known completions (especially Retry-After) gate new
+            # reservations even if a reserve arrived earlier in this turn.
+            # Results become visible to lanes only after durable commit.
+            with self.crawl._write():
+                for kind,args,future in sorted(batch,key=lambda op:op[0]!="finish"):
+                    if kind=="finish":
+                        identifier,claim,response,error=args
+                        self.crawl._finish_render_request_in_tx(identifier,claim,response,time(),error=error)
+                        hit=response is not None and response.reused_from is not None
+                        reused+=int(hit)
+                        requests+=int(not hit)
+                        result=None
+                    else:
+                        if self.stopped.is_set():
+                            result=None,None,"operator_or_time_budget"
+                        elif monotonic()>=self.deadline:
+                            result=None,None,"render_time_budget"
+                        elif issued>=self.max_requests:
+                            result=None,None,"invocation_request_budget"
+                        else:
+                            claim,url,dependency_kind=args
+                            result=self.crawl._reserve_render_request_in_tx(claim,url,dependency_kind,time())
+                            if result[0] is not None:
+                                issued+=1
+                    results.append((future,result))
+        except BaseException as exc:
+            self.fatal=exc
+            self.stopped.set()
+            for _,_,future in batch:
+                future.set_exception(exc)
+            return
+        self.issued,self.requests,self.reused=issued,requests,reused
+        for future,result in results:
+            future.set_result(result)
+
+    def flush_ready(self):
+        # Do not issue a main-queue reservation ahead of a render
+        # completion that has already reached the owner. A scheduled
+        # empty flush is harmless if this drains it first.
+        if not self._pending_writes:
+            return False
+        self._flush_writes()
+        return True
+
     def reserve_render_request(self,claim,url,kind,now):
-        def reserve():
-            if self.stopped.is_set():
-                return None,None,"operator_or_time_budget"
-            if monotonic()>=self.deadline:
-                return None,None,"render_time_budget"
-            if self.issued>=self.max_requests:
-                return None,None,"invocation_request_budget"
-            result=self.crawl.reserve_render_request(claim,url,kind,time())
-            if result[0] is not None:
-                # A slot is consumed before sending, even on response reuse.
-                self.issued+=1
-            return result
-        return self._call(reserve)
+        return self._write_call("reserve",claim,url,kind)
 
     def finish_render_request(self,identifier,claim,response,now,error=None):
-        def finish():
-            self.crawl.finish_render_request(identifier,claim,response,time(),error=error)
-            reused=response is not None and response.reused_from is not None
-            self.reused+=int(reused)
-            self.requests+=int(not reused)
-        return self._call(finish)
+        return self._write_call("finish",identifier,claim,response,error)
 
     def stop_requested(self):
         return "paused" if self.stopped.is_set() or self.closed.is_set() else None
@@ -196,6 +257,8 @@ async def _coordinate(crawl,fetch_factory,max_requests,deadline,stop_requested,o
             # No new reservations until the observed completion batch is
             # committed, including its host Retry-After/circuit transitions.
             check_stop()
+            if gateway.flush_ready():
+                check_stop()
             finished=[]
             for future,(claim,lane) in list(active.items()):
                 if future.done():

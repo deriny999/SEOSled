@@ -1410,51 +1410,57 @@ class Crawl:
 
     def reserve_render_request(self,claim:Claim,url:str,kind:str,now:float):
         with self._write():
-            self._assert_revision()
-            policy=self.render_policy(claim,now)
-            if policy is None:
-                return None,None,"robots_policy_or_lease_unavailable"
-            if origin(url)!=self.origin or not policy.can_fetch(url):
-                return None,None,"robots_or_scope"
-            if kind not in {"render_asset","render_data"}:
-                return None,None,"invalid_dependency_kind"
-            count=self.db.execute("SELECT COUNT(*) FROM render_request WHERE lease_token=?",(claim.token,)).fetchone()[0]
-            if count>=self.profile.render_max_requests:
-                return None,None,"render_request_budget"
-            if kind=="render_data":
-                from render_check import _wire_url
-                if _wire_url(url) not in {_wire_url(value) for value in (*self.profile.render_data_urls,*self.profile.render_script_data_urls,*self.profile.render_svg_data_urls)}:
-                    return None,None,"data_url_not_approved"
-            run=self.db.execute("SELECT ready_at,recovery_state,recovery_pause_until FROM run WHERE id=1").fetchone()
-            if run["recovery_state"]!="normal":
-                return None,None,"outage_recovery_active"
-            due=max(run["ready_at"],run["recovery_pause_until"])
-            if due>now:
-                return None,due,None
-            row=self.db.execute("INSERT INTO render_request(task_id,attempt,url,kind,started,lease_token) VALUES(?,?,?,?,?,?)",
-                               (claim.task_id,claim.attempt,url,kind,now,claim.token))
-            interval = max(self.profile.request_interval, policy.crawl_delay.seconds or 0.0)
-            self.db.execute("UPDATE run SET ready_at=? WHERE id=1",(now+interval,))
-            return row.lastrowid,None,None
+            return self._reserve_render_request_in_tx(claim,url,kind,now)
+
+    def _reserve_render_request_in_tx(self,claim:Claim,url:str,kind:str,now:float):
+        self._assert_revision()
+        policy=self.render_policy(claim,now)
+        if policy is None:
+            return None,None,"robots_policy_or_lease_unavailable"
+        if origin(url)!=self.origin or not policy.can_fetch(url):
+            return None,None,"robots_or_scope"
+        if kind not in {"render_asset","render_data"}:
+            return None,None,"invalid_dependency_kind"
+        count=self.db.execute("SELECT COUNT(*) FROM render_request WHERE lease_token=?",(claim.token,)).fetchone()[0]
+        if count>=self.profile.render_max_requests:
+            return None,None,"render_request_budget"
+        if kind=="render_data":
+            from render_check import _wire_url
+            if _wire_url(url) not in {_wire_url(value) for value in (*self.profile.render_data_urls,*self.profile.render_script_data_urls,*self.profile.render_svg_data_urls)}:
+                return None,None,"data_url_not_approved"
+        run=self.db.execute("SELECT ready_at,recovery_state,recovery_pause_until FROM run WHERE id=1").fetchone()
+        if run["recovery_state"]!="normal":
+            return None,None,"outage_recovery_active"
+        due=max(run["ready_at"],run["recovery_pause_until"])
+        if due>now:
+            return None,due,None
+        row=self.db.execute("INSERT INTO render_request(task_id,attempt,url,kind,started,lease_token) VALUES(?,?,?,?,?,?)",
+                           (claim.task_id,claim.attempt,url,kind,now,claim.token))
+        interval = max(self.profile.request_interval, policy.crawl_delay.seconds or 0.0)
+        self.db.execute("UPDATE run SET ready_at=? WHERE id=1",(now+interval,))
+        return row.lastrowid,None,None
 
     def finish_render_request(self,identifier,claim,response,now,error=None):
         with self._write():
-            self._assert_revision()
-            row=self.db.execute("SELECT 1 FROM task WHERE id=? AND token=? AND state='leased' AND lease_until>?",
-                                (claim.task_id,claim.token,now)).fetchone()
-            if not row:
-                raise LostLease(claim.url)
-            status=response.status if response is not None else None
-            changed=self.db.execute("""UPDATE render_request SET finished=?,http_status=?,error=?,reused_from=?,body_bytes=?
-                                       WHERE id=? AND task_id=? AND attempt=? AND lease_token=? AND finished IS NULL""",
-                                    (now,status,error or (response.error if response is not None else ""),
-                                     response.reused_from if response is not None else None,
-                                     len(response.body) if response is not None else None,identifier,claim.task_id,claim.attempt,claim.token))
-            if changed.rowcount!=1:
-                raise LostLease(claim.url)
-            if status in {429,503}:
-                due=now+retry_delay(response.header("retry-after"),now,1)
-                self.db.execute("UPDATE run SET ready_at=MAX(ready_at,?) WHERE id=1",(due,))
+            return self._finish_render_request_in_tx(identifier,claim,response,now,error=error)
+
+    def _finish_render_request_in_tx(self,identifier,claim,response,now,error=None):
+        self._assert_revision()
+        row=self.db.execute("SELECT 1 FROM task WHERE id=? AND token=? AND state='leased' AND lease_until>?",
+                            (claim.task_id,claim.token,now)).fetchone()
+        if not row:
+            raise LostLease(claim.url)
+        status=response.status if response is not None else None
+        changed=self.db.execute("""UPDATE render_request SET finished=?,http_status=?,error=?,reused_from=?,body_bytes=?
+                                   WHERE id=? AND task_id=? AND attempt=? AND lease_token=? AND finished IS NULL""",
+                                (now,status,error or (response.error if response is not None else ""),
+                                 response.reused_from if response is not None else None,
+                                 len(response.body) if response is not None else None,identifier,claim.task_id,claim.attempt,claim.token))
+        if changed.rowcount!=1:
+            raise LostLease(claim.url)
+        if status in {429,503}:
+            due=now+retry_delay(response.header("retry-after"),now,1)
+            self.db.execute("UPDATE run SET ready_at=MAX(ready_at,?) WHERE id=1",(due,))
 
     def _prepare_finish(self,claim,response):
         retryable = response.retryable and (response.status in RETRYABLE or bool(response.error))
