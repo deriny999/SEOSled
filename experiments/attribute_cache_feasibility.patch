@@ -1,0 +1,41 @@
+diff --git a/html_source.py b/html_source.py
+index 5b04777..d89a3ae 100644
+--- a/html_source.py
++++ b/html_source.py
+@@ -108,0 +109,17 @@ def source_attributes(parser, attrs, tag=None):
++    if _SHARE_CORRECTIONS:
++        owner=getattr(parser,"_shared_attribute_owner",None)
++        if owner is not None:
++            cached=owner._attribute_cache
++            if cached is not None and cached[0] is attrs and cached[1] is raw:
++                return attrs if cached[2] is attrs else list(cached[2])
++            result=_correct_source_attributes(raw,attrs)
++            owner._attribute_cache=(attrs,raw,result)
++            return attrs if result is attrs else list(result)
++    return _correct_source_attributes(raw,attrs)
++
++
++# Local feasibility switch, never committed to production.
++_SHARE_CORRECTIONS=False
++
++
++def _correct_source_attributes(raw,attrs):
+@@ -333,0 +351,2 @@ class _SharedSourceParser(SourceHTMLParser):
++    _attribute_cache=None
++
+@@ -335,2 +354,8 @@ class _SharedSourceParser(SourceHTMLParser):
+-        for consumer in self.consumers:
+-            getattr(consumer,event)(*args)
++        if _SHARE_CORRECTIONS:
++            self._attribute_cache=None
++        try:
++            for consumer in self.consumers:
++                getattr(consumer,event)(*args)
++        finally:
++            if _SHARE_CORRECTIONS:
++                self._attribute_cache=None
+@@ -376,0 +402,4 @@ def feed_shared_source(source,consumers,*,html_syntax=True):
++            if _SHARE_CORRECTIONS:
++                name="_shared_attribute_owner"
++                saved.append((consumer,name,consumer.__dict__.get(name,missing)))
++                setattr(consumer,name,parser)
