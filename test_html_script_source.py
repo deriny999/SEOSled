@@ -89,6 +89,22 @@ class ScriptSourceTests(unittest.TestCase):
         events = parse("<script>" + raw)
         self.assertNotIn(("start", "a"), events)
         self.assertEqual(events, [("start", "script"), ("data", raw)])
+        self.assertEqual(parse("<script>" + raw, chunks=True), events)
+
+    def test_unclosed_html_script_eof_is_raw_data_once(self):
+        for raw in ("plain <a href='/ghost'>text</a> &amp;", "<!--<script></script>tail"):
+            p = Events()
+            p.feed("<script>" + raw)
+            p.close()
+            p.close()
+            self.assertEqual(p.events, [("start", "script"), ("data", raw)])
+            self.assertEqual(p.rawdata, "")
+        # Keep the normal body text and do not invent URLs after an EOF script.
+        doc = b'<body><p>Real text</p><script><!--<script></script><a href="/ghost">fake</a>'
+        o = inspect_response(Claim(1, "page", URL, 1, "fixture"),
+                             Response(200, doc, {"content-type": "text/html; charset=utf-8"}))
+        self.assertEqual(o.data["content"]["text"]["word_count"], 2)
+        self.assertFalse([x for x in o.references if x.relation == "link"])
 
     def test_xml_and_explicit_foreign_context_unchanged(self):
         raw = "<!--<script></script><p>body</p>"

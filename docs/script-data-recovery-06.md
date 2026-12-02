@@ -88,8 +88,25 @@ analysis, comparison, pause/resume, six exports, launcher and API protection,
 static/JS/adaptive crawl checks with zero browser errors. All seven installed
 focused tests passed including Chromium. A further 157 related tests in the
 complete Python 3.14 environment ran with 133 passes, 24 intentional skips and
-zero failures. Linux CI passed; Windows CI was still running for runtime commit
-bf93d4c (Actions run 46840021635). Exact-head CI and integration of the base
-PR #42 remain required. No change to user snapshots, data or crawl queues.
-P2 representative authorized real production sites and broader JS coverage
-remain open.
+zero failures.
+
+## Windows CI compatibility correction
+
+The initial runtime and documentation runs 46840021635 and 46840673118 both
+passed Linux but failed Windows in the same six new EOF assertions. Hosted
+Windows used Python 3.11.9, which leaves an unclosed raw-text buffer at EOF;
+the local 3.11.15 and 3.14.7 implementations emit it. This was not a flaky
+test. Reproduced the exact interpreter in an isolated native Windows venv.
+After the base parser closes, flush only the remaining buffer of the HTML
+script context managed by the new matcher, at its existing source position,
+without synthesizing an end tag or treating script as page markup. Added
+chunked-input, repeated-close, ordinary unclosed-script and false-link/text
+contracts; no assertion removed. Eight focused tests including the 70-case
+Chromium matrix pass on 3.11.9, 3.11.15 and 3.14.7. Rebuild and cross-engine
+acceptance of the corrected runtime and exact-head CI remain required.
+
+PR #42 independently passed a repeated same-engine upgrade test and its
+exact-head CI 46816084251; merged at f099c26ddba1e45835bafabbdb7c0e0ef3abeecd.
+PR #43 was retargeted to main. No change to user snapshots, data or crawl
+queues. P2 representative authorized real production sites and broader JS
+coverage remain open.

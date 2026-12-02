@@ -193,6 +193,18 @@ class SourceHTMLParser(HTMLParser):
         if self.html_syntax and elem.lower() == "script" and not self._source_foreign:
             self.interesting = _ScriptEndSearch(self.interesting)
 
+    def close(self):
+        super().close()
+        # Older supported HTMLParser releases leave the raw script tail
+        # buffered at EOF rather than emitting it. Flush only the HTML
+        # script context managed by our matcher; do not fabricate an end
+        # tag or expose the remaining bytes as ordinary HTML events.
+        if isinstance(self.interesting, _ScriptEndSearch) and self.cdata_elem == "script" and self.rawdata:
+            tail = self.rawdata
+            self.handle_data(tail)
+            self.updatepos(0, len(tail))
+            self.rawdata = ""
+
     def handle_endtag(self,tag):
         if tag in ("svg","math") and tag in self._source_foreign:
             i=len(self._source_foreign)-1-self._source_foreign[::-1].index(tag)
