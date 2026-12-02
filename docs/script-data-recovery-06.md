@@ -79,7 +79,17 @@ Evidence SHA-256 (raw files remain local):
 - Candidate Chromium: 5b516a10e667e1b486ab1759efab769f67598a18baa848522abc6f07d7dcc326
 - Paired corpus delta: 1eed890edc9ebd79816f097011d9f4e047fc07ba49338b6b184489822fe0e2a3
 
-Exact-head Windows/Linux CI, clean package and cross-engine installed acceptance
-remain required before integration. No change to old snapshots, data or crawl
-queues. P2 representative authorized real production sites and broader JS
-coverage remain open.
+Clean build and native installed acceptance passed on Windows Python 3.14.7
+for runtime commit `bf93d4cb9f3fa3e6fa525decc5e565b5248c47d4` (63 archive files;
+SHA-256 `d7accd7883ac410e901bd12e0e1edf2ab47ab7708e9b945ef6180fe75df4633e`).
+The dev.17 application / dev.16 engine to dev.18 upgrade fixture preserved old
+artifacts and queues, blocked incompatible old-engine jobs, and passed new
+analysis, comparison, pause/resume, six exports, launcher and API protection,
+static/JS/adaptive crawl checks with zero browser errors. All seven installed
+focused tests passed including Chromium. A further 157 related tests in the
+complete Python 3.14 environment ran with 133 passes, 24 intentional skips and
+zero failures. Linux CI passed; Windows CI was still running for runtime commit
+bf93d4c (Actions run 46840021635). Exact-head CI and integration of the base
+PR #42 remain required. No change to user snapshots, data or crawl queues.
+P2 representative authorized real production sites and broader JS coverage
+remain open.
