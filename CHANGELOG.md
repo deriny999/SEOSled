@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.0-dev.23 (application candidate; engine 0.6.0-dev.22)
+
+- Add opt-in exact aggregation of saved Graph Studio relations within the selected URL population, with a one-million-occurrence cap, shared deadline and explicit failure on over-budget input. Preserve the existing fast prefix mode and crawl/analysis identities. See docs/graph-aggregate-06.md.
+
 ## 0.6.0-dev.22 (development candidate)
 
 - Preserve supported Windows-1252 and Shift_JIS document query octets in HTML references, including rendered DOM evidence. Keep generic URL and transport safety policy.

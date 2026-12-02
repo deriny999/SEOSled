@@ -121,7 +121,7 @@ footer{color:#586780}
 
 /* Bounded cluster graph, exact sampled counts and accessible list alternative. */
 .pro-graph-studio{min-width:0}
-.pro-graph-filters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:13px 0}
+.pro-graph-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:12px;margin:13px 0}
 .pro-graph-filters label{margin:0}
 .pro-graph-tools{display:flex;align-items:flex-end;gap:14px;flex-wrap:wrap;margin:12px 0}
 .pro-graph-tools label{margin:0;max-width:180px}

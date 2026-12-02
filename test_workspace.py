@@ -603,6 +603,25 @@ class ApiTests(unittest.TestCase):
                 pages=client.get(path+"?http=2xx",headers=auth).json()["tasks"]
                 home=next(r for r in pages if r["url"]==SEED)
                 self.assertEqual(home["title"],"Home")
+                studio_path="/api/runs/"+run["id"]+"/graph-studio"
+                self.assertEqual(client.get(studio_path+"?aggregation=full").status_code,401)
+                self.assertEqual(client.get(studio_path+"?aggregation=unknown",headers=auth).status_code,400)
+                prefix=client.get(studio_path,headers=auth)
+                full=client.get(studio_path+"?aggregation=full",headers=auth)
+                self.assertEqual(prefix.status_code,200,prefix.text)
+                self.assertEqual(full.status_code,200,full.text)
+                self.assertEqual(prefix.json()["aggregation"],"sample")
+                self.assertEqual(full.json()["aggregation"],"full")
+                self.assertGreater(full.json()["sampled_occurrences"],0)
+                self.assertEqual(full.json()["sampled_occurrences"],prefix.json()["sampled_occurrences"])
+                self.assertEqual(full.json()["links"],prefix.json()["links"])
+                from unittest.mock import patch
+                with patch("workspace_app.graph_studio.FULL_EDGE_LIMIT",1):
+                    denied=client.get(studio_path+"?aggregation=full",headers=auth)
+                    self.assertEqual(denied.status_code,400,denied.text)
+                    self.assertIn("edge budget exceeded",denied.json()["detail"])
+                    self.assertEqual(client.get(studio_path,headers=auth).status_code,200)
+                self.assertEqual(client.get(studio_path+"?aggregation=full",headers=auth).status_code,200)
                 graph_path=path+"/"+str(home["id"])+"/graph"
                 self.assertEqual(client.get(graph_path).status_code,401)
                 graph=client.get(graph_path,headers=auth).json()
