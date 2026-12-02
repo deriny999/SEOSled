@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0-dev.20 (development candidate)
+
+- Add bounded UTF-8 text sitemap URL-set discovery with existing same-origin/robots checks, gzip limits and invalid/duplicate diagnostics. Keep XML behavior unchanged.
+- Add a pinned IIPC crawler-test experiment adapter and independent regression evidence; see docs/iipc-text-sitemap-06.md.
+
 ## 0.6.0-dev.19 (application candidate; engine 0.6.0-dev.18)
 
 - Prevent a stale native dialog close notification from resetting the newly opened command palette. Handle Escape through controlled React state and preserve native focus restoration. See docs/command-modal-race-06.md.

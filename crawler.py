@@ -444,7 +444,51 @@ def decode_document(body: bytes, content_type: str) -> str:
     return body.decode("utf-8-sig", errors="replace")
 
 
-def _parse_sitemap(body: bytes, url: str) -> tuple[str, tuple[Reference, ...], dict]:
+def _parse_text_sitemap(body: bytes, url: str) -> tuple[str, tuple[Reference, ...], dict]:
+    """Strict UTF-8 URL-list sitemap; no relative URLs or executable content."""
+    found = []
+    diagnostics = {"invalid_locations": 0, "relative_locations": 0, "duplicate_locations": 0}
+    seen = set()
+    count = 0
+    # Split only on LF; CR is accepted solely as the CRLF line terminator.
+    # Other control characters or embedded whitespace remain invalid evidence.
+    for index, line in enumerate(BytesIO(body)):
+        text = line.decode("utf-8-sig" if index == 0 else "utf-8", errors="strict")
+        if text.endswith("\n"):
+            text = text[:-1].removesuffix("\r")
+        raw = text.strip(" \t")
+        if not raw:
+            continue
+        count += 1
+        if count > MAX_SITEMAP_ENTRIES:
+            raise ValueError("sitemap_entry_limit")
+        if has_url_controls(raw) or any(c.isspace() for c in raw) or "#" in raw or "\\" in raw:
+            diagnostics["invalid_locations"] += 1
+            continue
+        if origin(raw) is None:
+            diagnostics["invalid_locations"] += 1
+            try:
+                if not urlsplit(raw).scheme:
+                    diagnostics["relative_locations"] += 1
+            except ValueError:
+                pass
+            continue
+        target = resolve_reference(url, raw)
+        if origin(target) is None:
+            diagnostics["invalid_locations"] += 1
+            continue
+        if target in seen:
+            diagnostics["duplicate_locations"] += 1
+        seen.add(target)
+        found.append(Reference("sitemap_entry", raw, target, "page"))
+    if not found:
+        raise ValueError("invalid_text_sitemap")
+    # Keep the existing URL-set observation/graph contract; the added
+    # format marker is evidence only and does not change XML diagnostics.
+    return "urlset", tuple(found), {**diagnostics, "format": "text"}
+
+
+def _parse_sitemap(body: bytes, url: str, content_type: str = "") -> tuple[str, tuple[Reference, ...], dict]:
     if len(body) > MAX_SITEMAP_BYTES:
         raise ValueError("sitemap_size_limit")
     if body.startswith(b"\x1f\x8b"):
@@ -456,6 +500,16 @@ def _parse_sitemap(body: bytes, url: str) -> tuple[str, tuple[Reference, ...], d
     # before incremental parsing; never expand untrusted XML entities.
     if b"\x00" in body or re.search(br"<!DOCTYPE", body, re.IGNORECASE):
         raise ValueError("sitemap_unsafe_xml")
+    mime = content_type.split(";", 1)[0].strip().lower()
+    path = urlsplit(url).path.lower()
+    # Do not reinterpret malformed XML or HTML as a list of URLs. Explicit
+    # plain-text MIME or conventional text suffix is required, including gzip.
+    # XML served as text/plain keeps its existing XML path.
+    text_candidate = mime == "text/plain" or (
+        path.endswith((".txt", ".txt.gz"))
+        and mime in {"", "application/octet-stream", "application/gzip", "application/x-gzip"})
+    if text_candidate and not body.removeprefix(codecs.BOM_UTF8).lstrip().startswith(b"<"):
+        return _parse_text_sitemap(body, url)
     events = iter(ElementTree.iterparse(BytesIO(body), events=("start", "end"),
                                        parser=ElementTree.XMLParser(encoding="utf-8")))
     first, root = next(events, ("", None))
@@ -561,7 +615,7 @@ def inspect_response(claim: Claim, response: Response, resources: bool = False, 
         if response.status != 200:
             return Observation("failed", "sitemap_http_error")
         try:
-            kind, references, diagnostics = _parse_sitemap(response.body, claim.url)
+            kind, references, diagnostics = _parse_sitemap(response.body, claim.url, response.header("content-type"))
         except (ValueError, OSError, EOFError, ElementTree.ParseError):
             return Observation("failed", "invalid_sitemap")
         return Observation(reason=kind, data={"sitemap_diagnostics": diagnostics}, references=references)
