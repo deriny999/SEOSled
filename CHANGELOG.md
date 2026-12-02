@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0-dev.16
+
+- Extend atomic main-task completion/next reservation to the one-lane workspace worker between progress publications. Check read-only control catalog before reserving; preserve committed outcomes on control lookup failure. Ordinary callbacks, parallel mode, browser dependency recording, and durability remain unchanged.
+- Actual workspace-worker 54-route ABBA with 120 ms artificial response delay: mean 16.37 -> 14.64 s, 111 -> 67/68 row-changing contexts, identical observations. No-delay pair essentially unchanged. See docs/interactive-serial-06.md.
+
 ## 0.6.0-dev.15
 
 - Coalesce already-ready render dependency reservations/completions on the two-lane SQLite owner. Commit before releasing lane futures, prioritize observed Retry-After completions, preserve all scope, robots, lease and budget checks. No artificial batching delay, transport or SQLite durability changes.
