@@ -77,8 +77,10 @@ blocked, new workflow, six exports and launcher safety verified.
 Initial isolated installed-test run omitted test_http_transport.py;
 after copying only that test helper, all 40 installed tests passed.
 Exact-head dispatch CI 46953244269 and PR CI 46953128450 pass both
-platforms. PR #54 merged at ffffbb0; post-merge CI 46954268980 pending
-at this checkpoint.
+platforms. PR #54 merged at ffffbb0; post-merge CI 46954268980 passed.
+Research-only PR #55 later reproduced the existing Windows browser_timeout
+(CI 46955328236 attempt 1); unchanged rerun and integrated main passed.
+The intermittent timeout remains unresolved.
 
 Receipts SHA256:
 - dev.24 baseline 63acf7d7e222e2d63638848d72d026246062323219f9979e2eb0e89d5ee27f26

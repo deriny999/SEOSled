@@ -19,6 +19,10 @@ from url_resolution import resolve_reference, has_url_controls, resolve_html_ref
 
 MAX_RESOURCE_REFERENCES = 10_000
 MAX_RESOURCE_URL_CHARS = 8_192
+# This temporary raw-candidate buffer has separate bounds from the
+# accepted-reference cap. It never silently drops a candidate.
+MAX_DEFERRED_RESOURCE_ITEMS = 10_000
+MAX_DEFERRED_RESOURCE_STRING_BYTES = 16 * 1024 * 1024
 MAX_CSS_BYTES = 2 * 1024 * 1024
 _IMAGE_EXTENSIONS = frozenset({
     ".png", ".apng", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".svg",
@@ -75,6 +79,40 @@ class _Collector:
             self.truncated = True
             return
         self.found.append((raw, target, {**context, "resource_role": role}))
+
+
+class _ResourceTapeLimit(Exception):
+    """The bounded tentative resource-event buffer would overflow."""
+
+
+class _DeferredResourceCollector:
+    """Retain ordered raw candidates until the effective base is known.
+
+    Bound item count and a conservative Unicode string-payload estimate,
+    not total process RSS. All filtering/resolution remains in _Collector.
+    """
+    def __init__(self):
+        self.items=[]
+        self.string_bytes=0
+
+    def add(self,raw,role,context,*,css=False):
+        if len(self.items)>=MAX_DEFERRED_RESOURCE_ITEMS:
+            raise _ResourceTapeLimit("resource candidate count")
+        cost=4*(len(raw)+len(role)+sum(len(k)+len(str(v)) for k,v in context.items()))
+        if self.string_bytes+cost>MAX_DEFERRED_RESOURCE_STRING_BYTES:
+            raise _ResourceTapeLimit("resource candidate string bytes")
+        self.items.append((raw,role,dict(context),css))
+        self.string_bytes+=cost
+
+    def resolve(self,base,query_encoding):
+        collector=_Collector(base,query_encoding)
+        try:
+            for raw,role,context,css in self.items:
+                collector.add(raw,role,context,css=css)
+            return collector.found,collector.truncated
+        finally:
+            self.items.clear()
+            self.string_bytes=0
 
 
 def _srcset(value: str):
@@ -257,9 +295,9 @@ def _scan_css(css: str, collector: _Collector, context: dict) -> None:
 
 
 class _ResourceParser(SourceHTMLParser):
-    def __init__(self, base: str, query_encoding: str | None = None):
+    def __init__(self, base: str, query_encoding: str | None = None, *, collector=None):
         super().__init__(convert_charrefs=True)
-        self.collector = _Collector(base, query_encoding)
+        self.collector = _Collector(base, query_encoding) if collector is None else collector
         self.in_style = False
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:

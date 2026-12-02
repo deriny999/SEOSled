@@ -34,7 +34,8 @@ EXTRA=(
 )
 
 def old_observation(claim,response,resources=False,**kw):
-    with patch.object(crawler,"_inspect_html_components",crawler._inspect_html_separate):
+    with (patch.object(crawler,"_inspect_html_components",crawler._inspect_html_separate),
+          patch.object(crawler,"_inspect_html_with_resources",crawler._inspect_html_with_separate_resources)):
         return inspect_response(claim,response,resources,**kw)
 
 class SharedHTMLTests(unittest.TestCase):

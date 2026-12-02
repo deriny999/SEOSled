@@ -54,11 +54,13 @@ def compare(job):
     claim=Claim(1,"page",url,1,"paired")
     response=Response(200,body,headers)
     t=time.perf_counter()
-    with patch.object(crawler,"_inspect_html_components",crawler._inspect_html_separate):
+    with (patch.object(crawler,"_inspect_html_components",crawler._inspect_html_separate),
+          patch.object(crawler,"_inspect_html_with_resources",crawler._inspect_html_with_separate_resources)):
         old=inspect_response(claim,response,True,max_document_bytes=LIMIT)
     baseline=time.perf_counter()-t
     t=time.perf_counter()
-    with patch.object(crawler,"_inspect_html_separate",wraps=crawler._inspect_html_separate) as fallback:
+    with (patch.object(crawler,"_inspect_html_separate",wraps=crawler._inspect_html_separate) as fallback,
+          patch.object(crawler,"_inspect_html_with_resources",crawler._inspect_html_with_separate_resources)):
         new=inspect_response(claim,response,True,max_document_bytes=LIMIT)
     candidate=time.perf_counter()-t
     changed=sorted(k for k in set(old.data)|set(new.data) if old.data.get(k)!=new.data.get(k))

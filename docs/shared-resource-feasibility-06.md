@@ -5,7 +5,7 @@ PR #54 integrated at ffffbb015d1f4d3919f2152e0cf85bb9e6b7f652.
 Exact-head dispatch CI 46953244269 and automatic PR CI 46953128450
 both pass Windows/Linux; native package and 40 installed tests pass.
 See render-navigation-06.md for acceptance. Main post-merge workflow
-46954268980 still running at this checkpoint.
+46954268980 passed both platforms. Research PR #55 merged at 439ac99 after CI 46955328236 attempt 2; initial Windows blocked-navigation browser_timeout remains disclosed. Integrated main CI 46957457879 passed. See shared-resource-events-06.md for the subsequent production candidate.
 
 ## Attribute correction cache — defer production integration
 
