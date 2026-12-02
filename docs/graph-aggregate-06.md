@@ -84,8 +84,13 @@ changed. Full browser workflow including full-mode success, simulated
 cap rejection, absence of misleading graph, prefix recovery, full
 mode retry and existing keyboard/URL navigation passed on 3.14.7.
 
-Clean native application upgrade with unchanged engine and exact-head
-Windows/Linux CI are required before merge. No public release or
+Clean native package for 47d0486398db5ed6f9250a8181da44e0760e057f
+(63 files; SHA256 4ab0c2c2b8669e011521fa819e7e4878c0505ca295fba9123f146c8dd254f067),
+same-engine upgrade and all 13 installed graph/API/browser tests passed.
+Exact-head Windows/Linux CI 46943554376 and integrated main CI
+46945402953 passed via explicit unchanged workflow dispatch because
+automatic runs were not visible. PR #52 merged at bbcce5b. See
+shared-html-events-06.md for the subsequent parser candidate. No public release or
 operator installation changes. Next P3: shared HTML event extraction
 prototype, full resource/rendered observation parity and independent
 corpus validation before changing runtime parsing.

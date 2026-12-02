@@ -586,6 +586,45 @@ def sitemap_references(body: bytes, url: str) -> tuple[str, tuple[Reference, ...
     return kind, references
 
 
+def _inspect_html_separate(html,claim,response,max_document_bytes,html_syntax,query_encoding):
+    """Original independent extraction path, also the scoped fallback."""
+    from content_audit import inspect_content
+    from markup_audit import inspect_markup
+
+    parser=PageParser()
+    parser.html_syntax=html_syntax
+    parser.feed(html)
+    parser.close()
+    return (parser.observation(claim.url,response.header("x-robots-tag"),query_encoding=query_encoding),
+            inspect_content(html,claim.url,max_document_chars=max_document_bytes,html_syntax=html_syntax),
+            inspect_markup(html,claim.url,response.header("link"),html_syntax=html_syntax,query_encoding=query_encoding))
+
+
+def _inspect_html_components(html,claim,response,max_document_bytes,html_syntax,query_encoding):
+    """Share tokenization, not extractor semantics or resource base handling."""
+    from content_audit import _ContentParser
+    from markup_audit import _MarkupParser,_markup_result
+    from html_source import feed_shared_source,SharedSourceDivergence
+
+    page=PageParser()
+    content=_ContentParser()
+    markup=_MarkupParser()
+    try:
+        feed_shared_source(html,(page,content,markup),html_syntax=html_syntax)
+    except SharedSourceDivergence:
+        # Unexpected errors are not silently hidden. Exit the exception
+        # handler before the fallback so the traceback and partial parser
+        # state do not remain live during a second extraction.
+        pass
+    else:
+        markup.finish_events()
+        return (page.observation(claim.url,response.header("x-robots-tag"),query_encoding=query_encoding),
+                content.result(claim.url),
+                _markup_result(markup,claim.url,response.header("link"),query_encoding=query_encoding))
+    del page,content,markup
+    return _inspect_html_separate(html,claim,response,max_document_bytes,html_syntax,query_encoding)
+
+
 def inspect_response(claim: Claim, response: Response, resources: bool = False, *, max_document_bytes: int = MAX_DOCUMENT_BYTES,
                      _rendered_query_encoding: str | None = None) -> Observation:
     if type(max_document_bytes) is not int or max_document_bytes not in DOCUMENT_LIMITS:
@@ -648,25 +687,14 @@ def inspect_response(claim: Claim, response: Response, resources: bool = False, 
         return _page_http_evidence(claim, response, Observation())
     if len(response.body) > max_document_bytes:
         return Observation("failed", "document_size_limit")
-    from content_audit import inspect_content
-    from markup_audit import inspect_markup
-
     html, query_encoding = decode_document_with_encoding(response.body, content_type)
     if _rendered_query_encoding in {"windows-1252", "shift_jis"}:
         query_encoding = _rendered_query_encoding
     if len(html) > max_document_bytes:
         return Observation("failed", "document_size_limit")
     html_syntax=content_type.split(";",1)[0].strip().lower()=="text/html"
-    parser = PageParser()
-    parser.html_syntax=html_syntax
-    parser.feed(html)
-    parser.close()
-    page = parser.observation(claim.url, response.header("x-robots-tag"), query_encoding=query_encoding)
-    data = {
-        **page.data,
-        "content": inspect_content(html, claim.url, max_document_chars=max_document_bytes,html_syntax=html_syntax),
-        "markup": inspect_markup(html, claim.url, response.header("link"),html_syntax=html_syntax,query_encoding=query_encoding),
-    }
+    page,content,markup=_inspect_html_components(html,claim,response,max_document_bytes,html_syntax,query_encoding)
+    data = {**page.data,"content":content,"markup":markup}
     if query_encoding:
         data["html_query_encoding"] = query_encoding
     references = page.references

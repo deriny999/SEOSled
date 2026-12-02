@@ -326,6 +326,11 @@ class _MarkupParser(SourceHTMLParser):
 
     def finish(self) -> None:
         self.close()
+        self.finish_events()
+
+    def finish_events(self) -> None:
+        # Finalize the extractor even when events came from the shared
+        # tokenizer, without feeding or closing a second tokenizer.
         if self.script is not None:
             parts, locator = self.script
             self.scripts.append(_script_result("".join(parts), locator, len(self.scripts) + 1, False))
@@ -338,6 +343,10 @@ def inspect_markup(html: str, page_url: str, link_header: str = "", *, html_synt
     parser.html_syntax=html_syntax
     parser.feed(html)
     parser.finish()
+    return _markup_result(parser,page_url,link_header,query_encoding=query_encoding)
+
+
+def _markup_result(parser,page_url,link_header="",*,query_encoding=None):
     base = page_url
     if parser.base is not None:
         candidate = resolve_html_reference(page_url, parser.base, query_encoding)
