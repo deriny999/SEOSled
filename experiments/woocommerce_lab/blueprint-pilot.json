@@ -1,0 +1,33 @@
+{
+  "landingPage": "/shop/",
+  "login": false,
+  "features": {
+    "networking": false
+  },
+  "steps": [
+    {
+      "step": "installPlugin",
+      "pluginData": {
+        "resource": "url",
+        "url": "https://downloads.wordpress.org/plugin/woocommerce.11.3.1.zip"
+      },
+      "options": {
+        "activate": true
+      }
+    },
+    {
+      "step": "installTheme",
+      "themeData": {
+        "resource": "url",
+        "url": "https://downloads.wordpress.org/theme/storefront.4.6.2.zip"
+      },
+      "options": {
+        "activate": true
+      }
+    },
+    {
+      "step": "runPHP",
+      "code": "<?php\nrequire_once '/wordpress/wp-load.php';\nif (!class_exists('WC_Product_Simple') || get_option('seosled_lab_seeded')) {\n    throw new RuntimeException('Lab requires WooCommerce and a fresh site');\n}\nupdate_option('blogname','SEOSled Commerce Lab');\nupdate_option('blogdescription','Isolated synthetic testing catalogue');\nupdate_option('woocommerce_currency','GBP');\nupdate_option('woocommerce_coming_soon','no');\nupdate_option('woocommerce_store_pages_only','no');\nupdate_option('woocommerce_allow_tracking','no');\nupdate_option('woocommerce_enable_reviews','yes');\nupdate_option('woocommerce_permalinks',array('product_base'=>'/product','category_base'=>'product-category','tag_base'=>'product-tag'));\nupdate_option('blog_public','1');\nupdate_option('permalink_structure','/%postname%/');\nif (is_callable(array('WC_Install','create_pages'))) WC_Install::create_pages();\n$parents=array();\n$cats=array();\nfor($i=1;$i<=3;$i++) {\n    $term=wp_insert_term('Lab department '.$i,'product_cat',array('slug'=>'lab-dept-'.$i));\n    if(is_wp_error($term)) throw new RuntimeException($term->get_error_message());\n    $parents[]=$term['term_id'];\n    for($j=1;$j<=2;$j++) {\n        $child=wp_insert_term('Lab category '.$i.'-'.$j,'product_cat',array('slug'=>'lab-cat-'.$i.'-'.$j,'parent'=>$term['term_id']));\n        if(is_wp_error($child)) throw new RuntimeException($child->get_error_message());\n        $cats[]=$child['term_id'];\n    }\n}\n$ids=array();\n$variable=0;\n$variations=0;\nwp_defer_term_counting(true);\nfor($i=1;$i<=30;$i++){\n    $slug=sprintf('lab-product-%04d',$i);\n    $isvar=$i%5===0;\n    $product=$isvar?new WC_Product_Variable():new WC_Product_Simple();\n    $product->set_name('Lab product '.$i);\n    $product->set_slug($slug);\n    $product->set_sku('LAB-'.sprintf('%04d',$i));\n    $product->set_status('publish');\n    $product->set_catalog_visibility('visible');\n    $product->set_description('<h2>Specifications</h2><p>Generated fixture item '.$i.'; model and finish options for local crawler testing.</p><table><tbody><tr><th>Model</th><td>LAB-'.$i.'</td></tr><tr><th>Capacity</th><td>'.($i*2).' units</td></tr></tbody></table><p>See <a href=\"/shop/\">catalogue</a>.</p>');\n    $product->set_short_description('Synthetic catalogue item '.$i);\n    $product->set_category_ids(array($parents[($i-1)%3],$cats[($i-1)%6]));\n    if($isvar) {\n        $attr=new WC_Product_Attribute();\n        $attr->set_name('Finish'); $attr->set_options(array('Graphite','Sand','Ocean'));\n        $attr->set_visible(true); $attr->set_variation(true);\n        $product->set_attributes(array($attr));\n    } else {\n        $product->set_regular_price((string)(10+$i));\n        $product->set_manage_stock(true); $product->set_stock_quantity(20);\n    }\n    $pid=$product->save();\n    if(!$pid)throw new RuntimeException('Product creation failed');\n    $ids[]=$pid;\n    if($isvar){\n        $variable++;\n        foreach(array('Graphite','Sand','Ocean') as $n=>$finish){\n            $v=new WC_Product_Variation(); $v->set_parent_id($pid);\n            $v->set_attributes(array('finish'=>$finish));\n            $v->set_regular_price((string)(10+$i+$n));\n            $v->set_manage_stock(true); $v->set_stock_quantity(10);\n            if(!$v->save())throw new RuntimeException('Variation creation failed');\n            $variations++;\n        }\n        WC_Product_Variable::sync($pid);\n    }\n}\nwp_defer_term_counting(false);\nflush_rewrite_rules(false);\nupdate_option('seosled_lab_seeded','1');\necho json_encode(array('products'=>count($ids),'variable'=>$variable,'variations'=>$variations,'categories'=>count($parents)+count($cats),'shop'=>wc_get_page_permalink('shop'),'first'=>get_permalink($ids[0]),'variation'=>get_permalink($ids[4])));\n"
+    }
+  ]
+}
