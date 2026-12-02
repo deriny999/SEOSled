@@ -82,7 +82,11 @@ The IIPC pilot receipts were produced with the dev.20 version label in the
 uncommitted runtime candidate; the actual tested code includes the new
 compatibility path. Candidate version advances to dev.21 to distinguish
 engine semantics. No raw corpus, user data or host paths included in Git.
-Clean package/cross-engine acceptance and exact-head CI remain required.
+Clean package/cross-engine acceptance on Python 3.14.7 passed for runtime
+f8029f17499cef8a63e1776f2934ebfd4dd91753; all 16 installed focused tests
+on 3.11.9 passed. Exact-head Windows/Linux CI 46870276274 passed;
+PR #46 integrated at 42484278d65f363b800b78e7db634c45a683ff78.
+See legacy-query-encoding-06.md for the subsequent URL-encoding correction.
 
 Remaining P2: separate URL encoding/browser arbitration, other SEO-relevant
 IIPC differences, and representative large production-like site acceptance.

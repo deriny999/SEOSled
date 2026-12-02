@@ -25,7 +25,8 @@ from xml.etree import ElementTree
 
 from robots_rfc9309 import RobotsPolicy
 from seo_evidence import SEARCH_AGENTS, has_noindex, robots_evidence, scoped_header_rules
-from url_resolution import MAX_RETRIEVAL_URL_CHARS, normalize_retrieval_url, resolve_reference, has_url_controls
+from url_resolution import (MAX_RETRIEVAL_URL_CHARS, normalize_retrieval_url, resolve_reference, has_url_controls,
+                            legacy_html_encoding, decode_legacy_html, resolve_html_reference)
 
 
 REDIRECTS = {301, 302, 303, 307, 308}
@@ -350,10 +351,10 @@ class PageParser(SourceHTMLParser):
         if self._active_anchor is not None and not suppressed:
             self._active_anchor.append(data)
 
-    def observation(self, document_url: str, x_robots_tag: str = "") -> Observation:
+    def observation(self, document_url: str, x_robots_tag: str = "", *, query_encoding: str | None = None) -> Observation:
         effective_base = document_url
         if self.base is not None:
-            resolved_base = resolve_reference(document_url, self.base)
+            resolved_base = resolve_html_reference(document_url, self.base, query_encoding)
             if origin(resolved_base) is not None:
                 effective_base = resolved_base
         references = []
@@ -365,7 +366,7 @@ class PageParser(SourceHTMLParser):
             unsafe=has_url_controls(href)
             if unsafe and context is not None:
                 context={**context,"unsafe_reference":"control_character"}
-            target = "" if relation.startswith("canonical") and not unsafe and not href.strip() else resolve_reference(effective_base, href)
+            target = "" if relation.startswith("canonical") and not unsafe and not href.strip() else resolve_html_reference(effective_base, href, query_encoding)
             references.append(Reference(
                 relation, href, target, "page" if relation == "link" else None, context,
             ))
@@ -420,12 +421,14 @@ class _EncodingParser(SourceHTMLParser):
 _CHARSET = re.compile(r"""charset\s*=\s*["']?([\w.-]+)""", re.IGNORECASE)
 
 
-def decode_document(body: bytes, content_type: str) -> str:
+def decode_document_with_encoding(body: bytes, content_type: str) -> tuple[str, str | None]:
+    """Return decoded source and supported HTML query encoding (if any)."""
+    html_syntax = content_type.split(";", 1)[0].strip().lower() == "text/html"
     for marker, encoding in ((codecs.BOM_UTF8, "utf-8-sig"),
                              (codecs.BOM_UTF16_LE, "utf-16"),
                              (codecs.BOM_UTF16_BE, "utf-16")):
         if body.startswith(marker):
-            return body.decode(encoding, errors="replace")
+            return body.decode(encoding, errors="replace"), None
     candidates = []
     charset = _CHARSET.search(content_type)
     if charset:
@@ -437,11 +440,19 @@ def decode_document(body: bytes, content_type: str) -> str:
         parser.close()
         candidates.extend(parser.encodings)
     for encoding in candidates:
+        if html_syntax:
+            legacy = legacy_html_encoding(encoding)
+            if legacy:
+                return decode_legacy_html(body, legacy), legacy
         try:
-            return body.decode(encoding.strip(), errors="replace")
+            return body.decode(encoding.strip(), errors="replace"), None
         except (LookupError, UnicodeError, TypeError):
             continue
-    return body.decode("utf-8-sig", errors="replace")
+    return body.decode("utf-8-sig", errors="replace"), None
+
+
+def decode_document(body: bytes, content_type: str) -> str:
+    return decode_document_with_encoding(body, content_type)[0]
 
 
 def _parse_text_sitemap(body: bytes, url: str) -> tuple[str, tuple[Reference, ...], dict]:
@@ -575,7 +586,8 @@ def sitemap_references(body: bytes, url: str) -> tuple[str, tuple[Reference, ...
     return kind, references
 
 
-def inspect_response(claim: Claim, response: Response, resources: bool = False, *, max_document_bytes: int = MAX_DOCUMENT_BYTES) -> Observation:
+def inspect_response(claim: Claim, response: Response, resources: bool = False, *, max_document_bytes: int = MAX_DOCUMENT_BYTES,
+                     _rendered_query_encoding: str | None = None) -> Observation:
     if type(max_document_bytes) is not int or max_document_bytes not in DOCUMENT_LIMITS:
         raise ValueError("unsupported document limit")
     if response.status in REDIRECTS:
@@ -639,7 +651,9 @@ def inspect_response(claim: Claim, response: Response, resources: bool = False, 
     from content_audit import inspect_content
     from markup_audit import inspect_markup
 
-    html = decode_document(response.body, content_type)
+    html, query_encoding = decode_document_with_encoding(response.body, content_type)
+    if _rendered_query_encoding in {"windows-1252", "shift_jis"}:
+        query_encoding = _rendered_query_encoding
     if len(html) > max_document_bytes:
         return Observation("failed", "document_size_limit")
     html_syntax=content_type.split(";",1)[0].strip().lower()=="text/html"
@@ -647,17 +661,19 @@ def inspect_response(claim: Claim, response: Response, resources: bool = False, 
     parser.html_syntax=html_syntax
     parser.feed(html)
     parser.close()
-    page = parser.observation(claim.url, response.header("x-robots-tag"))
+    page = parser.observation(claim.url, response.header("x-robots-tag"), query_encoding=query_encoding)
     data = {
         **page.data,
         "content": inspect_content(html, claim.url, max_document_chars=max_document_bytes,html_syntax=html_syntax),
-        "markup": inspect_markup(html, claim.url, response.header("link"),html_syntax=html_syntax),
+        "markup": inspect_markup(html, claim.url, response.header("link"),html_syntax=html_syntax,query_encoding=query_encoding),
     }
+    if query_encoding:
+        data["html_query_encoding"] = query_encoding
     references = page.references
     if resources:
         from resource_audit import extract_html_resources
 
-        found, truncated = extract_html_resources(html, page.data["document_base"],html_syntax=html_syntax)
+        found, truncated = extract_html_resources(html, page.data["document_base"],html_syntax=html_syntax,query_encoding=query_encoding)
         data["resources"] = {"version": 1, "references_truncated": truncated}
         references += tuple(Reference("resource", raw, target, "asset", context)
                             for raw, target, context in found)
@@ -666,7 +682,7 @@ def inspect_response(claim: Claim, response: Response, resources: bool = False, 
         return initial
     from dataclasses import replace
     info = dict(response.render_info)
-    static_keys=("title","titles","descriptions","h1","canonical","canonical_evidence","noindex","robots_evidence")
+    static_keys=("title","titles","descriptions","h1","canonical","canonical_evidence","noindex","robots_evidence","html_query_encoding")
     info["initial"]={key:initial.data[key] for key in static_keys if key in initial.data}
     source_content=initial.data.get("content",{})
     info["initial"]["content"]={key:source_content[key] for key in ("h2","text","meta_keywords") if key in source_content}
@@ -681,7 +697,9 @@ def inspect_response(claim: Claim, response: Response, resources: bool = False, 
     headers={key:value for key,value in response.headers.items() if key.lower()!="content-type"}
     headers["content-type"]="text/html; charset=utf-8"
     rendered_response=replace(response,body=response.rendered_html,headers=headers,rendered_html=None,render_info={})
-    rendered=inspect_response(claim,rendered_response,resources)
+    capture=info.get("capture")
+    rendered_query_encoding=capture.get("query_encoding") if isinstance(capture,dict) else None
+    rendered=inspect_response(claim,rendered_response,resources,_rendered_query_encoding=rendered_query_encoding)
     if rendered.reason!="html":
         info.update(status="fallback",basis="static_html",reason="rendered_parse_failure",
                     capture={**info.get("capture",{}),"reason":"rendered_parse_failure"})
