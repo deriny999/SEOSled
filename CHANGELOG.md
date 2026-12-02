@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.0-dev.19 (application candidate; engine 0.6.0-dev.18)
+
+- Prevent a stale native dialog close notification from resetting the newly opened command palette. Handle Escape through controlled React state and preserve native focus restoration. See docs/command-modal-race-06.md.
+
 ## 0.6.0-dev.18 (development candidate)
 
 - Recover HTML script-data double-escaped boundaries without exposing script payload as page text or links. Preserve ordinary and explicit XML/foreign matcher behavior.

@@ -90,6 +90,20 @@ class WorkspaceBrowserTests(unittest.TestCase):
                     expect(page.get_by_role("dialog",name="Быстрые действия")).to_be_hidden()
                     expect(sidebar).to_be_focused()
                     page.keyboard.press("Control+k")
+                    expect(command).to_be_focused()
+                    # A queued native close notification from the preceding
+                    # modal must not close its newly opened successor.
+                    page.locator("dialog.pro-command-dialog").evaluate(
+                        "(el)=>el.dispatchEvent(new Event('close'))")
+                    page.evaluate("()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))")
+                    expect(command).to_be_focused()
+                    expect(command).to_have_attribute("aria-expanded","true")
+                    for _ in range(5):
+                        page.keyboard.press("Escape")
+                        expect(page.get_by_role("dialog",name="Быстрые действия")).to_be_hidden()
+                        expect(sidebar).to_be_focused()
+                        page.keyboard.press("Control+k")
+                        expect(command).to_be_focused()
                     command.fill("Настройки")
                     page.keyboard.press("Enter")
                     expect(page.get_by_role("heading",name="Настройки",exact=True)).to_be_visible()
