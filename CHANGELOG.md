@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0-dev.18 (development candidate)
+
+- Recover HTML script-data double-escaped boundaries without exposing script payload as page text or links. Preserve ordinary and explicit XML/foreign matcher behavior.
+- Expanded WCXB Chromium arbitration: 83/85 -> 84/85 exact text triplets; 24,024 full-corpus field checks, only two fields in one document change. See docs/script-data-recovery-06.md.
+
 ## 0.6.0-dev.17 (application only; engine 0.6.0-dev.16)
 
 - Add keyboard skip-to-main link, semantic command palette active selection, and explicit dismissal labels. Retain existing crawl/analysis identity.
