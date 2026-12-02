@@ -303,6 +303,26 @@ class WorkspaceBrowserTests(unittest.TestCase):
                     with page.expect_response(lambda r:"/graph-studio?" in r.url and "limit=100000" in r.url and r.status==200):
                         page.get_by_label("Объём выборки").select_option("100000")
                     expect(page.get_by_role("group",name="Кластеры URL и наблюдаемые связи")).to_be_visible()
+                    from unittest.mock import patch
+                    graph_mode=page.get_by_label("Подсчёт связей",exact=True)
+                    with page.expect_response(lambda r:"/graph-studio?" in r.url and "aggregation=full" in r.url and r.status==200) as received:
+                        graph_mode.select_option("full")
+                    full=received.value.json()
+                    self.assertEqual(full["aggregation"],"full")
+                    self.assertFalse(full["edges_truncated"])
+                    expect(page.get_by_text("Учтены все сохранённые вхождения выбранной связи",exact=False)).to_be_visible()
+                    with patch("workspace_app.graph_studio.FULL_EDGE_LIMIT",1):
+                        with page.expect_response(lambda r:"/graph-studio?" in r.url and "aggregation=full" in r.url and r.status==400):
+                            page.get_by_role("button",name="Обновить граф",exact=True).click()
+                        expect(page.get_by_text("Полный подсчёт не получен.",exact=False)).to_be_visible()
+                        expect(page.locator(".pro-graph-canvas")).to_have_count(0)
+                    with page.expect_response(lambda r:"/graph-studio?" in r.url and "aggregation=sample" in r.url and r.status==200):
+                        graph_mode.select_option("sample")
+                    expect(page.get_by_role("group",name="Кластеры URL и наблюдаемые связи")).to_be_visible()
+                    expect(page.get_by_text("Полный подсчёт не получен.",exact=False)).to_have_count(0)
+                    with page.expect_response(lambda r:"/graph-studio?" in r.url and "aggregation=full" in r.url and r.status==200):
+                        graph_mode.select_option("full")
+                    expect(page.get_by_text("Учтены все сохранённые вхождения выбранной связи",exact=False)).to_be_visible()
                     page.locator(".pro-graph-node").first.focus()
                     page.keyboard.press("Enter")
                     expect(page.locator(".pro-graph-example").first).to_be_visible()

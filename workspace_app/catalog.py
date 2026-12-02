@@ -492,7 +492,7 @@ class Workspace:
             return task_page(db,after_id=after_id,limit=limit,kind=kind,query=query,
                              state=state,http=http,rendering=rendering,sort=sort,direction=direction,search_by=search_by)
 
-    def graph_studio(self,run_id,*,limit=1000,depth=1,relation="link"):
+    def graph_studio(self,run_id,*,limit=1000,depth=1,relation="link",aggregation="sample"):
         from .graph_studio import graph_studio
         run=self.get("run",run_id)
         path=self.safe_path(self.run_dir(run).relative_to(self.root),
@@ -500,7 +500,7 @@ class Workspace:
         if not path.is_file():
             raise ValueError("task database is missing")
         with open_crawl_readonly(path) as db:
-            return graph_studio(db,limit=limit,depth=depth,relation=relation)
+            return graph_studio(db,limit=limit,depth=depth,relation=relation,aggregation=aggregation)
 
     def task_graph(self,run_id,task_id,*,relation="link",limit=10):
         from .site_explorer import neighborhood

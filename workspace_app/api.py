@@ -263,8 +263,8 @@ def create_app(workspace: Workspace, token: str, port: int, *, start_scheduler=T
                                    http=http,rendering=rendering,sort=sort,direction=direction,search_by=search_by)
 
     @app.get("/api/runs/{identifier}/graph-studio")
-    def site_graph_studio(identifier:str,limit:int=1000,depth:int=1,relation:str="link"):
-        return workspace.graph_studio(identifier,limit=limit,depth=depth,relation=relation)
+    def site_graph_studio(identifier:str,limit:int=1000,depth:int=1,relation:str="link",aggregation:str="sample"):
+        return workspace.graph_studio(identifier,limit=limit,depth=depth,relation=relation,aggregation=aggregation)
 
     @app.get("/api/runs/{identifier}/tasks/{task_id}/graph")
     def task_graph(identifier:str,task_id:int,relation:str="link",limit:int=10):
