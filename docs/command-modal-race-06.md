@@ -46,8 +46,16 @@ and use --require-fixed for the candidate. The existing actual browser
 workflow now tests stale close notification, five rapid close/reopen cycles,
 focus restoration and successful command navigation; full workflow passed
 in the Windows Python 3.11.9 environment. TypeScript/Vite build passed.
-Same-engine installed upgrade and exact-head Windows/Linux CI still required
-before integration. No public release or replacement of operator data.
+Clean installed same-engine upgrade passed on Python 3.14.7 for commit
+57dbab965a236837dbe9ff0462370ed9dc9adf12 (63 files, package SHA-256
+274228721593c87246310e5d11b8fe7a57f34cda08156d5f2ed92ce7b105ea3e).
+Historical analysis/comparison IDs, snapshots, workflow, original workspace
+and resumed queued jobs retained; six exports and launcher checks passed.
+Installed 40/40 rapid keyboard cycles and 2/2 stale-close model checks passed;
+nine native source/browser regression tests on Python 3.14.7 passed.
+Exact-head Windows/Linux CI 46843473079 passed; PR #44 integrated at
+40ea89b39df2d37d3d26d10a9d244c8b4ca047a9. No public release or replacement of
+operator data.
 
 ## Predecessor acceptance
 
