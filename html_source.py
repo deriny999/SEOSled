@@ -172,6 +172,62 @@ class _ScriptEndSearch:
         return None
 
 
+# Older supported Python releases have no RCDATA mode and only treat script
+# and style as raw text. Backport the two independently reproduced contexts;
+# leave other parser semantics, scripting mode and foreign scope unchanged.
+_LEGACY_TEXT_TAGS = frozenset(("textarea", "xmp")) if not hasattr(HTMLParser, "RCDATA_CONTENT_ELEMENTS") else frozenset()
+
+
+class _LegacyTextEnd:
+    """Find an appropriate complete raw-text end token, including attrs."""
+    def __init__(self, tag):
+        self.tag = tag
+        self.prefix = re.compile(r"</" + tag + r"(?=[\t\n\r\f />])", re.I | re.ASCII)
+
+    def end(self, data, pos):
+        # An end tag may contain parse-error attributes; a > inside a
+        # quoted attribute value is not the end. Work in linear space/time.
+        i = pos + len(self.tag) + 2
+        n = len(data)
+        while i < n:
+            while i < n and data[i] in _SPACE + "/":
+                i += 1
+            if i == n:
+                return None
+            if data[i] == ">":
+                return i + 1
+            # A leading '=' in an attribute name is a parse error, not an
+            # empty name. Consume at least one character.
+            i += 1
+            while i < n and data[i] not in _SPACE + "/=>":
+                i += 1
+            while i < n and data[i] in _SPACE:
+                i += 1
+            if i == n:
+                return None
+            if data[i] != "=":
+                continue
+            i += 1
+            while i < n and data[i] in _SPACE:
+                i += 1
+            if i == n:
+                return None
+            if data[i] in "\"'":
+                quote = data[i]
+                close = data.find(quote, i + 1)
+                if close == -1:
+                    return None
+                i = close + 1
+            else:
+                while i < n and data[i] not in _SPACE + ">":
+                    i += 1
+        return None
+
+    def search(self, data, pos=0):
+        match = self.prefix.search(data, pos)
+        return match if match and self.end(data, match.start()) is not None else None
+
+
 class SourceHTMLParser(HTMLParser):
     """Bounded source-parser recovery, not an HTML5 tree builder.
 
@@ -183,26 +239,66 @@ class SourceHTMLParser(HTMLParser):
     raw-text matcher without interpreting JavaScript or rewriting payloads.
     """
     html_syntax = True
+    CDATA_CONTENT_ELEMENTS = tuple(HTMLParser.CDATA_CONTENT_ELEMENTS) + tuple(sorted(_LEGACY_TEXT_TAGS))
 
     def reset(self):
         self._source_foreign=[]
         super().reset()
 
     def set_cdata_mode(self, elem, *args, **kwargs):
+        elem = elem.lower()
+        if elem in _LEGACY_TEXT_TAGS:
+            if self.html_syntax and not self._source_foreign:
+                super().set_cdata_mode(elem, *args, **kwargs)
+                self.interesting = _LegacyTextEnd(elem)
+            return
         super().set_cdata_mode(elem, *args, **kwargs)
-        if self.html_syntax and elem.lower() == "script" and not self._source_foreign:
+        if self.html_syntax and elem == "script" and not self._source_foreign:
             self.interesting = _ScriptEndSearch(self.interesting)
+
+    def goahead(self, end):
+        # The legacy parser sends CDATA payloads to handle_data literally.
+        # Decode RCDATA once only in the textarea context; retain xmp bytes
+        # and ordinary parser callbacks. The encoding preflight disables
+        # convert_charrefs and has no interest in text callbacks.
+        if not _LEGACY_TEXT_TAGS or not self.html_syntax or not self.convert_charrefs:
+            return super().goahead(end)
+        previous = self.handle_data
+        had_override = "handle_data" in self.__dict__
+        def data(value):
+            if isinstance(self.interesting, _LegacyTextEnd) and self.cdata_elem == "textarea":
+                value = html.unescape(value)
+            previous(value)
+        self.handle_data = data
+        try:
+            return super().goahead(end)
+        finally:
+            if had_override:
+                self.handle_data = previous
+            else:
+                del self.handle_data
+
+    def parse_endtag(self, i):
+        if isinstance(self.interesting, _LegacyTextEnd):
+            end = self.interesting.end(self.rawdata, i)
+            if end is None:
+                return -1
+            self.handle_endtag(self.cdata_elem)
+            self.clear_cdata_mode()
+            return end
+        return super().parse_endtag(i)
 
     def close(self):
         super().close()
-        # Older supported HTMLParser releases leave the raw script tail
-        # buffered at EOF rather than emitting it. Flush only the HTML
-        # script context managed by our matcher; do not fabricate an end
-        # tag or expose the remaining bytes as ordinary HTML events.
-        if isinstance(self.interesting, _ScriptEndSearch) and self.cdata_elem == "script" and self.rawdata:
+        # Older supported HTMLParser releases leave raw-text tails buffered
+        # at EOF. Flush only the HTML contexts managed by our matchers,
+        # without fabricating an end tag or turning text into markup.
+        if isinstance(self.interesting, (_ScriptEndSearch, _LegacyTextEnd)) and self.rawdata:
             tail = self.rawdata
+            if isinstance(self.interesting, _LegacyTextEnd) and self.cdata_elem == "textarea" and self.convert_charrefs:
+                tail = html.unescape(tail)
             self.handle_data(tail)
-            self.updatepos(0, len(tail))
+            self.updatepos(0, len(self.rawdata))
             self.rawdata = ""
 
     def handle_endtag(self,tag):

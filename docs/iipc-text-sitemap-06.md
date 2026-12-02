@@ -135,5 +135,11 @@ same-response comparison are required. Respect archive limits and the
 source's data licenses (https://openfoodfacts.github.io/documentation/docs/Product-Opener/api/tutorials/license-be-on-the-legal-side/).
 No inference of real-site JS or unrestricted graph completeness from IIPC.
 
-Exact-head CI and corrected package/cross-engine acceptance required for
-dev.20. P2 representative real-site gate remains open.
+Native clean package and cross-engine acceptance passed on Python 3.14.7 for
+e1770be1aa46a2e6ac77f9dd13c1be446e0da743 (63 files; SHA-256
+69b3e93b5493d9cb18323b5741cdb0ed4c48ab58a7ee6ddf0b411603f953aa58).
+The initial Windows CI failure was fixture-only root comparison, corrected
+in aac7f53; path escape and exact-byte validation retained. Exact-head
+Windows/Linux CI 46868746084 passed; PR #45 integrated at eb3ae411.
+See rawtext-compat-06.md for the next parser correction. P2 representative
+real-site gate remains open.

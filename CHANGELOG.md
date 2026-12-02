@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0-dev.21 (development candidate)
+
+- Avoid false links, resource and metadata events inside HTML textarea and xmp on older supported Python releases. Preserve the modern parser path and scoped text semantics.
+- Independent IIPC and archived WCXB paired regression; see docs/rawtext-compat-06.md.
+
 ## 0.6.0-dev.20 (development candidate)
 
 - Add bounded UTF-8 text sitemap URL-set discovery with existing same-origin/robots checks, gzip limits and invalid/duplicate diagnostics. Keep XML behavior unchanged.
