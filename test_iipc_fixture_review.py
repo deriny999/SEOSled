@@ -22,6 +22,20 @@ class IIPCFixtureReviewTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,"fixture bytes changed"):
                     verify_fixture_bytes(root)
 
+    def test_resolved_root_accepts_lexical_dotdot_but_rejects_escape(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            (root/"fixture").mkdir()
+            (root/"fixture"/"case.txt").write_bytes(b"ok")
+            (root/"outside.txt").write_bytes(b"ok")
+            lexical=root/"fixture"/".."/"fixture"
+            digest=hashlib.sha1(b"blob 2\0ok").hexdigest()
+            with patch("experiments.iipc_fixture_review.git",return_value=f"100644 {digest} 0\tcase.txt"):
+                self.assertEqual(verify_fixture_bytes(lexical),verify_fixture_bytes(root/"fixture"))
+            with patch("experiments.iipc_fixture_review.git",return_value=f"100644 {digest} 0\t../outside.txt"):
+                with self.assertRaisesRegex(ValueError,"fixture path or size limit"):
+                    verify_fixture_bytes(lexical)
+
     def test_resolver_is_only_fixture_scope(self):
         self.assertEqual(FixtureResolver().resolve(HOST,PORTS[0]),("8.8.8.8",))
         for host,port in (("elsewhere.test",PORTS[0]),(HOST,80),("localhost",PORTS[0])):

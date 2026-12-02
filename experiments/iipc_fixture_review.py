@@ -43,6 +43,7 @@ def git(root, *args):
     return subprocess.check_output(["git", "-C", str(root), *args], text=True).strip()
 
 def verify_fixture_bytes(root):
+    root = Path(root).resolve()
     # git status can be clean while autocrlf or another checkout filter has
     # transformed a fixture. Compare raw file bytes with the pinned blobs.
     records = git(root, "ls-files", "-s", "--", "cases", "src/crawlertests").splitlines()
