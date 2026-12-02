@@ -154,7 +154,7 @@ def process_run(workspace, run_id, *, fetch_factory=default_fetch, finish_only=F
                 outcome=run_concurrent(crawl,lambda:fetch_factory(run,site),**options)
             else:
                 with fetch_factory(run,site) as fetch:
-                    outcome=run_crawl(crawl,fetch,**options)
+                    outcome=run_crawl(crawl,fetch,coalesce_between_progress=True,**options)
             stop_reason=outcome.stop_reason
         data=actual_progress(workspace,run)
         # Resolve a request that raced with the end of the runner while
