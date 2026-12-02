@@ -129,6 +129,11 @@ crawler._inspect_html_components to crawler._inspect_html_separate.
 experiments/shared_html_runtime_bench.py --root <fixture root>
 --output <fresh JSON>, no competing corpus workers.
 
-Clean package/cross-engine upgrade and exact-head hosted CI required
-before merging. No operator installation or public release change.
+Clean native package/cross-engine upgrade and 29 installed focused tests
+(28 passed, one intentional skip) passed at 54bfdb7. Package SHA256
+9385fef39746fccb2823635b5bb87d21e6582a2f4995b55b6f37dead82faced1.
+Exact-head dispatch CI 46947134535 passed both platforms; PR #53 merged
+at 94673c1. Integrated main CI 46950355675 passed. Additional PR Windows
+CI 46949206516 observed one existing browser_timeout; see render-navigation-06.md.
+No operator installation or public release change.
 Broader authorized public production-site P2 gate remains open.

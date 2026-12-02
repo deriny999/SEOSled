@@ -107,6 +107,11 @@ class RenderDiagnosticTests(unittest.TestCase):
         bad=call({**result,"capture":{"reason":"document_url_changed","final_url":SEED+"other"}})
         self.assertIsNone(bad.rendered_html)
         self.assertEqual(bad.render_info["reason"],"document_url_changed")
+        blocked=call({**result,"capture":{"reason":"document_navigation_blocked","final_url":SEED},
+            "blocked_resources":[{"type":"document","url":SEED+"next","navigation_frame":"main"}]})
+        self.assertIsNone(blocked.rendered_html)
+        self.assertEqual(blocked.render_info["reason"],"document_navigation_blocked")
+        self.assertEqual(blocked.body,response.body)
         mismatch=call({**result,"capture":{"reason":"captured","final_url":SEED+"other"}})
         self.assertEqual(mismatch.render_info["reason"],"document_capture_unverified")
         incomplete=call({k:v for k,v in result.items() if k!="errors"})

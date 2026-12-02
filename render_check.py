@@ -967,10 +967,62 @@ def _inline_frame_metrics(page):
             result["items"].append({"status":"unavailable"})
     return result
 
+def _navigation_capture_failure(page,document_url,blocked_main):
+    # The attempted target is reported in blocked_resources, never
+    # substituted for the actual observed browser address.
+    address=page.url
+    if address!=document_url:
+        return {"final_url":address[:4096],"reason":"document_url_changed"}
+    if blocked_main:
+        return {"final_url":address[:4096],"reason":"document_navigation_blocked"}
+    return None
+
+
+def _navigate_full_document(page,document_url,wait_seconds,blocked_main,*,error_type,timeout_type):
+    """Wait for source readiness or a terminal, observed navigation block.
+
+    A blocked navigation can supersede the initial document before its
+    DOMContentLoaded event, leaving a lifecycle wait or DOM evaluation
+    waiting for a document we deliberately refused. Register readiness
+    before navigation, wait for commit, then pump events in short slices.
+    Keep the existing 30s navigation ceiling and parent process deadline.
+    Do not substitute an attempted target for the browser's actual URL.
+    """
+    ready=[False]
+    page.on("domcontentloaded",lambda *_:ready.__setitem__(0,True))
+    deadline=time.monotonic()+30
+    try:
+        page.goto(document_url,wait_until="commit",timeout=30_000)
+        while True:
+            if blocked_main():return _navigation_capture_failure(page,document_url,True)
+            if ready[0]:break
+            remaining=deadline-time.monotonic()
+            if remaining<=0:raise timeout_type("source document readiness deadline")
+            page.wait_for_timeout(min(20,remaining*1000))
+        # Wait the configured post-DOM delay, while retaining the ability
+        # to stop on a newly blocked main-document navigation.
+        end=time.monotonic()+wait_seconds
+        while True:
+            if blocked_main():return _navigation_capture_failure(page,document_url,True)
+            remaining=end-time.monotonic()
+            # Same-document History API changes may be temporary during
+            # hydration. Preserve the final-address check at the end of
+            # the configured wait, as in the original renderer.
+            if remaining<=0:return _navigation_capture_failure(page,document_url,False)
+            page.wait_for_timeout(min(20,remaining*1000))
+    except error_type:
+        # Only a positively observed blocked main request authorizes
+        # recovery from a navigation exception. All unrelated errors
+        # retain the existing failure path.
+        if blocked_main():
+            return _navigation_capture_failure(page,document_url,True)
+        raise
+
+
 def _worker(payload, shared_browser=None):
     # Lazy import keeps the static crawler usable without Playwright installed.
     try:
-        from playwright.sync_api import sync_playwright
+        from playwright.sync_api import sync_playwright, Error as PlaywrightError, TimeoutError as PlaywrightTimeoutError
     except ImportError:
         return {"error": "playwright_not_installed"}
 
@@ -1015,6 +1067,7 @@ def _worker(payload, shared_browser=None):
                 context.route_web_socket("**/*", on_websocket)
                 page = context.new_page()
                 served_document = [False]
+                blocked_main = [False]
 
                 def intercept(route):
                     request = route.request
@@ -1059,6 +1112,8 @@ def _worker(payload, shared_browser=None):
                                 event["navigation_frame"]="main" if request.frame==page.main_frame else "subframe"
                             except Exception:
                                 event["navigation_frame"]="unknown"
+                        if full_crawl and event.get("navigation_frame")=="main":
+                            blocked_main[0]=True
                         record(blocked,event)
                         route.abort("blockedbyclient")
 
@@ -1092,40 +1147,45 @@ def _worker(payload, shared_browser=None):
                 page.on("console", on_console)
                 page.on("pageerror", lambda error: record(
                     errors, {"phase": phase, "type": "javascript", "message": str(error)[:512]}))
-                page.goto(document["url"], wait_until="domcontentloaded", timeout=30_000)
-                if enabled and payload["wait_seconds"]:
-                    page.wait_for_timeout(payload["wait_seconds"] * 1000)
                 if full_crawl:
-                    # Serialize the real DOM only within the document bound.
-                    # Python validates UTF-8 bytes again before analysis.
-                    rendered_html = page.evaluate("""limit => {
-                        const html = document.documentElement?.outerHTML || '';
-                        return html.length <= limit ? html : null;
-                    }""",MAX_DOCUMENT_BYTES)
-                    final_url = page.url
-                    capture = {"final_url":final_url[:4096], "reason":"captured"}
-                    if final_url != document["url"]:
-                        # A changed browser address may mean an SPA route or
-                        # navigation. Never attribute its DOM to the seed.
-                        capture["reason"]="document_url_changed"
-                    elif rendered_html is None:
-                        capture["reason"]="document_size_limit"
-                    elif not rendered_html:
-                        capture["reason"]="document_empty"
-                    if capture["reason"]=="captured":
-                        capture["inline_frames"]=_inline_frame_metrics(page)
-                        query_encoding=legacy_html_encoding(page.evaluate("()=>document.characterSet"))
-                        if query_encoding:
-                            capture["query_encoding"]=query_encoding
+                    capture=_navigate_full_document(page,document["url"],payload["wait_seconds"],
+                        lambda:blocked_main[0],error_type=PlaywrightError,timeout_type=PlaywrightTimeoutError)
+                    if capture is None:
+                        # Serialize only a still-attributed document. Check
+                        # again after evaluations, because a navigation can
+                        # race the capture. A known block is terminal.
+                        try:
+                            rendered_html = page.evaluate("""limit => {
+                                const html = document.documentElement?.outerHTML || '';
+                                return html.length <= limit ? html : null;
+                            }""",MAX_DOCUMENT_BYTES)
+                            capture=_navigation_capture_failure(page,document["url"],blocked_main[0])
+                            if capture is None:
+                                capture={"final_url":page.url[:4096],"reason":"captured"}
+                                if rendered_html is None:
+                                    capture["reason"]="document_size_limit"
+                                elif not rendered_html:
+                                    capture["reason"]="document_empty"
+                                else:
+                                    capture["inline_frames"]=_inline_frame_metrics(page)
+                                    query_encoding=legacy_html_encoding(page.evaluate("()=>document.characterSet"))
+                                    if query_encoding:
+                                        capture["query_encoding"]=query_encoding
+                                    failure=_navigation_capture_failure(page,document["url"],blocked_main[0])
+                                    if failure:capture=failure
+                        except PlaywrightError:
+                            if not blocked_main[0]:raise
+                            capture=_navigation_capture_failure(page,document["url"],True)
                     if capture["reason"]!="captured":
-                        # A failed capture is not itself a truncated event log.
-                        # Preserve both facts independently.
-                        rendered_html = None
+                        rendered_html=None
                 else:
+                    page.goto(document["url"], wait_until="domcontentloaded", timeout=30_000)
+                    if enabled and payload["wait_seconds"]:
+                        page.wait_for_timeout(payload["wait_seconds"] * 1000)
                     raw = page.evaluate(_EXTRACT_SCRIPT, extended)
                     truncated[0] = truncated[0] or bool(raw["truncated"])
                     snapshots.append(_snapshot(raw, document["url"]))
-                if enabled and payload.get("accessibility"):
+                if enabled and payload.get("accessibility") and (not full_crawl or capture["reason"]=="captured"):
                     try:
                         from web_quality import audit_accessibility
                         html = page.content()
