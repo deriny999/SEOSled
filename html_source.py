@@ -314,3 +314,69 @@ class SourceHTMLParser(HTMLParser):
             self.handle_comment(self.rawdata[i+2:end])
             return end+1
         return super().parse_html_declaration(i)
+
+class SharedSourceDivergence(Exception):
+    """The independent extractors disagree on tokenizer foreign scope."""
+
+
+class _SharedSourceParser(SourceHTMLParser):
+    """Dispatch one bounded source tokenizer to independent event consumers.
+
+    The consumers retain their own extraction state. Attribute correction
+    and synthetic recovery events still belong to each consumer; only
+    source cursor and raw start-tag access are borrowed from the tokenizer.
+    """
+    def __init__(self, consumers, html_syntax):
+        super().__init__(convert_charrefs=True)
+        self.html_syntax=html_syntax
+        self.consumers=tuple(consumers)
+
+    def _emit(self,event,*args):
+        for consumer in self.consumers:
+            getattr(consumer,event)(*args)
+        scope=self.consumers[0]._source_foreign
+        if any(consumer._source_foreign!=scope for consumer in self.consumers[1:]):
+            raise SharedSourceDivergence("extractor foreign-state divergence")
+        if self._source_foreign!=scope:
+            self._source_foreign[:]=scope
+
+    def handle_starttag(self,tag,attrs):self._emit("handle_starttag",tag,attrs)
+    def handle_startendtag(self,tag,attrs):self._emit("handle_startendtag",tag,attrs)
+    def handle_endtag(self,tag):self._emit("handle_endtag",tag)
+    def handle_data(self,data):self._emit("handle_data",data)
+    def handle_comment(self,data):self._emit("handle_comment",data)
+    def handle_decl(self,decl):self._emit("handle_decl",decl)
+    def unknown_decl(self,data):self._emit("unknown_decl",data)
+    def handle_pi(self,data):self._emit("handle_pi",data)
+    def handle_entityref(self,name):self._emit("handle_entityref",name)
+    def handle_charref(self,name):self._emit("handle_charref",name)
+
+
+def feed_shared_source(source,consumers,*,html_syntax=True):
+    """Feed fresh source extractors; restore borrowed cursor methods.
+
+    No event tape, global monkeypatch or retained tokenizer/body reference.
+    If foreign tokenizer scope diverges, callers must discard every partial
+    consumer and run the original separate extraction path.
+    """
+    consumers=tuple(consumers)
+    if len(consumers)<2 or len({id(c) for c in consumers})!=len(consumers):
+        raise ValueError("distinct source consumers required")
+    if any(not isinstance(c,SourceHTMLParser) or not c.convert_charrefs or c.rawdata
+           or c.getpos()!=(1,0) or c._source_foreign for c in consumers):
+        raise ValueError("fresh source consumers required")
+    parser=_SharedSourceParser(consumers,html_syntax)
+    saved=[]
+    missing=object()
+    try:
+        for consumer in consumers:
+            consumer.html_syntax=html_syntax
+            for name in ("getpos","get_starttag_text"):
+                saved.append((consumer,name,consumer.__dict__.get(name,missing)))
+                setattr(consumer,name,getattr(parser,name))
+        parser.feed(source)
+        parser.close()
+    finally:
+        for consumer,name,previous in reversed(saved):
+            if previous is missing:delattr(consumer,name)
+            else:setattr(consumer,name,previous)
