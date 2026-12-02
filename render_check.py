@@ -23,9 +23,9 @@ from urllib.parse import parse_qsl, urlsplit
 
 import httpx
 
-from crawler import Claim, MAX_DOCUMENT_BYTES, REDIRECTS, decode_document, inspect_response, origin, retry_delay
+from crawler import Claim, MAX_DOCUMENT_BYTES, REDIRECTS, decode_document_with_encoding, inspect_response, origin, retry_delay
 from robots_rfc9309 import RobotsPolicy
-from url_resolution import normalize_retrieval_url, resolve_reference, has_url_controls
+from url_resolution import normalize_retrieval_url, resolve_reference, has_url_controls, resolve_html_reference, legacy_html_encoding
 
 
 MAX_PAGES = 10
@@ -215,15 +215,16 @@ def _robots(seed, budget, product_token):
 def _prepare_scripts(page_url, response, policy, budget):
     parser = _SourceScripts()
     parser.html_syntax=response.header("content-type").split(";",1)[0].strip().lower()=="text/html"
-    parser.feed(decode_document(response.body, response.header("content-type")))
+    html, query_encoding = decode_document_with_encoding(response.body, response.header("content-type"))
+    parser.feed(html)
     parser.close()
-    base = resolve_reference(page_url, parser.base) if parser.base is not None else page_url
+    base = resolve_html_reference(page_url, parser.base, query_encoding) if parser.base is not None else page_url
     if origin(base) is None:
         base = page_url
     scripts, blocked, seen = [], [], set()
     attempts = 0
     for raw in parser.scripts:
-        url = resolve_reference(base, raw)
+        url = resolve_html_reference(base, raw, query_encoding)
         wire_url = _wire_url(url)
         if wire_url in seen:
             continue
@@ -349,15 +350,15 @@ def _declared_media_urls(page_url, response):
     """Collect exact image declarations using the document's effective base."""
     from resource_audit import extract_html_resources
 
-    html = decode_document(response.body, response.header("content-type"))
+    html, query_encoding = decode_document_with_encoding(response.body, response.header("content-type"))
     parser = _SourceScripts()
     parser.html_syntax=response.header("content-type").split(";",1)[0].strip().lower()=="text/html"
     parser.feed(html)
     parser.close()
-    base = resolve_reference(page_url, parser.base) if parser.base is not None else page_url
+    base = resolve_html_reference(page_url, parser.base, query_encoding) if parser.base is not None else page_url
     if origin(base) is None:
         base = page_url
-    found, truncated = extract_html_resources(html, base,html_syntax=parser.html_syntax)
+    found, truncated = extract_html_resources(html, base,html_syntax=parser.html_syntax,query_encoding=query_encoding)
     images = {_wire_url(target) for _, target, context in found
               if context.get("resource_role") == "image" and context.get("html_tag") in {"img", "source"}
               and context.get("attribute") in {"src", "srcset"} and len(target) <= 4096}
@@ -371,7 +372,7 @@ def _declared_media_urls(page_url, response):
     # Preserve exact query variants and the existing ICO policy.
     for raw in parser.png_icons:
         if len(raw)>4096 or has_url_controls(raw):continue
-        try:target=resolve_reference(base,raw)
+        try:target=resolve_html_reference(base,raw,query_encoding)
         except (ValueError,UnicodeError):continue
         if origin(target)==origin(page_url) and urlsplit(target).path.lower().endswith(".png"):
             wire=_wire_url(target)
@@ -1113,6 +1114,9 @@ def _worker(payload, shared_browser=None):
                         capture["reason"]="document_empty"
                     if capture["reason"]=="captured":
                         capture["inline_frames"]=_inline_frame_metrics(page)
+                        query_encoding=legacy_html_encoding(page.evaluate("()=>document.characterSet"))
+                        if query_encoding:
+                            capture["query_encoding"]=query_encoding
                     if capture["reason"]!="captured":
                         # A failed capture is not itself a truncated event log.
                         # Preserve both facts independently.

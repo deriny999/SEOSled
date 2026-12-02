@@ -12,7 +12,7 @@ import json
 import re
 from urllib.parse import urlsplit
 
-from url_resolution import normalize_retrieval_url, resolve_reference, has_url_controls
+from url_resolution import normalize_retrieval_url, resolve_reference, has_url_controls, resolve_html_reference
 
 
 _LANG_SHAPE = re.compile(r"^[A-Za-z]{1,8}(?:-[A-Za-z0-9]{1,8})*$")
@@ -35,7 +35,7 @@ def _origin(url: str) -> tuple[str, str, int] | None:
 def _annotation(source: str, language: str | None, href: str | None, base: str,
                 *, locator: dict | None = None, in_head: bool | None = None,
                 in_body: bool | None = None,
-                extra_issues: list[str] | None = None) -> dict:
+                extra_issues: list[str] | None = None, query_encoding: str | None = None) -> dict:
     issues = list(extra_issues or [])
     if in_body:
         issues.append("outside_explicit_head")
@@ -63,7 +63,7 @@ def _annotation(source: str, language: str | None, href: str | None, base: str,
                 issues.append("relative_href")
             if parts.fragment:
                 issues.append("fragment_removed")
-            candidate = resolve_reference(base, stripped)
+            candidate = resolve_html_reference(base, stripped, query_encoding)
             if _origin(candidate) is None:
                 issues.append("invalid_href")
             else:
@@ -332,7 +332,7 @@ class _MarkupParser(SourceHTMLParser):
             self.script = None
 
 
-def inspect_markup(html: str, page_url: str, link_header: str = "", *, html_syntax: bool = True) -> dict:
+def inspect_markup(html: str, page_url: str, link_header: str = "", *, html_syntax: bool = True, query_encoding: str | None = None) -> dict:
     """Extract compact, JSON-serializable evidence from one static response."""
     parser = _MarkupParser()
     parser.html_syntax=html_syntax
@@ -340,11 +340,11 @@ def inspect_markup(html: str, page_url: str, link_header: str = "", *, html_synt
     parser.finish()
     base = page_url
     if parser.base is not None:
-        candidate = resolve_reference(page_url, parser.base)
+        candidate = resolve_html_reference(page_url, parser.base, query_encoding)
         if _origin(candidate) is not None:
             base = candidate
     annotations = [
-        _annotation("html", language, href, base, locator=locator, in_head=head, in_body=body)
+        _annotation("html", language, href, base, locator=locator, in_head=head, in_body=body, query_encoding=query_encoding)
         for language, href, locator, head, body in parser.alternates
     ]
     http_annotations, warnings = _http_links(link_header, page_url)

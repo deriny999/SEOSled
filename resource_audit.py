@@ -14,7 +14,7 @@ from collections import Counter, deque
 from html_source import SourceHTMLParser, source_attributes
 from urllib.parse import urlsplit
 
-from url_resolution import resolve_reference, has_url_controls
+from url_resolution import resolve_reference, has_url_controls, resolve_html_reference
 
 
 MAX_RESOURCE_REFERENCES = 10_000
@@ -47,8 +47,9 @@ def _css_unescape(value: str) -> str:
 
 
 class _Collector:
-    def __init__(self, base: str):
+    def __init__(self, base: str, query_encoding: str | None = None):
         self.base = base
+        self.query_encoding = query_encoding
         self.found: list[tuple[str, str, dict]] = []
         self.truncated = False
 
@@ -65,7 +66,7 @@ class _Collector:
                 self.truncated = True
             return
         try:
-            target = resolve_reference(self.base, value)
+            target = resolve_html_reference(self.base, value, None if css else self.query_encoding)
         except (ValueError, UnicodeError):
             return
         if origin(target) is None:
@@ -256,9 +257,9 @@ def _scan_css(css: str, collector: _Collector, context: dict) -> None:
 
 
 class _ResourceParser(SourceHTMLParser):
-    def __init__(self, base: str):
+    def __init__(self, base: str, query_encoding: str | None = None):
         super().__init__(convert_charrefs=True)
-        self.collector = _Collector(base)
+        self.collector = _Collector(base, query_encoding)
         self.in_style = False
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
@@ -326,8 +327,8 @@ class _ResourceParser(SourceHTMLParser):
                                               "html_tag": "style", "attribute": "text"})
 
 
-def extract_html_resources(html: str, effective_base: str, *, html_syntax: bool = True) -> tuple[list[tuple[str, str, dict]], bool]:
-    parser = _ResourceParser(effective_base)
+def extract_html_resources(html: str, effective_base: str, *, html_syntax: bool = True, query_encoding: str | None = None) -> tuple[list[tuple[str, str, dict]], bool]:
+    parser = _ResourceParser(effective_base, query_encoding)
     parser.html_syntax=html_syntax
     parser.feed(html)
     parser.close()

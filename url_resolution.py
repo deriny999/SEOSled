@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import urllib.parse
 import re
+from functools import lru_cache
 
 import idna
 
@@ -65,6 +66,168 @@ def normalize_retrieval_url(url: str) -> str:
         path = "/"
     normalized = urllib.parse.urlunsplit((scheme, netloc, path, parts.query, ""))
     return normalized + "?" if not parts.query and "?" in raw.split("#", 1)[0] else normalized
+
+
+# HTML legacy encoding labels for the two independently reproduced
+# families. All other encodings retain the existing decoder/URL policy.
+_WINDOWS_1252_LABELS = frozenset({
+    "ansi_x3.4-1968", "ascii", "cp1252", "cp819", "csisolatin1", "ibm819",
+    "iso-8859-1", "iso-ir-100", "iso8859-1", "iso88591", "iso_8859-1",
+    "iso_8859-1:1987", "l1", "latin1", "us-ascii", "windows-1252", "x-cp1252",
+})
+_SHIFT_JIS_LABELS = frozenset({
+    "csshiftjis", "ms932", "ms_kanji", "shift-jis", "shift_jis", "sjis",
+    "windows-31j", "x-sjis",
+})
+_WINDOWS_1252_UNDEFINED = frozenset((0x81, 0x8d, 0x8f, 0x90, 0x9d))
+_QUERY_SAFE_BYTES = frozenset(b"%!$&'()*+,;=:/[]@-._~?" +
+                              b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789")
+
+
+def legacy_html_encoding(label: str) -> str | None:
+    name = label.strip().lower()
+    if name in _WINDOWS_1252_LABELS:
+        return "windows-1252"
+    if name in _SHIFT_JIS_LABELS:
+        return "shift_jis"
+    return None
+
+
+def decode_legacy_html(body: bytes, encoding: str) -> str:
+    """Decode the supported HTML families with WHATWG-compatible byte states."""
+    if encoding == "windows-1252":
+        # The web index maps all 256 bytes, including five C1 entries
+        # rejected by Python's ordinary cp1252 decoder.
+        if not any(byte in body for byte in _WINDOWS_1252_UNDEFINED):
+            return body.decode("cp1252")
+        table = "".join(chr(i) if i in _WINDOWS_1252_UNDEFINED else
+                        bytes((i,)).decode("cp1252") for i in range(256))
+        return body.decode("latin-1").translate(str.maketrans(
+            {i: ch for i, ch in enumerate(table) if i != ord(ch)}))
+    if encoding != "shift_jis":
+        raise ValueError("unsupported legacy HTML encoding")
+    if body.isascii():
+        return body.decode("ascii")
+    # Fast path for fully valid CP932 sequences. The four vendor-only
+    # single-byte mappings are not Shift_JIS characters.
+    try:
+        return body.decode("cp932").translate({i: "\ufffd" for i in range(0xf8f0, 0xf8f4)})
+    except UnicodeError:
+        pass
+    # CP932's valid two-byte table equals the pinned WHATWG jis0208 index
+    # (and the standard's decoder-only private-use range). Handle invalid sequences
+    # explicitly: only an ASCII second byte is reconsumed after a bad pair.
+    out = []
+    pos = 0
+    while pos < len(body):
+        byte = body[pos]
+        pos += 1
+        if byte <= 0x80:
+            out.append(chr(byte))
+        elif 0xa1 <= byte <= 0xdf:
+            out.append(chr(0xff61 + byte - 0xa1))
+        elif 0x81 <= byte <= 0x9f or 0xe0 <= byte <= 0xfc:
+            if pos == len(body):
+                out.append("\ufffd")
+                break
+            trail = body[pos]
+            if 0x40 <= trail <= 0x7e or 0x80 <= trail <= 0xfc:
+                try:
+                    out.append(body[pos-1:pos+1].decode("cp932"))
+                    pos += 1
+                    continue
+                except UnicodeError:
+                    pass
+            out.append("\ufffd")
+            if trail > 0x7f:
+                pos += 1
+        else:
+            out.append("\ufffd")
+    return "".join(out)
+
+
+@lru_cache(maxsize=1)
+def _shift_jis_encoder() -> dict[int, bytes]:
+    """Reverse the verified CP932 decoder in WHATWG index order."""
+    result = {}
+    for pointer in range(11280):
+        # Exclude duplicate NEC/IBM pointers and decoder-only private use.
+        if 8272 <= pointer <= 10715:
+            continue
+        lead, trail = divmod(pointer, 188)
+        pair = bytes((lead + (0x81 if lead < 31 else 0xc1),
+                      trail + (0x40 if trail < 63 else 0x41)))
+        try:
+            value = pair.decode("cp932")
+        except UnicodeError:
+            continue
+        if len(value) == 1:
+            result.setdefault(ord(value), pair)
+    return result
+
+
+def _legacy_character_bytes(char: str, encoding: str) -> bytes | None:
+    code = ord(char)
+    if encoding == "windows-1252":
+        if code in _WINDOWS_1252_UNDEFINED:
+            return bytes((code,))
+        try:
+            return char.encode("cp1252")
+        except UnicodeError:
+            return None
+    if encoding == "shift_jis":
+        if code == 0x80:
+            return b"\x80"
+        if code == 0xa5:
+            return b"\\"
+        if code == 0x203e:
+            return b"~"
+        if 0xff61 <= code <= 0xff9f:
+            return bytes((code - 0xff61 + 0xa1,))
+        return _shift_jis_encoder().get(0xff0d if code == 0x2212 else code)
+    raise ValueError("unsupported legacy HTML encoding")
+
+
+def resolve_html_reference(base_url: str, reference: str, query_encoding: str | None = None) -> str:
+    """Apply the supported document encoding only to an explicit HTML query.
+
+    Preserve raw ASCII, existing percent escapes, path, fragment removal,
+    and the generic resolver's safety/identity contract. Newly produced
+    bytes outside the transport's safe URI set are percent-encoded; a
+    browser may display some ASCII trail bytes literally. No form parsing.
+    """
+    raw = str(reference or "")
+    if (query_encoding not in {"windows-1252", "shift_jis"} or raw.isascii()
+            or has_url_controls(raw) or "\\" in raw or len(raw) > MAX_RETRIEVAL_URL_CHARS):
+        return resolve_reference(base_url, raw)
+    # Resolve first for scheme checking; never transform non-HTTP schemes,
+    # malformed raw references or inherited base queries.
+    resolved = resolve_reference(base_url, raw)
+    if not resolved or has_url_controls(resolved):
+        return resolved
+    raw = raw.strip()
+    prefix, sep, query = raw.split("#", 1)[0].partition("?")
+    if not sep or query.isascii():
+        return resolved
+    try:
+        parts = urllib.parse.urlsplit(resolved)
+        if parts.scheme not in {"http", "https"} or not parts.hostname or parts.username is not None or parts.port == 0:
+            return resolved
+    except ValueError:
+        return resolved
+    converted = []
+    for char in query:
+        if char.isascii():
+            converted.append(char)
+            continue
+        encoded = _legacy_character_bytes(char, query_encoding)
+        if encoded is None:
+            # WHATWG URL encoder error recovery uses a decimal reference,
+            # with all of its delimiters percent-encoded.
+            converted.append(f"%26%23{ord(char)}%3B")
+        else:
+            converted.append("".join(chr(b) if b in _QUERY_SAFE_BYTES else f"%{b:02X}" for b in encoded))
+    return resolve_reference(base_url, prefix + "?" + "".join(converted))
 
 
 def remove_dot_segments(path: str) -> str:

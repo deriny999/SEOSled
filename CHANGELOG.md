@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0-dev.22 (development candidate)
+
+- Preserve supported Windows-1252 and Shift_JIS document query octets in HTML references, including rendered DOM evidence. Keep generic URL and transport safety policy.
+- Verify against the pinned WHATWG index, independent IIPC fixtures and actual Chromium; see docs/legacy-query-encoding-06.md.
+
 ## 0.6.0-dev.21 (development candidate)
 
 - Avoid false links, resource and metadata events inside HTML textarea and xmp on older supported Python releases. Preserve the modern parser path and scoped text semantics.
