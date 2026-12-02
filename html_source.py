@@ -126,6 +126,52 @@ def source_attributes(parser, attrs, tag=None):
         corrected.append((name, fixed))
     return corrected
 
+# The standard HTMLParser raw-text matcher can end an HTML script at
+# the first literal </script> even inside script-data double-escaped
+# state. Keep its existing close-tag matcher and event positions; only
+# skip a candidate while that bounded HTML tokenizer state is active.
+_SCRIPT_MARKER = re.compile(r"<!--|-->|</?script(?=[\t\n\r\f />])", re.I | re.ASCII)
+_SCRIPT_END = re.compile(r"</script(?=[\t\n\r\f />])", re.I | re.ASCII)
+
+
+class _ScriptEndSearch:
+    def __init__(self, closing):
+        self.closing = closing
+
+    def search(self, data, pos=0):
+        candidate = self.closing.search(data, pos)
+        # Ordinary scripts retain the standard-library fast path.
+        if candidate is None or data.find("<!--", pos, candidate.start()) < 0:
+            return candidate
+        mode = 0  # script data, escaped, double-escaped
+        while candidate is not None:
+            limit = candidate.start()
+            while (marker := _SCRIPT_MARKER.search(data, pos, limit)) is not None:
+                token = marker.group().lower()
+                pos = marker.end()
+                if token == "<!--":
+                    if mode == 0:
+                        mode = 1
+                    # The trailing dashes can begin an overlapping -->.
+                    pos -= 2
+                elif token == "-->":
+                    mode = 0
+                elif token == "<script" and mode == 1:
+                    mode = 2
+                elif token == "</script" and mode == 2:
+                    mode = 1
+            if mode != 2:
+                return candidate
+            # A double-escape end changes tokenizer state, not the DOM.
+            if _SCRIPT_END.match(data, limit):
+                mode = 1
+            pos = candidate.end()
+            candidate = self.closing.search(data, pos)
+        # HTMLParser retains the unclosed raw-text buffer. Re-evaluating
+        # that buffer also works if a delimiter is split across feed calls.
+        return None
+
+
 class SourceHTMLParser(HTMLParser):
     """Bounded source-parser recovery, not an HTML5 tree builder.
 
@@ -133,13 +179,19 @@ class SourceHTMLParser(HTMLParser):
     at the first '>'. Retain the original parser's CDATA behavior within
     explicitly open SVG/MathML roots, and for XML-media documents. This is
     deliberately conservative for foreign integration points and malformed
-    foreign scope.
+    foreign scope. HTML script-data double-escaped boundaries use a bounded
+    raw-text matcher without interpreting JavaScript or rewriting payloads.
     """
     html_syntax = True
 
     def reset(self):
         self._source_foreign=[]
         super().reset()
+
+    def set_cdata_mode(self, elem, *args, **kwargs):
+        super().set_cdata_mode(elem, *args, **kwargs)
+        if self.html_syntax and elem.lower() == "script" and not self._source_foreign:
+            self.interesting = _ScriptEndSearch(self.interesting)
 
     def handle_endtag(self,tag):
         if tag in ("svg","math") and tag in self._source_foreign:
