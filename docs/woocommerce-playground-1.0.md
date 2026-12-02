@@ -130,10 +130,11 @@ retrieval sample, each completed task one attempt, pending none,
 quick_check ok, zero FK errors. No page re-request in verification.
 Receipt SHA256 e0d1beffd30f43eee5da91444fdb5b5a9a1ef4f5ca74e066036dc1b0b924c9da.
 
-The continuation script is available for the remaining queue; the
-full-scale graph check is not yet executed. Local 1367.20 s stage plus
+The continuation script was subsequently executed: see
+woocommerce-live-spider-1.0.md for the completed 2,030-page acceptance,
+24,360 matching stored fields and independent graph arbitration. Local 1367.20 s stage plus
 replay elapsed includes competing lab setup and is not a live crawl
 speed result. Twelve adapter tests pass on native Python 3.11.9.
-Full representative-site P2 gate remains open: finish saved-DOM queue,
-broader actual WooCommerce HTTP/JS sampling and independent live
-site coverage; Magento not deployed. No new engine release.
+Full representative-site P2 gate remains open for broader live HTTP/JS
+coverage and independent production-site evidence. The saved-DOM queue
+was subsequently completed. Magento not deployed. No new engine release.
