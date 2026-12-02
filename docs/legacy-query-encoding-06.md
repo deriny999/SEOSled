@@ -108,8 +108,12 @@ IIPC receipt hashes:
 
 The candidate IIPC receipts were produced before the version bump, with
 the dev.21 label, but after the runtime correction. Bump application and
-engine to dev.22 for the changed semantics. Clean package/cross-engine
-acceptance and exact-head CI required before integration. No raw corpora
-or operator installation changes. Representative site acceptance still
-open; Magento requires authorized isolated container runtime and
-Common Crawl acquisition remains unresolved.
+engine to dev.22 for the changed semantics. Exact runtime
+bd31304a59dfefc88a3be7a96a1ac7ed42ae398d passed clean package and
+cross-engine upgrade on Python 3.14.7, all eight installed focused
+tests, and exact-head Windows/Linux CI 46885039424. Package: 63 files,
+SHA-256 e960d4a69b47fc2ded6dad4bd528f2a8c910ca3c3790cf0356a5cf6ee85aec42.
+PR #47 integrated at 74289ab0; post-merge Windows/Linux CI 46885774623
+passed. No raw corpora or operator installation changes.
+See specsqa-dom-1.0.md for subsequent large saved-DOM commerce review.
+Representative live production-like site acceptance remains open.
