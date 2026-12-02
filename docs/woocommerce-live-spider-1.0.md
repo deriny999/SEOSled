@@ -190,9 +190,11 @@ Windows Python 3.11.9 and 3.14.7. No new runtime dependencies or
 production changes. Keep the expanded lab idle on its restricted
 listener for reproducible future tests; no active acquisition after
 the completed experiments. Full real-site P2 gate remains open:
-only 168 of the 1,050 local products were actually fetched in the
-Spider stages, full original production-site HTTP/JS coverage is not
-established; Samsung was sealed DOM replay, and Magento not deployed.
+only 168 of the 1,050 local products were fetched in these Spider
+stages. The subsequent complete product-sitemap List acquisition is
+recorded in [woocommerce-full-catalogue-1.0.md](woocommerce-full-catalogue-1.0.md).
+Full original production-site HTTP/JS coverage is not established;
+Samsung was sealed DOM replay, and Magento not deployed.
 
 ## Reproduction
 
