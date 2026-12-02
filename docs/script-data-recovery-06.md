@@ -102,8 +102,20 @@ script context managed by the new matcher, at its existing source position,
 without synthesizing an end tag or treating script as page markup. Added
 chunked-input, repeated-close, ordinary unclosed-script and false-link/text
 contracts; no assertion removed. Eight focused tests including the 70-case
-Chromium matrix pass on 3.11.9, 3.11.15 and 3.14.7. Rebuild and cross-engine
-acceptance of the corrected runtime and exact-head CI remain required.
+Chromium matrix pass on 3.11.9, 3.11.15 and 3.14.7. Corrected runtime
+f120b85e31816abb2828b0f20cda8a92a4428aad passed clean package and native
+installed cross-engine upgrade on Python 3.11.9 (63 files; SHA-256
+6aa83680c7546fdf334429c91090152d529916dd5d8ff7be2bb3be8e523e4b37),
+all eight installed focused tests, and exact-head Windows/Linux CI
+46842181160. The complete repeated 2002-document/24024-field audit has
+identical aggregate and per-member evidence to the initial candidate
+except elapsed time (SHA-256 cb6a34904396d6c743d21da8ff8a498c329c9c878b186f641bc5142b37cd2fdb).
+Repeated 85-document isolated Chromium arbitration on 3.11.9 and 3.11.15
+produces identical native/reference triplets, 84 exact matches and the
+same one scripting-mode limitation, zero errors. Result hashes:
+8518e6483466460cf0ba21dffee267e1ddaa79cbfc8997b5a7b470e3b0281086 (3.11.9);
+aa32afa5fd01f8ce1ae39d4520a8cfc81618e91fffb2bc73afd2cdbb3cc62ded (3.11.15).
+PR #43 integrated at c7d13488dbb443a7b73872da4b8ddfbb74d4dd54.
 
 PR #42 independently passed a repeated same-engine upgrade test and its
 exact-head CI 46816084251; merged at f099c26ddba1e45835bafabbdb7c0e0ef3abeecd.
