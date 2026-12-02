@@ -23,14 +23,17 @@ export function CommandPalette({open,onClose,commands}:{open:boolean;onClose:()=
   const dialog=useRef<HTMLDialogElement>(null),input=useRef<HTMLInputElement>(null),list=useRef<HTMLDivElement>(null);
   const [query,setQuery]=useState(""),[index,setIndex]=useState(0);
   const matches=commands.filter(c=>(c.label+" "+(c.description??"")).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
+  const selected=Math.min(index,Math.max(0,matches.length-1));
+  const active=matches[selected];
+  const optionId=(c:Command)=>"pro-command-option-"+c.id;
   useEffect(()=>{const el=dialog.current;if(!el)return;if(open){if(!el.open)el.showModal();setQuery("");setIndex(0);input.current?.focus();}else if(el.open)el.close();},[open]);
-  useEffect(()=>{if(open)list.current?.querySelector(".current")?.scrollIntoView({block:"nearest"});},[index,query,open]);
+  useEffect(()=>{if(open)list.current?.querySelector(".current")?.scrollIntoView({block:"nearest"});},[selected,query,open]);
   function execute(command?:Command){if(!command)return;dialog.current?.close();onClose();command.action();}
   return <dialog className="pro-command-dialog" ref={dialog} aria-labelledby="pro-command-title" onClose={onClose} onCancel={onClose} onClick={e=>{if(e.target===dialog.current){const r=e.currentTarget.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)onClose();}}}>
     <div className="pro-command-head"><h2 id="pro-command-title">Быстрые действия</h2><button type="button" className="secondary" onClick={onClose} aria-label="Закрыть командную панель">Esc</button></div>
-    <div className="pro-command-search"><VisualIcon name="search"/><input ref={input} aria-label="Поиск команды" placeholder="Найти раздел или действие…" value={query} onChange={e=>{setQuery(e.target.value);setIndex(0);}} onKeyDown={e=>{if(e.key==="ArrowDown"||e.key==="ArrowUp"){e.preventDefault();setIndex(i=>Math.min(Math.max(0,i+(e.key==="ArrowDown"?1:-1)),Math.max(0,matches.length-1)));}else if(e.key==="Enter"){e.preventDefault();execute(matches[Math.min(index,matches.length-1)]);}}}/></div>
-    <div ref={list} className="pro-command-list" aria-label="Доступные команды">{matches.length?matches.map((c,i)=><button type="button" className={"pro-command-item "+(i===index?"current":"")} key={c.id} onMouseEnter={()=>setIndex(i)} onClick={()=>execute(c)}><div><b>{c.label}</b>{c.description&&<small>{c.description}</small>}</div><VisualIcon name="arrow" size={16}/></button>):<p className="empty">Нет подходящих команд.</p>}</div>
-    <div className="pro-command-foot"><span>↑ ↓ выбрать · Enter выполнить</span><span>Ctrl / ⌘ + K</span></div>
+    <div className="pro-command-search"><VisualIcon name="search"/><input ref={input} role="combobox" aria-label="Поиск команды" aria-autocomplete="list" aria-expanded={open} aria-controls="pro-command-options" aria-activedescendant={active?optionId(active):undefined} aria-describedby="pro-command-instructions" placeholder="Найти раздел или действие…" value={query} onChange={e=>{setQuery(e.target.value);setIndex(0);}} onKeyDown={e=>{if(e.key==="ArrowDown"||e.key==="ArrowUp"){e.preventDefault();setIndex(Math.min(Math.max(0,selected+(e.key==="ArrowDown"?1:-1)),Math.max(0,matches.length-1)));}else if(e.key==="Enter"){e.preventDefault();execute(active);}}}/></div>
+    <div ref={list} id="pro-command-options" role="listbox" className="pro-command-list" aria-label="Доступные команды">{matches.map((c,i)=><div id={optionId(c)} role="option" aria-selected={i===selected} className={"pro-command-item "+(i===selected?"current":"")} key={c.id} onMouseEnter={()=>setIndex(i)} onMouseDown={e=>e.preventDefault()} onClick={()=>execute(c)}><div><b>{c.label}</b>{c.description&&<small>{c.description}</small>}</div><VisualIcon name="arrow" size={16}/></div>)}</div>{!matches.length&&<p className="empty" role="status">Нет подходящих команд.</p>}
+    <div className="pro-command-foot"><span id="pro-command-instructions">↑ ↓ выбрать · Enter выполнить</span><span>Ctrl / ⌘ + K</span></div>
   </dialog>;
 }
 export function AppearanceSettings({theme,density,setTheme,setDensity}:{theme:string;density:string;setTheme:(v:"light"|"dark"|"system")=>void;setDensity:(v:"comfortable"|"compact")=>void}){

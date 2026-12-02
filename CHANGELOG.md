@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0-dev.17 (application only; engine 0.6.0-dev.16)
+
+- Add keyboard skip-to-main link, semantic command palette active selection, and explicit dismissal labels. Retain existing crawl/analysis identity.
+- Profile serial dependency pacing polls: less than 0.34% of measured write-context time. Preserve immediate durable reservation and completion; no runtime optimization for this negligible cost. See docs/keyboard-accessibility-06.md.
+
 ## 0.6.0-dev.16
 
 - Extend atomic main-task completion/next reservation to the one-lane workspace worker between progress publications. Check read-only control catalog before reserving; preserve committed outcomes on control lookup failure. Ordinary callbacks, parallel mode, browser dependency recording, and durability remain unchanged.
