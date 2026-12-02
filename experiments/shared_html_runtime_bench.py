@@ -51,7 +51,7 @@ def worker(root,kind,mode,resources):
     receipts=[];elapsed=cpu=0.0
     context=(patch.object(crawler,"_inspect_html_components",crawler._inspect_html_separate)
              if mode=="separate" else nullcontext())
-    with context:
+    with context, patch.object(crawler,"_inspect_html_with_resources",crawler._inspect_html_with_separate_resources):
         for i,(u,response) in enumerate(rows):
             t=time.perf_counter();c=time.process_time()
             o=inspect_response(Claim(i+1,"page",u,1,"bench"),response,resources,max_document_bytes=LIMIT)

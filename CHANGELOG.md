@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0-dev.26 (development candidate)
+
+- Share resource extraction events in the existing HTML tokenizer; defer URL resolution until the effective base is available. Bound the raw candidate buffer and fall back to the accepted separate pass on overflow or foreign-scope divergence. Preserve all accepted reference limits and contexts.
+- Verify full paired observations on 7084 comparisons and 64 IIPC cases; controlled parser-level gains and mixed durable scheduler timing are documented in docs/shared-resource-events-06.md.
+
 ## 0.6.0-dev.25 (development candidate)
 
 - Preserve source HTML and explicit capture failure when a blocked main-document navigation supersedes the source; avoid waiting for a refused document lifecycle. Preserve normal readiness, configured render delay, transient History API return and parent timeouts. See docs/render-navigation-06.md.

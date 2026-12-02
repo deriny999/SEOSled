@@ -84,7 +84,8 @@ def candidate(stats):
     if pending is not None:raise AssertionError("unconsumed tape")
 
 def observe(url,response):
-    return inspect_response(Claim(1,"page",url,1,"bench"),response,True,max_document_bytes=LIMIT)
+    with patch.object(crawler,"_inspect_html_with_resources",crawler._inspect_html_with_separate_resources):
+        return inspect_response(Claim(1,"page",url,1,"bench"),response,True,max_document_bytes=LIMIT)
 def controls():
     cases=[
         ('<link rel="stylesheet" href="early.css"><img src="pic.png" srcset="a.png 1x,b.png 2x"><base href="/late/"><style>@import "theme.css";.a{background:url(bg.png)}</style><p style="background:url(inline.png)">text</p>',"text/html; charset=utf-8"),

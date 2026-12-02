@@ -625,6 +625,47 @@ def _inspect_html_components(html,claim,response,max_document_bytes,html_syntax,
     return _inspect_html_separate(html,claim,response,max_document_bytes,html_syntax,query_encoding)
 
 
+def _inspect_html_with_separate_resources(html,claim,response,max_document_bytes,html_syntax,query_encoding):
+    """Accepted dev.25 three-consumer path, then resource resolution."""
+    from resource_audit import extract_html_resources
+
+    page,content,markup=_inspect_html_components(
+        html,claim,response,max_document_bytes,html_syntax,query_encoding)
+    found,truncated=extract_html_resources(html,page.data["document_base"],
+        html_syntax=html_syntax,query_encoding=query_encoding)
+    return page,content,markup,found,truncated
+
+
+def _inspect_html_with_resources(html,claim,response,max_document_bytes,html_syntax,query_encoding):
+    """Share source events; defer resource URL resolution until base is known."""
+    from content_audit import _ContentParser
+    from markup_audit import _MarkupParser,_markup_result
+    from html_source import feed_shared_source,SharedSourceDivergence
+    from resource_audit import _ResourceParser,_DeferredResourceCollector,_ResourceTapeLimit
+
+    page=PageParser()
+    content=_ContentParser()
+    markup=_MarkupParser()
+    tape=_DeferredResourceCollector()
+    resource=_ResourceParser(claim.url,query_encoding,collector=tape)
+    try:
+        feed_shared_source(html,(page,content,markup,resource),html_syntax=html_syntax)
+    except (SharedSourceDivergence,_ResourceTapeLimit):
+        # The tentative tape never truncates an observation. Discard all
+        # partial extraction state outside the exception handler, then
+        # repeat the accepted bounded path. Unrelated errors propagate.
+        pass
+    else:
+        markup.finish_events()
+        observation=page.observation(claim.url,response.header("x-robots-tag"),query_encoding=query_encoding)
+        found,truncated=tape.resolve(observation.data["document_base"],query_encoding)
+        return (observation,content.result(claim.url),
+                _markup_result(markup,claim.url,response.header("link"),query_encoding=query_encoding),
+                found,truncated)
+    del page,content,markup,resource,tape
+    return _inspect_html_with_separate_resources(html,claim,response,max_document_bytes,html_syntax,query_encoding)
+
+
 def inspect_response(claim: Claim, response: Response, resources: bool = False, *, max_document_bytes: int = MAX_DOCUMENT_BYTES,
                      _rendered_query_encoding: str | None = None) -> Observation:
     if type(max_document_bytes) is not int or max_document_bytes not in DOCUMENT_LIMITS:
@@ -693,15 +734,16 @@ def inspect_response(claim: Claim, response: Response, resources: bool = False, 
     if len(html) > max_document_bytes:
         return Observation("failed", "document_size_limit")
     html_syntax=content_type.split(";",1)[0].strip().lower()=="text/html"
-    page,content,markup=_inspect_html_components(html,claim,response,max_document_bytes,html_syntax,query_encoding)
+    if resources:
+        page,content,markup,found,truncated=_inspect_html_with_resources(
+            html,claim,response,max_document_bytes,html_syntax,query_encoding)
+    else:
+        page,content,markup=_inspect_html_components(html,claim,response,max_document_bytes,html_syntax,query_encoding)
     data = {**page.data,"content":content,"markup":markup}
     if query_encoding:
         data["html_query_encoding"] = query_encoding
     references = page.references
     if resources:
-        from resource_audit import extract_html_resources
-
-        found, truncated = extract_html_resources(html, page.data["document_base"],html_syntax=html_syntax,query_encoding=query_encoding)
         data["resources"] = {"version": 1, "references_truncated": truncated}
         references += tuple(Reference("resource", raw, target, "asset", context)
                             for raw, target, context in found)
