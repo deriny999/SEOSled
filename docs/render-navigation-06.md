@@ -69,8 +69,16 @@ actual JS cases with all saved task/link/coverage/request projections
 identical to dev.24 apart from existing timing exclusions (14/17
 archive expectations, zero forbidden requests, 30 mock requests).
 The subsequent History API refinement is covered by the final native
-tests. Full hosted CI and clean cross-engine package/upgrade still
-required.
+tests. Clean native cross-engine package and upgrade passed at
+80c0a48486cbe10bb99f4333b2dc4ef36a8db307: 63 files, SHA256
+c7724818a65ebc9dcea464ebf8b86df6c7cc021c232291a5817823edbf224b79.
+Historical artifacts/queues unchanged, old engine resume explicitly
+blocked, new workflow, six exports and launcher safety verified.
+Initial isolated installed-test run omitted test_http_transport.py;
+after copying only that test helper, all 40 installed tests passed.
+Exact-head dispatch CI 46953244269 and PR CI 46953128450 pass both
+platforms. PR #54 merged at ffffbb0; post-merge CI 46954268980 pending
+at this checkpoint.
 
 Receipts SHA256:
 - dev.24 baseline 63acf7d7e222e2d63638848d72d026246062323219f9979e2eb0e89d5ee27f26
