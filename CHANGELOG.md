@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.0-dev.25 (development candidate)
+
+- Preserve source HTML and explicit capture failure when a blocked main-document navigation supersedes the source; avoid waiting for a refused document lifecycle. Preserve normal readiness, configured render delay, transient History API return and parent timeouts. See docs/render-navigation-06.md.
+
 ## 0.6.0-dev.24 (development candidate)
 
 - Share source tokenization across page, content and markup extractors while preserving independent state and explicit fallback. Keep resource extraction and network policy unchanged.

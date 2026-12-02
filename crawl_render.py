@@ -285,7 +285,7 @@ def render_page(crawl,claim,response,fetch,*,deadline_seconds,max_requests,stop_
     capture_reason=capture.get("reason")
     # Do not trust even an internally returned nonempty DOM when the
     # capture failed or belongs to another address. Keep the source.
-    if capture_reason in ("document_url_changed","document_size_limit","document_empty"):
+    if capture_reason in ("document_url_changed","document_navigation_blocked","document_size_limit","document_empty"):
         return fallback(capture_reason,**info),budget.network_attempts,budget.reused
     if capture_reason!="captured" or capture.get("final_url")!=payload["document"]["url"]:
         return fallback("document_capture_unverified",**info),budget.network_attempts,budget.reused

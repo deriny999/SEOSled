@@ -38,7 +38,7 @@ const labels: Record<string,string>={
   complete:"Полный в изоляции",partial:"Частичный DOM",fallback:"Статический fallback",adaptive_dom_not_run:"DOM не запускался по выборочной стратегии",replay_recovered_partial:"Сохранён предыдущий проход DOM",
   not_run:"Не запускался",captured:"DOM получен",unavailable:"DOM недоступен",unknown:"Неизвестно",
   complete_within_isolation:"Полное в рамках изоляции",limited:"Ограниченное",
-  document_url_changed:"Изменился адрес документа",document_size_limit:"Лимит размера DOM",
+  document_url_changed:"Изменился адрес документа",document_navigation_blocked:"Переход основного документа заблокирован",document_size_limit:"Лимит размера DOM",
   document_empty:"Пустой DOM",rendered_parse_failure:"Ошибка разбора DOM",
   blocked_or_incomplete:"Заблокированы зависимости или неполные данные",
   isolated_replay:"Изолированное воспроизведение",rendered_document_unavailable:"DOM не получен",

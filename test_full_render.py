@@ -208,7 +208,8 @@ class FullRenderTests(unittest.TestCase):
             result,error=browser(payload,15)
             self.assertFalse(error,error)
             self.assertIsNone(result["rendered_html"])
-            self.assertEqual(result["capture"]["reason"],"document_url_changed")
+            capture=result["capture"]
+            self.assertEqual(capture["reason"],"document_navigation_blocked" if capture["final_url"]==SEED else "document_url_changed")
             self.assertEqual(result["event_log_version"],2)
             self.assertFalse(result["events_truncated"])
             self.assertTrue(any(x.get("navigation_frame")=="main" and x.get("url")==SEED+"next"
