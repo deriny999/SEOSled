@@ -190,3 +190,11 @@ footer{color:#586780}
 .pro-skip-link{position:fixed;z-index:1000;top:8px;left:8px;padding:10px 14px;border-radius:8px;background:var(--pro-panel);color:var(--pro-link);border:2px solid var(--pro-focus);transform:translateY(calc(-100% - 16px));max-width:calc(100% - 16px)}
 .pro-skip-link:focus{transform:none;outline:2px solid var(--pro-focus);outline-offset:2px}
 .pro-command-item[role=option]{cursor:pointer}
+
+/* Keep other columns reachable even when the inspector narrows the
+   actual table pane. The user's chosen URL width remains unchanged. */
+.pro-table-pane{container-type:inline-size;container-name:explorer-table}
+@container explorer-table (max-width:800px){
+ .pro-data-grid .pro-fixed-grid td.url{position:static}
+ .pro-data-grid .pro-fixed-grid thead th:nth-child(2){position:sticky;top:0;left:auto;z-index:3}
+}
