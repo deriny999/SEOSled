@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0-dev.27 (application candidate; engine 0.6.0-dev.26)
+
+- Focus named URL and finding detail sections on opening and restore the original row after close or local graph traversal, with a persistent table fallback. Keep keyboard focus during page loads and expose table/filter/status semantics.
+- Make a full mixed page selection clearable at the existing 500-URL cap and prevent wide pinned URL columns from covering other columns in a narrow table pane. See docs/workspace-detail-access-06.md.
+
 ## 0.6.0-dev.26 (development candidate)
 
 - Share resource extraction events in the existing HTML tokenizer; defer URL resolution until the effective base is available. Bound the raw candidate buffer and fall back to the accepted separate pass on overflow or foreign-scope divergence. Preserve all accepted reference limits and contexts.

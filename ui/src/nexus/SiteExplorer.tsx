@@ -89,19 +89,53 @@ export function SiteExplorer({run,analysis,focus,filterFocus}:{run:Run;analysis?
   const [diagnosticFocus,setDiagnosticFocus]=useState<number|null>(null);
   const lastQuery=useRef("");
   const tableRef=useRef<HTMLTableElement>(null);
+  const gridRef=useRef<HTMLDivElement>(null);
+  const inspectorRef=useRef<HTMLElement>(null);
+  const inspectorOpener=useRef<HTMLElement|null>(null);
+  const inspectorOriginId=useRef<number|null>(null);
+  const [inspectorFocus,setInspectorFocus]=useState(0);
   const rowLinks=useRef(new Map<number,HTMLButtonElement>());
   useEffect(()=>{if(filterFocus){applyFilters({...defaultFilters,http:filterFocus.http??"all",rendering:filterFocus.rendering??"all"});setActiveView("");}},[filterFocus?.sequence]);
-  useEffect(()=>{if(focus){setSelected(focus.id);setDiagnosticFocus(focus.id);}},[focus?.sequence]);
+  useEffect(()=>{if(focus){inspectorOpener.current=null;inspectorOriginId.current=null;setSelected(focus.id);setDiagnosticFocus(focus.id);}},[focus?.sequence]);
+  function focusInspector(){
+    const target=inspectorRef.current;
+    if(target&&target.getClientRects().length){target.scrollIntoView({block:"start",behavior:"auto"});target.focus({preventScroll:true});}
+  }
+  useEffect(()=>{if(inspectorFocus)focusInspector();},[inspectorFocus]);
   useEffect(()=>{
     if(diagnosticFocus===null||selected!==diagnosticFocus||!detail||typeof detail!=="object"||!("id" in detail)||detail.id!==diagnosticFocus)return;
-    const target=document.getElementById("result-explorer-detail");
-    target?.scrollIntoView({block:"start",behavior:"auto"});
-    target?.focus({preventScroll:true});
+    focusInspector();
     setDiagnosticFocus(null);
   },[diagnosticFocus,selected,detail]);
   const analysisId=analysis?.state==="ready"?analysis.id:undefined;
-  const reset=()=>{setCursor(0);setPrevious([]);setSelected(null);setDiagnosticFocus(null);setChecked({});setCopyStatus("");};
-  function clearInspector(){const id=selected;setSelected(null);if(id!==null)requestAnimationFrame(()=>rowLinks.current.get(id)?.focus({preventScroll:true}));}
+  const reset=()=>{setCursor(0);setPrevious([]);setSelected(null);setDiagnosticFocus(null);inspectorOpener.current=null;inspectorOriginId.current=null;setChecked({});setCopyStatus("");};
+  function openInspector(id:number,opener?:HTMLElement|null,originId?:number){
+    if(opener){inspectorOpener.current=opener;inspectorOriginId.current=originId??null;}
+    setDiagnosticFocus(null);setSelected(id);setInspectorFocus(n=>n+1);
+  }
+  function focusGrid(){
+    const grid=gridRef.current;
+    if(grid&&grid.getClientRects().length){
+      grid.scrollTop=0;grid.scrollIntoView({block:"nearest",behavior:"auto"});grid.focus({preventScroll:true});
+    }
+  }
+  function clearInspector(){
+    const opener=inspectorOpener.current,originId=inspectorOriginId.current;
+    inspectorOpener.current=null;inspectorOriginId.current=null;
+    setDiagnosticFocus(null);setSelected(null);
+    requestAnimationFrame(()=>{
+      if(inspectorRef.current||document.activeElement!==document.body)return;
+      const target=opener?.isConnected?opener:originId!==null?rowLinks.current.get(originId):undefined;
+      if(target?.isConnected&&target.getClientRects().length)target.focus();
+      else focusGrid();
+    });
+  }
+  function changePage(next:number,history:number[]){
+    // Focus the persistent region before loading disables pager buttons
+    // and removes the old rows. Do not steal focus on async completion.
+    focusGrid();setCursor(next);setPrevious(history);
+    setSelected(null);setDiagnosticFocus(null);inspectorOpener.current=null;inspectorOriginId.current=null;
+  }
   function pageFocus(id:number,key:string){const rows=data.tasks;const idx=rows.findIndex(t=>t.id===id);const target=key==="Home"?rows[0]:key==="End"?rows.at(-1):rows[idx+(key==="ArrowDown"?1:-1)];if(target)rowLinks.current.get(target.id)?.focus();}
 
   useEffect(()=>{
@@ -137,7 +171,17 @@ export function SiteExplorer({run,analysis,focus,filterFocus}:{run:Run;analysis?
   const selectedUrls=Object.values(checked);
   const allPage=data.tasks.length>0&&data.tasks.every(t=>checked[t.id]!==undefined);
   const somePage=data.tasks.some(t=>checked[t.id]!==undefined);
-  function togglePage(){setChecked(old=>{const next={...old};for(const t of data.tasks){if(allPage)delete next[t.id];else if(Object.keys(next).length<500)next[t.id]=t.url;}return next;});}
+  const capReached=selectedUrls.length>=500;
+  const removeAtCap=capReached&&somePage&&!allPage;
+  function togglePage(){setChecked(old=>{
+    const next={...old};let count=Object.keys(next).length;
+    const remove=data.tasks.every(t=>next[t.id]!==undefined)||count>=500;
+    for(const t of data.tasks){
+      if(remove){if(next[t.id]!==undefined){delete next[t.id];count--;}}
+      else if(count<500&&next[t.id]===undefined){next[t.id]=t.url;count++;}
+    }
+    return next;
+  });}
   function sortHeader(key:Sort,label:string){return <th scope="col" aria-sort={sort===key?(direction==="asc"?"ascending":"descending"):undefined}><button type="button" className="pro-sort" onClick={()=>changeSort(key)} aria-label={"Сортировать "+label}>{label}<span aria-hidden="true">{sort===key?(direction==="asc"?"↑":"↓"):"↕"}</span></button></th>;}
   function cell(t:Task,key:Column){switch(key){case "kind":return kinds[t.kind]||t.kind;case "http":return <Http code={t.http_status}/>;case "state":return <span className={"status "+t.state}><i/>{states[t.state]??t.state}</span>;case "rendering":return t.render_status?(renders[t.render_status]??t.render_status):"—";case "attempts":return t.attempts??"—";case "reason":return t.reason||"—";case "title":return t.title||"—";}}
   const filtered=kind!=="page"||!!state||!!query||http!=="all"||rendering!=="all"||searchBy!=="url";
@@ -145,7 +189,7 @@ export function SiteExplorer({run,analysis,focus,filterFocus}:{run:Run;analysis?
   return <section id="result-explorer" tabIndex={-1} className="panel nexus-explorer">
     <div className="panel-head"><div><span className="nexus-kicker nexus-light-kicker">SITE EXPLORER</span><h2>URL и наблюдения</h2></div><button type="button" className="secondary" onClick={()=>setRefresh(x=>x+1)}>Обновить</button></div>
     {["finished","partial","stopped","imported"].includes(run.state)&&run.coverage?.rendering==="isolated_javascript"&&
-      <RenderDiagnostics key={run.id} runId={run.id} onOpenTask={id=>{setSelected(id);setDiagnosticFocus(id);}}/>}
+      <RenderDiagnostics key={run.id} runId={run.id} onOpenTask={id=>openInspector(id,document.activeElement instanceof HTMLElement?document.activeElement:null)}/>}
     <div className="pro-explorer-toolbar"><div className="pro-filter-presets"><button type="button" className="secondary" onClick={()=>applyFilters(defaultFilters)}>Все страницы</button><button type="button" className="secondary" onClick={()=>applyFilters({...defaultFilters,http:"4xx"})}>4xx</button><button type="button" className="secondary" onClick={()=>applyFilters({...defaultFilters,http:"3xx"})}>Редиректы</button><button type="button" className="secondary" onClick={()=>applyFilters({...defaultFilters,rendering:"partial"})}>Частичный DOM</button></div><ColumnSettings columns={columns} widths={widths} onColumns={setColumns} onWidths={setWidths}/></div>
     <div className="nexus-explorer-tools">
       <input aria-label="Поиск URL" placeholder={searchBy==="title"?"Поиск по Title":searchBy==="both"?"URL или Title":"Поиск по адресу"} value={query} maxLength={512} onChange={e=>{setQuery(e.target.value);reset();}}/>
@@ -157,21 +201,21 @@ export function SiteExplorer({run,analysis,focus,filterFocus}:{run:Run;analysis?
       <button type="button" className="secondary" disabled={!filtered} onClick={()=>applyFilters(defaultFilters)}>Сбросить</button>
     </div>
     <div className="pro-explorer-toolbar"><SavedViews views={views} activeId={activeView} onApply={applyView} onSave={saveView} onDelete={id=>{setViews(old=>old.filter(v=>v.id!==id));setActiveView("");}}/>{viewDirty&&<span className="muted small">Вид изменён</span>}<div className="actions pro-grid-options"><label className="pro-sort-select">Сортировка<select aria-label="Сортировка URL" value={sort+":"+direction} onChange={e=>{const [key,dir]=e.target.value.split(":");setSort(key as Sort);setDirection(dir as Direction);reset();}}>{Object.entries(sortLabels).flatMap(([key,label])=>["asc","desc"].map(dir=><option key={key+dir} value={key+":"+dir}>{label} · {dir==="asc"?"↑":"↓"}</option>))}</select></label><label className="pro-sort-select">Строк<select aria-label="Размер страницы" value={pageSize} onChange={e=>{setPageSize(+e.target.value as 50|100|200);reset();}}>{[50,100,200].map(n=><option value={n} key={n}>{n}</option>)}</select></label></div></div>
-    <div className="pro-explorer-toolbar pro-selection-bar"><span className="muted small">Выбрано: {selectedUrls.length} / 500</span><div className="actions"><button type="button" className="secondary" disabled={!selectedUrls.length} onClick={()=>void navigator.clipboard.writeText(selectedUrls.join("\n")).then(()=>setCopyStatus("Скопировано: "+selectedUrls.length)).catch(()=>setCopyStatus("Буфер обмена недоступен."))}>Копировать URL ({selectedUrls.length})</button><button type="button" className="secondary" disabled={!selectedUrls.length} onClick={()=>saveBlob(new Blob([selectedUrls.join("\n")+"\n"],{type:"text/plain;charset=utf-8"}),"selected-urls.txt")}>Скачать TXT</button><button type="button" className="link-button" disabled={!selectedUrls.length} onClick={()=>setChecked({})}>Снять выбор</button><span role="status" className="muted small">{copyStatus}</span></div></div>
+    <div className="pro-explorer-toolbar pro-selection-bar"><span role="status" className="muted small">Выбрано: {selectedUrls.length} / 500{capReached&&" · достигнут лимит"}</span><div className="actions"><button type="button" className="secondary" disabled={!selectedUrls.length} onClick={()=>void navigator.clipboard.writeText(selectedUrls.join("\n")).then(()=>setCopyStatus("Скопировано: "+selectedUrls.length)).catch(()=>setCopyStatus("Буфер обмена недоступен."))}>Копировать URL ({selectedUrls.length})</button><button type="button" className="secondary" disabled={!selectedUrls.length} onClick={()=>saveBlob(new Blob([selectedUrls.join("\n")+"\n"],{type:"text/plain;charset=utf-8"}),"selected-urls.txt")}>Скачать TXT</button><button type="button" className="link-button" disabled={!selectedUrls.length} onClick={()=>setChecked({})}>Снять выбор</button><span role="status" className="muted small">{copyStatus}</span></div></div>
     <div className="nexus-explorer-summary"><span>Сохранённые данные · до {pageSize} строк · страница {previous.length+1}</span><span role="status">{loading?"Загрузка…":error?"Ошибка чтения":data.tasks.length+" записей"+(data.has_more?" · есть ещё":"")}</span></div>
     {error&&<p role="alert" className="error">{error}</p>}
     {!["finished","partial","stopped","imported"].includes(run.state)&&sort!=="id"&&<p className="notice small">При активном обходе значения сортировки могут меняться. Для фиксированного порядка используй сортировку по порядку обхода.</p>}
     <div className={"pro-explorer-split "+(selected!==null?"has-inspector":"")} style={{"--inspector-width":inspectorWidth+"%"} as React.CSSProperties}>
-    <div className="pro-table-pane"><div className="table-wrap nexus-url-table pro-data-grid" tabIndex={0} aria-label="Таблица наблюдений URL"><table ref={tableRef} className="pro-fixed-grid" style={{"--url-width":widths.url+"px",width:tableWidth,minWidth:tableWidth} as React.CSSProperties}><colgroup><col style={{width:40}}/><col style={{width:widths.url}}/>{columns.map(k=><col key={k} style={{width:widths[k]}}/>)}</colgroup><thead><tr><th scope="col" className="pro-select-cell"><PageCheckbox all={allPage} some={somePage} disabled={loading||!data.tasks.length} onChange={togglePage}/></th>{sortHeader("url","URL")}{columns.map(k=><React.Fragment key={k}>{sortHeader(k,columnLabels[k])}</React.Fragment>)}</tr></thead><tbody>
-      {data.tasks.map(t=><tr key={t.id} className={selected===t.id?"nexus-selected-row":""}><td className="pro-select-cell"><input type="checkbox" aria-label={"Выбрать "+t.url} checked={checked[t.id]!==undefined} disabled={checked[t.id]===undefined&&selectedUrls.length>=500} onChange={()=>setChecked(old=>{const next={...old};if(next[t.id]!==undefined)delete next[t.id];else if(Object.keys(next).length<500)next[t.id]=t.url;return next;})}/></td><td className="url"><button ref={el=>{if(el)rowLinks.current.set(t.id,el);else rowLinks.current.delete(t.id);}} type="button" className="link-button" aria-current={selected===t.id?"true":undefined} onKeyDown={e=>{if(["ArrowDown","ArrowUp","Home","End"].includes(e.key)){e.preventDefault();pageFocus(t.id,e.key);}}} onClick={()=>setSelected(t.id)}>{t.url}</button></td>{columns.map(k=><td key={k} className={"pro-col-"+k}>{cell(t,k)}</td>)}</tr>)}
+    <div className="pro-table-pane"><div ref={gridRef} className="table-wrap nexus-url-table pro-data-grid" tabIndex={0} role="region" aria-label="Таблица наблюдений URL" aria-busy={loading}><table ref={tableRef} className="pro-fixed-grid" style={{"--url-width":widths.url+"px",width:tableWidth,minWidth:tableWidth} as React.CSSProperties}><colgroup><col style={{width:40}}/><col style={{width:widths.url}}/>{columns.map(k=><col key={k} style={{width:widths[k]}}/>)}</colgroup><thead><tr><th scope="col" className="pro-select-cell"><PageCheckbox all={allPage} some={somePage} removeAtCap={removeAtCap} disabled={loading||!data.tasks.length||(capReached&&!somePage)} onChange={togglePage}/></th>{sortHeader("url","URL")}{columns.map(k=><React.Fragment key={k}>{sortHeader(k,columnLabels[k])}</React.Fragment>)}</tr></thead><tbody>
+      {data.tasks.map(t=><tr key={t.id} className={selected===t.id?"nexus-selected-row":""}><td className="pro-select-cell"><input type="checkbox" aria-label={"Выбрать "+t.url} checked={checked[t.id]!==undefined} disabled={checked[t.id]===undefined&&selectedUrls.length>=500} onChange={()=>setChecked(old=>{const next={...old};if(next[t.id]!==undefined)delete next[t.id];else if(Object.keys(next).length<500)next[t.id]=t.url;return next;})}/></td><td className="url"><button ref={el=>{if(el)rowLinks.current.set(t.id,el);else rowLinks.current.delete(t.id);}} type="button" className="link-button" aria-current={selected===t.id?"true":undefined} onKeyDown={e=>{if(["ArrowDown","ArrowUp","Home","End"].includes(e.key)){e.preventDefault();pageFocus(t.id,e.key);}}} onClick={e=>openInspector(t.id,e.currentTarget,t.id)} aria-expanded={selected===t.id} aria-controls={selected===t.id?"result-explorer-detail":undefined}>{t.url}</button></td>{columns.map(k=><td key={k} className={"pro-col-"+k}>{cell(t,k)}</td>)}</tr>)}
     </tbody></table></div>
     {!data.tasks.length&&!error&&<div className="empty">{loading?"Загрузка…":"Нет наблюдений по выбранному фильтру."}</div>}
-    <div className="pager"><span className="muted">Вся выборка · по {pageSize} строк · выбор до 500 URL</span><button type="button" className="secondary" disabled={!previous.length||loading} onClick={()=>{setCursor(previous[previous.length-1]);setPrevious(x=>x.slice(0,-1));setSelected(null);}}>Назад</button><button type="button" className="secondary" disabled={!data.has_more||loading} onClick={()=>{setPrevious(x=>[...x,cursor]);setCursor(data.next_after_id);setSelected(null);}}>Далее</button></div>
+    <div className="pager"><span className="muted">Вся выборка · по {pageSize} строк · выбор до 500 URL</span><button type="button" className="secondary" disabled={!previous.length||loading} onClick={()=>changePage(previous[previous.length-1],previous.slice(0,-1))}>Назад</button><button type="button" className="secondary" disabled={!data.has_more||loading} onClick={()=>changePage(data.next_after_id,[...previous,cursor])}>Далее</button></div>
     </div>
-    {selected!==null&&<div id="result-explorer-detail" tabIndex={-1} className="detail nexus-explorer-detail"><div className="panel-head"><h3>Карточка URL · сохранённые данные</h3><button className="link-button" onClick={clearInspector}>Закрыть</button></div><label className="pro-inspector-size">Ширина инспектора · {inspectorWidth}%<input aria-label="Ширина инспектора URL" type="range" min="32" max="65" value={inspectorWidth} onChange={e=>setInspectorWidth(+e.target.value)}/></label>
+    {selected!==null&&<section ref={inspectorRef} id="result-explorer-detail" tabIndex={-1} aria-labelledby="url-inspector-heading" className="detail nexus-explorer-detail"><div className="panel-head"><h3 id="url-inspector-heading">Карточка URL · сохранённые данные</h3><button className="link-button" onClick={clearInspector}>Закрыть</button></div><label className="pro-inspector-size">Ширина инспектора · {inspectorWidth}%<input aria-label="Ширина инспектора URL" type="range" min="32" max="65" value={inspectorWidth} onChange={e=>setInspectorWidth(+e.target.value)}/></label>
       {detailLoading&&<p role="status">Загрузка URL…</p>}{detailError&&<p role="alert" className="error">{detailError}</p>}
-      {detail!==null&&<><URLInspector detail={detail}/><SiteGraph key={selected} runId={run.id} taskId={selected} onSelect={setSelected}/></>}
-    </div>}
+      {detail!==null&&<><URLInspector detail={detail}/><SiteGraph key={selected} runId={run.id} taskId={selected} onSelect={id=>openInspector(id)}/></>}
+    </section>}
     </div>
   </section>;
 }
