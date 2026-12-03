@@ -151,5 +151,20 @@ Reproduction: experiments/shared_resource_full_review.py --root
 local. Next P3: cumulative end-to-end benchmark on larger stratified
 population, resolve remaining browser CI flake, practical UX and
 keyboard review. P2 authorized representative public production-site
-gate remains open. Clean native cross-engine upgrade and exact-head
-Windows/Linux CI required. No public release or operator install change.
+gate remains open. Native package and cross-engine acceptance passed
+on Python 3.14.7 at exact runtime commit
+1179abd4f6d6c68640548ffca7c8648d37537e63. Package: 63 files, SHA256
+0b96d4cfb330ecf60d7185609062a2007dbebc8e5242666613ffaad92ede93c0.
+Historical artifacts and queue unchanged, old-engine resume explicitly
+blocked, new workflow/comparison/resume and six exports verified,
+static/JS/adaptive/launcher safety passed with zero browser errors.
+Final 97 focused tests per interpreter: all pass on 3.11.9, one
+intentional legacy-only skip on 3.14.7. Installed test harness
+initially omitted test_http_transport.py and test_findings.py;
+after copying test modules only, 71 installed tests ran (70 pass,
+one intentional skip). No runtime/package change for harness correction.
+Exact-head Windows/Linux CI 46996563300 passed. PR #56 merged at
+1bac184be079f6085793a4c3ab55cd136d5bcca4. Integrated main CI
+46997297681 passed Windows/Linux. See cumulative-performance-06.md
+for the installed-engine cumulative scheduler benchmark.
+No public release or operator install change.
