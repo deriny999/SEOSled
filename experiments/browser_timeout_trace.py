@@ -2,8 +2,8 @@
 
 The production launcher, worker source, sandbox and timeout are unchanged.
 Only the offline regression test may opt into this helper. Trace contains
-function names, source line numbers and elapsed times, never local values
-or page content. No external requests or diagnostic pipes to drain.
+function names, source line numbers and elapsed times, plus Playwright
+launch diagnostics. This is used only with synthetic test payloads. No external requests or diagnostic pipes to drain.
 """
 from __future__ import annotations
 
@@ -71,7 +71,9 @@ def traced_browser_launch(enabled):
                     args[1]=="-B" and Path(args[2]).resolve()==source and
                     args[3]=="--crawl-worker"):
                 args=[args[0],"-B",str(helper),"worker",str(source)]
-                kw={**kw,"stderr":trace}
+                env=dict(kw.get("env") or os.environ)
+                env["DEBUG"]="pw:browser"
+                kw={**kw,"stderr":trace,"env":env}
             return original(args,*a,**kw)
         def diagnostic():
             trace.flush()
@@ -84,7 +86,22 @@ def traced_browser_launch(enabled):
             yield diagnostic
 
 
+def pinned_executable():
+    from importlib.metadata import version
+    from playwright.sync_api import sync_playwright
+    if version("playwright")!="1.63.0":
+        raise ValueError("unexpected Playwright version for this pinned CI contract")
+    with sync_playwright() as pw:
+        path=Path(pw.chromium.executable_path)
+    if not path.is_absolute() or not path.is_file():
+        raise ValueError("pinned Chromium was not installed")
+    return str(path)
+
+
 if __name__=="__main__":
-    if len(sys.argv)!=3 or sys.argv[1]!="worker":
+    if sys.argv[1:]==["executable"]:
+        print(pinned_executable())
+    elif len(sys.argv)==3 and sys.argv[1]=="worker":
+        worker_trace(sys.argv[2])
+    else:
         raise SystemExit("test-only browser worker trace")
-    worker_trace(sys.argv[2])

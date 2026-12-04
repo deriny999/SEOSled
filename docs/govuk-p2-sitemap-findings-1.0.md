@@ -292,3 +292,44 @@ Continue from the 660-address ledger, maintaining the same approved
 manifest and conservative pacing. Exact-head CI is required for this
 research/test/documentation update. P2/P3/P4 and positive real
 hreflang/JS/commerce coverage remain open.
+
+## Windows browser-launch blocker: traced location and CI mitigation
+
+PR #65 diagnostic CI 47428458802 (head 9cfc856) reproduced the
+failure on Windows; Linux passed. The trace reached
+`_browser_session`, then stopped at `playwright.chromium.launch()`
+(render_check.py line 938). At the ten-second stack dump the Playwright
+asyncio driver was still waiting. No _worker or navigation/capture
+stage had started. This identifies the blocking phase, not a proven
+specific defect in Chromium or Playwright. The previous navigation
+guard is not the cause indicated by this trace.
+
+Playwright documents that each package release requires matching
+browser binaries and warns against assuming compatibility of arbitrary
+installed Chrome/Edge versions:
+https://playwright.dev/python/docs/browsers and
+https://playwright.dev/python/docs/api/class-browsertype.
+
+For the previously failing synthetic blocked-main-navigation test,
+Windows CI now installs the browser matching the already-pinned
+Playwright 1.63.0 package (Chrome for Testing 153.0.8010.12, revision
+1243). The helper requires the real installed executable, resolved
+through Playwright, and passes its path explicitly through the existing
+payload option. Other tests retain the previous system-browser
+selection; ordinary local runs of the target test also retain it.
+The test-only diagnostic wrapper additionally enables Playwright
+browser launch diagnostics for its isolated synthetic fixture.
+No runtime source, production browser selection, test assertions,
+sandbox, network isolation or 15-second parent deadline changes.
+The CI install step fails if the matching browser cannot be resolved;
+it does not skip the test or retry an assertion.
+
+Local native Windows Python 3.14.7: pinned Chromium installed in an
+isolated research browser directory; 12 independent fresh-process
+runs of the exact blocked-main-navigation test PASS (test times
+0.898-1.690 seconds). With the explicit browser override removed,
+all ten tests in test_full_render also PASS (11.748 seconds).
+Exact-head hosted Windows/Linux acceptance remains required.
+The hosted launch stall has been located; matching the browser
+binary is a controlled CI mitigation, not proof that all system
+Chrome/Edge startup hangs are fixed.

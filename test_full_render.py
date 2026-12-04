@@ -201,9 +201,13 @@ class FullRenderTests(unittest.TestCase):
     def test_blocked_main_navigation_keeps_source_and_records_target(self):
         from render_check import _entry
         browser=ReplayBrowser()
+        executable=os.environ.get("SEO_CRAWLER_TEST_BROWSER_EXECUTABLE")
+        if executable is not None:
+            self.assertTrue(Path(executable).is_absolute() and Path(executable).is_file(),
+                            "explicit CI browser must exist")
         payload={"document":_entry(SEED,Response(200,b'<title>Source</title><script>setTimeout(()=>location.href="/next",25)</script>',HTML)),
                  "scripts":[],"assets":[],"mode":"browser","full_crawl":True,"data_urls":[],
-                 "wait_seconds":.3,"browser_executable":None,"user_agent":"Fixture"}
+                 "wait_seconds":.3,"browser_executable":executable,"user_agent":"Fixture"}
         try:
             from experiments.browser_timeout_trace import traced_browser_launch
             with traced_browser_launch(os.environ.get("SEO_CRAWLER_BROWSER_TRACE")=="1") as trace:
