@@ -133,6 +133,8 @@ def collect(root,rows,expected,limit):
 
     if not 1<=limit<=MAX_BATCH:
         raise ValueError("batch bound")
+    if (root/"OFFLINE_ONLY").exists() or (root/"derivation.json").exists():
+        raise ValueError("derived offline ledger cannot authorize live collection")
     scope={r["url"]:r["group"] for r in rows}
     with collector_lock(root), closing(connect(root,expected,True)) as db:
         if db.execute("SELECT 1 FROM batches WHERE state!='done'").fetchone():

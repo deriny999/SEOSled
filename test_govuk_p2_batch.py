@@ -171,6 +171,18 @@ class GovUKBatchTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,"requires review"):
                     batch.collect(root,rows,h,12)
 
+    def test_derived_offline_ledger_refuses_live_collection(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _,h,rows=self.manifest(tmp)
+            root=Path(tmp)/"derived"
+            root.mkdir()
+            (root/"OFFLINE_ONLY").write_text("derived",encoding="utf-8")
+            with patch.object(httpx,"Client",side_effect=AssertionError("network forbidden")):
+                with self.assertRaisesRegex(ValueError,"derived offline ledger"):
+                    batch.collect(root,rows,h,12)
+            self.assertFalse((root/"collector.lock").exists())
+            self.assertFalse((root/"capture.sqlite").exists())
+
     def test_existing_lock_refuses_collection(self):
         with tempfile.TemporaryDirectory() as tmp:
             _,h,rows=self.manifest(tmp)

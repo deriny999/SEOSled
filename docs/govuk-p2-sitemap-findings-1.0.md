@@ -395,3 +395,92 @@ time and response budgets) from the existing ledger, then reconcile
 the entire fixed sample, strata, all observed outcomes and independent
 reviews. P2/P3/P4 and the real JS/commerce/positive-hreflang coverage
 remain open. No production runtime, user installation or release change.
+
+## Subsequent 840/1000 accepted checkpoint and terminal transport halt
+
+PR #65 integrated main CI 47432311974 passed. PR #66 merged at b907a3b
+after exact-head Windows/Linux CI 47432699337 passed. Post-merge main
+CI 47439030708 also passed.
+
+Batch 15 completed normally (60 additional addresses, 61 requests,
+168.215 seconds). Batch 16 halted after 59 requests including robots
+(167.206 seconds) because a ReadError / WinError 10054 reset interrupted
+the response. This is an observed transport failure, not proof of
+a rate-limit or deliberate access denial. The collector stopped
+without retry, redirect following or additional live requests.
+
+Original ledger retains all 898 recorded addresses: 897 observed
+responses (878 HTTP 200, nineteen HTTP 404) and one uncertain attempted
+request with no response. The first fifteen completed batches account
+for 840 observed URLs (821 HTML 200 and nineteen HTTP 404), 855 requests
+including robots. Halted batch 16 retains 57 HTTP 200 responses, one
+uncertain attempt, and 4,789,559 observed response-body bytes. There
+are 102 manifest addresses not yet attempted. The 57 responses from
+the halted batch have not been included in the completed-prefix
+acceptance denominator. Preserve the original halt; do not resume
+automatically or treat the derived snapshot as a live acquisition
+ledger. All source SQLite integrity/FK checks passed and no collector
+lock remains.
+
+The offline-only derivation copies the original database via SQLite
+backup, then removes only the incomplete suffix from the copy. It
+checks the original and derived integrity, hashes and completed
+population; verifies the halted response and robots body hashes and
+request accounting; and leaves the original ledger byte-identical.
+The OFFLINE_ONLY marker is written before creating the derived copy.
+Live collection explicitly rejects both this marker and derivation.json.
+No network authorization, runtime or durability change. The source
+ledger remains halted and no reset is attempted. New reproducible
+population and cross-version receipts independently verify fixed
+round-robin prefix, quotas, response and robots hashes, request
+accounting, stored URL/status/reason identity and complete
+task/edge/attempt projection equality. All 28 targeted research
+tests pass on Python 3.11.9 and 3.14.7.
+
+Full offline Dev.28 replay of the separate 840-address completed
+prefix, using identical sealed responses on both interpreters:
+- 840 observed HTTP statuses; 5747/5747 stored metadata families,
+  4926/4926 content checks, 64836/64836 internal link occurrences
+  across 821 HTML pages, 962/962 observed HTML graph pairs. All prior
+  761 HTML observations unchanged.
+- 1642 valid literal JSON-LD script projections and 3284 markup
+  family checks agree. Positive real HTML hreflang remains unobserved.
+- 102061/102061 selected SEO rule-state checks across 29 rule IDs
+  and 4200/4200 graph checks. All nineteen terminal HTTP 404 responses
+  independently persisted.
+- 276055/276055 sitemap membership/status/finding checks over the
+  same three captured child maps (55211 unique addresses, 55218 raw
+  occurrences). 815 technically eligible, nineteen HTTP-error
+  ineligible, six alternate, 54371 unobserved UNKNOWN. Partial List
+  evidence, not complete discovery or actual search index status.
+- All five aggregate summaries equal between interpreters; 840
+  saved page tasks, 74558 stored edge rows and 865 deterministic
+  attempt projections match in 25 replay databases per version.
+  Original ledger remained byte-identical throughout derivation
+  and replay. No live replay requests.
+
+Private aggregate SHA-256 receipts:
+- original halted ledger: 5dc7e1d766788f2420a9b13d4d6b0978684270de16e8c6b39caba30b0eea3057
+- offline derived prefix at creation: af1acbdafcf01d3d1fc9d798eafa0d8bbc4380120973d184acd2cdfacf3a8492
+- base: f87e3ca82f7af320301c8385bdee705db9d92cb841ad2ceb5b9f89c042666cdc
+- errors: 05fdb1927636fd496a5aa44929d50b2aaca9031ac7d300785072d6c5d5e894fe
+- markup: 6380b7614d35ed8d9ff37231105071088225758e5839928d5d60fdc15043af83
+- rules: 3d09b840a795db1750e5de4d46fd82602f14f555bd400c639874b2cb268d19d3
+- sitemap findings: c29676f41a6670d7e4364985b4b6b8b6d949d8b7a461b41549324646577ce381
+
+Reproduce the completed-prefix derivation with
+`python -B experiments/govuk_completed_prefix.py --root <original-ledger> --candidates <manifest> --sha256 <digest> --output <new-private-offline-dir>`.
+Use the existing five replay adapters with that derived root and
+--through-batch 15 where applicable. Reconcile the population with
+`experiments/govuk_population_receipt.py`; verify the five replay
+directories per interpreter with `experiments/govuk_crossversion_receipt.py`.
+Use --require-complete only once the original fixed manifest is
+fully reconciled; do not use it for this incomplete checkpoint.
+
+Next: inspect retained partial observations offline and review
+the terminal transport halt before any further live requests to
+this target. The remaining P2 commerce/JS and positive-hreflang
+work may proceed separately within its authorized scope.
+840 accepted, 57 observed but outside the accepted completed
+prefix, one uncertain and 102 unattempted. P2/P3/P4 remain open.
+No production, operator installation or public release change.
