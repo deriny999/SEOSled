@@ -157,3 +157,60 @@ in test_full_render.py. Failed-job rerun requested without changing
 the test. This expanded research checkpoint requires CI for its
 updated exact head. Continue the 520 remaining candidate addresses;
 P2/P3/P4 remain open. No user installation or release change.
+
+## Subsequent 540/1000 checkpoint
+
+PR #64 merged at 4b7f21c after exact-head Windows/Linux CI 47422040239
+passed. The tenth actual batch completed normally: 60 additional unique
+addresses, fresh robots check, 175.663 seconds, no halt. Cumulative
+540 captured URLs (529 HTML HTTP 200 and eleven HTTP 404), 550 live
+requests including ten robots checks, 49,097,269 response-body bytes,
+ten completed batches, no duplicate page acquisition. Ledger integrity
+and foreign-key checks passed; no collector lock remains.
+460 fixed candidate URLs remain.
+
+Full offline replay using the accepted Dev.28 sources, with local
+reference and rule script Git blob identities verified against merged
+main. Python 3.11.9 and 3.14.7 / Scrapy 2.20.0 / lxml 6.1.0:
+- 540/540 observed HTTP statuses; 3703/3703 full metadata families in
+  each direct/stored HTML review, 3174/3174 stored content checks.
+- Exact link occurrence multisets on 529 HTML pages, 42438/42438
+  same-origin occurrences, 633/633 unique pairs between observed
+  HTML pages. All prior 469 HTML observations unchanged.
+- 1058 valid literal JSON-LD script projections and 2116 markup family
+  checks agree; no positive real HTML hreflang observed.
+- 66631/66631 selected SEO rule-state checks across 29 rule IDs,
+  2700/2700 graph checks. Canonical cycle 529 PASS and eleven
+  NOT_APPLICABLE; canonical target 504 PASS. Actual terminal eleven
+  HTTP 404 responses saved independently. Partial observed List
+  evidence; no unobserved URL is reported as successfully fetched.
+- 276055/276055 sitemap membership/status/finding checks on the same
+  55211 listed addresses (55218 raw loc occurrences). 523 technically
+  eligible, eleven HTTP-error ineligible, six canonical alternate,
+  54671 unobserved UNKNOWN. Sitemap target rules: PASS 523, FAIL 17,
+  UNKNOWN 54671. Not a complete site graph or search indexing claim.
+- Across versions five aggregate summary projections equal; 540
+  saved page tasks, 49176 stored edges and 556 deterministic attempt
+  projections equal in 16 replay databases per version. Integrity
+  and FK checks pass. No live replay network calls.
+
+Windows browser reliability: repeated the existing bounded
+render_navigation_review.py suite with three fresh workers per case
+(30 actual offline browser trials). All completed without error,
+maximum observed duration 1.2279 seconds, with six
+document_navigation_blocked, fifteen document_url_changed and nine
+captured outcomes. No timeout reproduced locally. This is diagnostic
+evidence only; the intermittent Windows CI browser_timeout remains
+unresolved. No browser, test, timeout or runtime change.
+
+Local aggregate SHA-256 receipts:
+- capture ledger: 3feaf505c841d0eff744385329550e5c5065ca2a3d6a0d5abbf8dba0a66793e6
+- base: bf24e3af6e6cfdcc3d676d146f3e44b97c87b573bd8985a81cb3d3f1fc9bc8f0
+- errors: 46699571f56de775766c0a1fb27184ac8f7783ff1dcd58f5dea5f311b43eda60
+- markup: 3af5ca405eea80ce17ebb1b4768b7faf61f358e9e7f8d966913df9101636318c
+- rules: e066fb38d2a7ce498c02ed9588b465b3da590f22a8d6294ae9d58bdc795926ac
+- sitemap findings: 42e01ba82fae41b947bfc26f590cf2d331fc6c352a2966fa58acd9d7701de881
+
+Continue bounded collection from the existing 540-address ledger with
+unchanged network policy. P2/P3/P4 and real positive hreflang/JS/commerce
+coverage remain open. No user installation or release change.
