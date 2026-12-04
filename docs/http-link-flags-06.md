@@ -5,7 +5,7 @@ PR #62 (research-only) integrated at e0883d935dcfdf7f2938c8f4cae0814f75ce8983
 after exact-head Windows/Linux CI 47329653985 passed. Post-merge main CI
 47412682012 first attempt: Linux passed, Windows reproduced the existing
 `test_blocked_main_navigation_keeps_source_and_records_target`
-`browser_timeout`; unchanged failed-job rerun requested. That unrelated
+`browser_timeout`; unchanged failed-job rerun passed (attempt 2). That unrelated
 browser reliability issue remains open.
 
 ## Reproduced defect and correction
