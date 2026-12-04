@@ -95,10 +95,28 @@ Link parameter changes only warnings.
 
 ## Acceptance and next step
 
-Candidate only. Clean release package, native cross-engine installed
-upgrade, exact-head Windows/Linux CI and post-merge CI required before
-claiming integrated acceptance. Continue the 640 remaining authorized
+Accepted in PR #63. See the native installed and CI receipt below. Continue the 640 remaining authorized
 candidate addresses from the existing capture ledger with unchanged
 network policy. Representative commerce, JS, positive real hreflang
 and remaining P2/P3/P4 gates stay open. No user installation or public
 release change.
+
+## Integrated native acceptance
+
+PR #63 exact head `2ace57554991bcdd76a1451817571048283d2183` passed
+Windows/Linux CI 47415197258; merged at
+`7efaaee6807298b6368e2af2b7399e2d2db420da`. Integrated main CI
+47415928801 passed on both platforms. Clean 63-file package SHA-256:
+`05b9183d27cf1ef580ffbf72ae2910b3ccf86fd60d43451c267b4a9a46b30bc6`.
+Native Windows Python 3.14.7 installation and cross-engine acceptance
+from app dev.27/engine dev.26 (e0883d9) to app/engine dev.28:
+old artifacts and queue unchanged, old crawl correctly blocked on
+engine change, new analysis/comparison and resume passed, workflow
+retained, all six exports ready. Fresh static/JS and adaptive fixtures,
+installed launcher/API authentication, auto-port and duplicate workspace
+protection passed; zero UI browser errors. Five installed Link flag tests
+passed. The duplicate acceptance invocation correctly refused an existing
+restore destination; the original acceptance passed. No operator data or
+installation changed. The unrelated intermittent Windows browser_timeout
+is not declared fixed. The next 420-address checkpoint is recorded in
+[govuk-p2-sitemap-findings-1.0.md](govuk-p2-sitemap-findings-1.0.md).
