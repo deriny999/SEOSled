@@ -86,3 +86,52 @@ Reproduce the offline extended review with
 and terminal HTTP error review with
 `python -B experiments/govuk_http_errors_replay.py --root <ledger> --candidates <manifest> --sha256 <manifest-digest> --output <new-dir> --through-batch 4`.
 All raw capture inputs stay private. P2/P3/P4 are still open.
+
+## Subsequent 240/1000 checkpoint — same day
+
+The fifth actual batch completed normally: 60 new addresses, one fresh
+robots response, 182.295 seconds, no halt. Cumulative 245 actual requests
+including five robots; 240 unique captured addresses, 19,709,617 response-body
+bytes, 233 HTTP 200 HTML and seven HTTP 404. Five completed batches and no
+collector lock or outstanding attempt. All 12 template strata are represented;
+the 15 service-manual candidates are exhausted as planned. 760 candidates
+remain. The original 180-address receipt remains preserved above.
+
+Repeated full offline base, markup and terminal-error review on Python
+3.14.7 and separately Python 3.11.9, with Scrapy 2.20.0, lxml 6.1.0,
+Protego 0.7.0 and HTTPX 0.27.2 in isolated research environments.
+All 17 combined tests pass on each Python version. No production dependency
+or operator installation changes.
+
+- 240/240 HTTP statuses; 1638/1638 applicable direct first-value checks,
+  1631/1631 saved HTML first-value checks.
+- 1631/1631 full metadata-family comparisons in direct and saved
+  HTML reviews; 1398/1398 saved content checks.
+- 17875/17875 same-origin link occurrences, exact multisets on 233 pages.
+  257/257 unique directed pairs between observed HTML pages.
+- 466 literal JSON-LD script projections (all valid JSON) and
+  932/932 markup family checks. No positive real hreflang in this corpus;
+  first HTTP-canonical comparisons unavailable on 233 pages.
+- Seven terminal HTTP 404 responses independently saved; 238 HTML fixture
+  calls and ten separate error fixture calls (robots included).
+- All 176 previously saved HTML observations and their same-origin link
+  multisets unchanged across four earlier batches. Capture ledger and
+  replay databases valid, foreign-key checks empty.
+- Cross-version independent SQL check: three aggregate summaries exactly
+  equal as parsed JSON; 240/240 saved page tasks with complete observation
+  values, 20,027 stored edge rows (all relations, resolved context and
+  container values) and 248 attempt projections (URL, kind, attempt number,
+  HTTP status, reason, error and failure stage) equal. Excludes timing
+  measurements. No live replay network calls.
+
+Local SHA-256 receipts:
+- ledger: d6f9b23a796b2e4571caed9d08bc43b97fcea7223c98a81ab3cee07a36658979
+- base summary: 9deb5226ab62073b0f828ff1de2af40de8afe0c508b1f69b543bc0402ce5b3d5
+- markup summary: 37faa0a2642c922c8d3be9c923ea0fc454ef70e2726cee0b225d3c9070002bdd
+- errors summary: 5090efc6cc743b1583d6c522d2a90147669b3f61a9ef96b7d8ef5d1177037221
+
+Use the same commands with --through-batch 5 and a new private output,
+and repeat the base replay under each interpreter. This checkpoint
+supersedes the 180-address progress count, not the earlier evidence.
+No full-site discovery, search-index, unrestricted DOM or P2 closure
+claim. Continue from the existing 240-address ledger.
