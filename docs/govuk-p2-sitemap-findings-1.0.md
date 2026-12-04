@@ -484,3 +484,96 @@ work may proceed separately within its authorized scope.
 840 accepted, 57 observed but outside the accepted completed
 prefix, one uncertain and 102 unattempted. P2/P3/P4 remain open.
 No production, operator installation or public release change.
+
+## 897 observed responses independently accepted; reviewed continuation
+
+Original PR #67 CI 47440820776 failed on both platforms because the
+SQLite-only cross-version receipt imported the optional Scrapy
+research extractor indirectly through the link-flag projection.
+No browser timeout occurred in that run. The projection now uses a
+standard-library-only read-only SQLite connection, with identical
+projection semantics. Twelve focused receipt tests pass in the
+installed application environment without Scrapy. No new application
+dependency, runtime or CI dependency installation is required.
+
+The original terminal ReadError / WinError 10054 ledger remains
+byte-identical at the previously recorded hash. The 57 fully observed
+HTTP 200 responses from the halted batch were independently validated
+and retained in a second, explicitly offline-only derived population.
+Only the single uncertain attempted request is omitted. Batch 16 is
+represented as a virtual replay batch for compatibility with the
+offline adapters, not as a completed real acquisition batch. The
+derivation receipt retains the actual halted state, actual 914 source
+requests (897 responses + one uncertain attempt + 16 robots), and
+913 represented requests in the offline copy. The persistent
+offline_only metadata guard and directory marker both prevent live
+collection from the derived copy; older collectors also reject the
+additional identity metadata. The original source is unchanged.
+
+Full offline Dev.28 replay on Python 3.11.9 and 3.14.7 using all 897
+actually observed responses (878 HTML HTTP 200, nineteen HTTP 404):
+- 6146/6146 stored metadata-family checks, 5268/5268 content checks,
+  69066/69066 exact same-origin link occurrences on 878 HTML pages.
+- 1025/1025 observed HTML graph pairs, 1756 valid literal JSON-LD script
+  projections and 3512 markup-family checks. Prior 821 HTML observations
+  unchanged. No positive real HTML hreflang.
+- 108686/108686 selected rule states across 29 rule IDs; 4485/4485
+  graph checks; all nineteen terminal HTTP errors saved separately.
+- 276055/276055 sitemap checks: 872 eligible, nineteen ineligible,
+  six alternate, 54314 unobserved UNKNOWN. Partial List scope, not
+  complete site discovery or actual search index status.
+- Five identical aggregate summary projections, 897 page tasks,
+  79288 edge rows and 923 deterministic attempt projections across
+  26 checked replay databases per interpreter. No live replay calls.
+
+Recovery review: all previously observed statuses were HTTP 200 or
+404, no Retry-After in any retained page/robots response, and one
+identical robots body hash across sixteen source batches. The reset
+reason is still unknown; no claim that an access block was diagnosed
+or bypassed. After more than 17 minutes of elapsed cooldown, an explicit
+reviewed continuation of only previously unattempted addresses was
+permitted under unchanged site/agent/network identity and stricter
+five-second minimum pacing. A new segment is bound to the original
+source digest and exact remaining manifest scope, with fresh robots,
+no redirect following/retry and the original response/time bounds.
+The uncertain address is never retried. The original halt remains
+recorded; a new rate/access/transport failure stops the segment.
+The first continuation is bounded to twelve addresses, subsequent
+batches to at most 36 with the five-second minimum interval.
+
+Actual continuation pilot: twelve new HTTP 200 HTML addresses,
+thirteen requests including robots, 68.119 seconds, no halt or
+duplicate source address. Independent separate durable replay on
+both interpreters matches all 84 metadata-family, 72 content and
+1161 link-occurrence checks; twelve saved page tasks, 1309 edges
+and thirteen attempt projections equal. The pilot is separately
+accepted in the base comparison, not yet included in the global
+897-address graph/rule/sitemap population. Total now 909 observed
+responses; ninety never attempted, one uncertain not retried.
+All 34 targeted research tests pass on each interpreter, including
+source immutability, scope, cooldown, rate-stop and offline guards.
+No production runtime, operator installation or public release change.
+
+Private aggregate receipt SHA-256:
+- source halted ledger: 5dc7e1d766788f2420a9b13d4d6b0978684270de16e8c6b39caba30b0eea3057
+- derived observed population: a2cc3aae3bfbdbe2be734bba81fad0ef59ae26fb670606ae02b2d944fc986b9c
+- base: 9ca5d6ed162a9d539678231d413a16fd0341d787aed343b85191baa9bd57dee1
+- errors: e12e09084abcd04f8a667bcfe3d42a2d2c6281c2d0d571e36076d7af8b8fc1fb
+- markup: 2de568ac72f98ea486edc7c22f5454b3b059581b31d98e497b97ffad960d5953
+- rules: e49c82a4ae8bd2e4458b8a3b8bbfd7a9558f7ac4302322b1420f6daa5ee638ae
+- sitemap findings: 58d5a895701693bdc1cad31ca07d23b5356e62d883198d8dbdb76685fd1d4209
+- recovery segment: 400d1b33f8e3f1fb2aed7ccc55a76ee87254607f3ae050b5efd54176536cc38e
+- continuation scope binding: 67ae409d012e2ffeb63656c2dbf8ad22fdf560cf83eb4d04b72da76a5456705f
+
+Reproduce observed-only derivation with the prior completed-prefix
+command plus --include-observed, then use all five replay adapters
+and cross-version receipt with --through-batch 16. Review continuation
+scope using `experiments/govuk_transport_recovery.py --root <original-ledger> --candidates <manifest> --sha256 <manifest-digest> --source-sha256 <original-ledger-digest>`.
+Only after reviewed authorization use --live --limit 12 for the pilot;
+later bounded batches use the same command and exact original digest.
+The segment's ordered remaining scope and binding are returned by
+the review function and may be passed to the existing offline replay.
+Next: finish the ninety never-attempted addresses under the stricter
+pacing and reconcile both immutable acquisition segments and the
+explicit unresolved response, then complete the remaining P2 gates.
+Exact-head CI for this research update is required.

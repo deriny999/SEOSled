@@ -67,6 +67,36 @@ class CompletedPrefixTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"fresh derived output"):
             derive(self.root,self.manifest,self.checksum,self.out)
 
+    def test_observed_terminal_read_error_prefix_keeps_real_receipts(self):
+        before=self.dbpath.read_bytes()
+        r=derive(self.root,self.manifest,self.checksum,self.out,include_observed=True)
+        self.assertEqual(r["completed_population"],2)
+        self.assertEqual(r["projected_population"],3)
+        self.assertEqual(r["retained_halted_states"],{"observed":1,"blocked":0})
+        self.assertEqual(r["excluded_uncertain_attempts"],1)
+        self.assertEqual((r["actual_source_requests"],r["projected_requests"]),(6,5))
+        self.assertTrue(r["virtual_replay_batch"])
+        self.assertFalse(r["live_resume_authorized"])
+        self.assertEqual(before,self.dbpath.read_bytes())
+        with closing(sqlite3.connect(self.out/"capture.sqlite")) as db:
+            self.assertEqual(db.execute("SELECT id,state,requests FROM batches ORDER BY id").fetchall(),
+                             [(1,"done",3),(2,"done",2)])
+            self.assertEqual(db.execute("SELECT count(*) FROM captures WHERE state='observed'").fetchone()[0],3)
+            self.assertEqual(db.execute("SELECT v FROM meta WHERE k='offline_only'").fetchone()[0],"1")
+
+    def test_observed_projection_rejects_rate_or_retry_after(self):
+        with closing(sqlite3.connect(self.dbpath)) as db,db:
+            db.execute("UPDATE batches SET halt='ValueError: unexpected access/rate/outage response 429' WHERE id=2")
+        with self.assertRaisesRegex(ValueError,"unsupported halted observation"):
+            derive(self.root,self.manifest,self.checksum,self.out,include_observed=True)
+        with closing(sqlite3.connect(self.dbpath)) as db,db:
+            db.execute("UPDATE batches SET halt='ReadError: reset' WHERE id=2")
+            db.execute("UPDATE captures SET headers=? WHERE batch_id=2 AND state='observed'",
+                       (json.dumps({"retry-after":["3600"]}),))
+        with self.assertRaisesRegex(ValueError,"unsafe halted response"):
+            derive(self.root,self.manifest,self.checksum,self.out,include_observed=True)
+        self.assertFalse(self.out.exists())
+
     def test_rejects_corrupted_halted_response(self):
         with closing(sqlite3.connect(self.dbpath)) as db,db:
             db.execute("UPDATE captures SET body=? WHERE batch_id=2 AND state='observed'",(b"changed",))

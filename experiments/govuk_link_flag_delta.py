@@ -8,7 +8,18 @@ import json
 from pathlib import Path
 import sys
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from experiments.govuk_markup_replay import readonly
+import sqlite3
+
+
+def readonly(path):
+    # The SQLite projection is intentionally independent of the optional
+    # Scrapy/lxml research extractor, including in the minimal CI env.
+    if not path.is_file():
+        raise ValueError("missing SQLite input")
+    c=sqlite3.connect(path.resolve().as_uri()+"?mode=ro",uri=True)
+    c.row_factory=sqlite3.Row
+    c.execute("PRAGMA query_only=ON")
+    return c
 
 
 def projection(path):
