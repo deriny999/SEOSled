@@ -9,7 +9,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter, defaultdict
 from contextlib import closing
-from hashlib import sha256
+from hashlib import sha256, file_digest
 from itertools import zip_longest
 import json
 from pathlib import Path
@@ -67,10 +67,32 @@ def reconcile(root, manifest, checksum, through_batch, *, require_complete=False
     size=0
     ledger=root/"capture.sqlite"
     require(ledger.is_file(),"ledger missing")
+    gap=None
+    evidence=root/"derivation.json"
+    if evidence.is_file():
+        require(evidence.stat().st_size<=64*1024,"derivation receipt bound")
+        deriv=json.loads(evidence.read_text(encoding="utf-8"))
+        if deriv.get("kind")=="derived_offline_recovery_union":
+            require((root/"OFFLINE_ONLY").is_file() and deriv.get("live_resume_authorized") is False
+                    and deriv.get("manifest_sha256")==checksum
+                    and deriv.get("through_batch")==through_batch
+                    and deriv.get("uncertain_response_count")==1,"reviewed gap identity")
+            with ledger.open("rb") as f:
+                require(file_digest(f,"sha256").hexdigest()==deriv["derived_sha256"],"reviewed gap ledger hash")
+            gap=deriv["uncertain_manifest_position"]
+            require(type(gap) is int and 1<=gap<=TOTAL
+                    and gap==deriv["source_attempted_or_blocked"]
+                    and group_by_url[ordered[gap-1]]==deriv["uncertain_group"]
+                    and deriv["selected"]==gap-1+deriv["segment_selected"]
+                    and deriv["never_attempted"]==TOTAL-deriv["selected"]-1,
+                    "reviewed gap population")
+            require(not require_complete,"one unresolved HTTP response prevents complete response coverage")
     with closing(sqlite3.connect(ledger.resolve().as_uri()+"?mode=ro",uri=True)) as db:
         db.row_factory=sqlite3.Row
-        require(dict(db.execute("SELECT k,v FROM meta")).get("candidates_sha256")==checksum,
-                "ledger identity")
+        meta=dict(db.execute("SELECT k,v FROM meta"))
+        require(meta.get("candidates_sha256")==checksum,"ledger identity")
+        if gap is not None:
+            require(meta.get("offline_only")=="1","reviewed gap offline identity")
         require(db.execute("PRAGMA quick_check").fetchone()[0]=="ok"
                 and not db.execute("PRAGMA foreign_key_check").fetchone(),"ledger integrity")
         for b in db.execute("SELECT * FROM batches WHERE id<=? ORDER BY id",(through_batch,)):
@@ -119,16 +141,28 @@ def reconcile(root, manifest, checksum, through_batch, *, require_complete=False
                     "additional batch beyond final scope")
             require(db.execute("SELECT count(*) FROM captures").fetchone()[0]==TOTAL,
                     "final ledger population")
-    require(actual==ordered[:len(actual)] and len(actual)==len(set(actual)),
+    expected=ordered if gap is None else ordered[:gap-1]+ordered[gap:]
+    require(actual==expected[:len(actual)] and len(actual)==len(set(actual)),
             "fixed manifest prefix mismatch")
+    if gap is not None:
+        require(len(actual)==deriv["selected"] and sum(b["requests"] for b in batches)==deriv["projected_requests"]
+                and deriv["actual_source_requests"]==deriv["projected_requests"]+1
+                and size==deriv["bytes"],"reviewed gap accounting")
     complete=all(g["selected"]==g["quota"] for g in groups.values())
     if require_complete:
         require(complete and len(actual)==TOTAL,"incomplete quotas")
-    return {"selected":len(actual),"remaining":TOTAL-len(actual),
+    result={"selected":len(actual),"remaining":TOTAL-len(actual),
             "html":sum(g["html"] for g in groups.values()),"states":dict(states),
             "statuses":dict(statuses),"requests":sum(b["requests"] for b in batches),
             "bytes":size,"batches":batches,"groups":groups,"html_depths":dict(depths),
-            "fixed_manifest_prefix":True,"all_quotas_complete":complete,"integrity":"ok"}
+            "fixed_manifest_prefix":gap is None,"all_quotas_complete":complete,"integrity":"ok"}
+    if gap is not None:
+        result.update(fixed_manifest_order_with_reviewed_gap=True,
+                      unresolved_http_response=1,uncertain_group=deriv["uncertain_group"],
+                      actual_source_requests=deriv["actual_source_requests"],
+                      never_attempted=deriv["never_attempted"],
+                      all_candidate_outcomes_accounted=deriv["never_attempted"]==0)
+    return result
 
 
 def main():
