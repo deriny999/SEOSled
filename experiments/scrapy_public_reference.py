@@ -40,6 +40,18 @@ def resolve(base,href):
         return out
     except ValueError:return None
 
+def resolve_hyperlink(base,href):
+    # The caller selects elements with an explicit href attribute. Empty
+    # references (including ordinary spaces) resolve against the effective
+    # base, as independently confirmed in Chromium. Missing href is not
+    # selected. Keep blank canonical and redirect Location handling unchanged.
+    if isinstance(href,str) and not href.strip():
+        if any(ord(c)<32 or ord(c)==127 for c in href):
+            return None
+        return resolve(base,base)
+    return resolve(base,href)
+
+
 def vals(response,header):
     return [v.decode("latin-1") for v in response.headers.getlist(header)]
 
@@ -83,7 +95,7 @@ def extraction(response):
             if "canonical" in rel:http.append(resolve(response.url,link.get("url")))
     hrefs=[]
     for item in doc.xpath("//a[@href and not(ancestor::template or ancestor::svg)]/@href | //area[@href and not(ancestor::template)]/@href").getall():
-        value=resolve(base,item)
+        value=resolve_hyperlink(base,item)
         if value:hrefs.append(value)
     details.update(titles=titles,descriptions=descriptions,h1=h1,html_canonicals=canon,
                    http_canonicals=http,meta_robots=robots,links=hrefs,canonical_outside_head=outside)
