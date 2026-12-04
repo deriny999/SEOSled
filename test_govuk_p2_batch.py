@@ -171,6 +171,31 @@ class GovUKBatchTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,"requires review"):
                     batch.collect(root,rows,h,12)
 
+    def test_derived_offline_ledger_refuses_live_collection(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _,h,rows=self.manifest(tmp)
+            root=Path(tmp)/"derived"
+            root.mkdir()
+            (root/"OFFLINE_ONLY").write_text("derived",encoding="utf-8")
+            with patch.object(httpx,"Client",side_effect=AssertionError("network forbidden")):
+                with self.assertRaisesRegex(ValueError,"derived offline ledger"):
+                    batch.collect(root,rows,h,12)
+            self.assertFalse((root/"collector.lock").exists())
+            self.assertFalse((root/"capture.sqlite").exists())
+
+    def test_persistent_offline_identity_refuses_collection_without_marker(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _,h,rows=self.manifest(tmp)
+            root=Path(tmp)/"derived"
+            with contextlib.closing(batch.connect(root,h,True)) as db,db:
+                db.execute("INSERT INTO meta VALUES('offline_only','1')")
+            with contextlib.closing(batch.connect(root,h)) as db:
+                self.assertEqual(db.execute("SELECT v FROM meta WHERE k='offline_only'").fetchone()[0],"1")
+            with patch.object(httpx,"Client",side_effect=AssertionError("network forbidden")):
+                with self.assertRaisesRegex(ValueError,"derived offline ledger"):
+                    batch.collect(root,rows,h,12)
+            self.assertFalse((root/"collector.lock").exists())
+
     def test_existing_lock_refuses_collection(self):
         with tempfile.TemporaryDirectory() as tmp:
             _,h,rows=self.manifest(tmp)

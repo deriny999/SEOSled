@@ -98,7 +98,11 @@ def connect(root,expected,create=False):
             with c:
                 c.execute("INSERT OR IGNORE INTO meta VALUES('candidates_sha256',?)",(expected,))
                 c.execute("INSERT OR IGNORE INTO meta VALUES('agent',?)",(AGENT,))
-        if dict(c.execute("SELECT k,v FROM meta"))!={"candidates_sha256":expected,"agent":AGENT}:
+        meta=dict(c.execute("SELECT k,v FROM meta"))
+        offline=meta.pop("offline_only",None)
+        if offline is not None and (offline!="1" or create):
+            raise ValueError("derived offline ledger cannot authorize live collection")
+        if meta!={"candidates_sha256":expected,"agent":AGENT}:
             raise ValueError("capture identity mismatch")
         if c.execute("PRAGMA quick_check").fetchone()[0]!="ok" or c.execute("PRAGMA foreign_key_check").fetchone():
             raise ValueError("ledger integrity")
@@ -128,11 +132,17 @@ def response(status,headers,body):
     return Response(status,body,{k:", ".join(v) for k,v in h.items()},header_lines=h)
 
 
-def collect(root,rows,expected,limit):
+def collect(root,rows,expected,limit,*,minimum_interval=None):
     import httpx
 
     if not 1<=limit<=MAX_BATCH:
         raise ValueError("batch bound")
+    if minimum_interval is not None and (type(minimum_interval) not in (int,float)
+                                         or not INTERVAL<=minimum_interval<=10):
+        raise ValueError("minimum interval bound")
+    base_interval=INTERVAL if minimum_interval is None else minimum_interval
+    if (root/"OFFLINE_ONLY").exists() or (root/"derivation.json").exists():
+        raise ValueError("derived offline ledger cannot authorize live collection")
     scope={r["url"]:r["group"] for r in rows}
     with collector_lock(root), closing(connect(root,expected,True)) as db:
         if db.execute("SELECT 1 FROM batches WHERE state!='done'").fetchone():
@@ -150,7 +160,7 @@ def collect(root,rows,expected,limit):
             batch=db.execute("INSERT INTO batches(state) VALUES('running')").lastrowid
         started=time.monotonic()
         last=None
-        interval=INTERVAL
+        interval=base_interval
         requests=0
         halt=None
         try:
@@ -164,7 +174,7 @@ def collect(root,rows,expected,limit):
                 if b is None or digest(b)!=prev["robots_hash"]:
                     raise ValueError("previous robots checksum")
                 old_policy,_=robots_policy(response(200,json.loads(prev["robots_headers"]),b))
-                interval=max(INTERVAL,float(old_policy.crawl_delay(TOKEN) or 0))
+                interval=max(base_interval,float(old_policy.crawl_delay(TOKEN) or 0))
                 if interval>10:
                     raise ValueError("previous robots delay above batch budget")
                 last=time.monotonic()
@@ -203,7 +213,7 @@ def collect(root,rows,expected,limit):
                     raise ValueError("robots retry-after")
                 policy,rt=robots_policy(response(status,h,b))
                 native_policy=RobotsPolicy.parse(rt,TOKEN)
-                interval=max(INTERVAL,float(policy.crawl_delay(TOKEN) or 0))
+                interval=max(base_interval,float(policy.crawl_delay(TOKEN) or 0))
                 if interval>10:
                     raise ValueError("robots delay above batch budget")
                 for r in pending:
