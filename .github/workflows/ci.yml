@@ -36,6 +36,7 @@ jobs:
         if: runner.os == 'Windows'
         env:
           SEO_CRAWLER_BROWSER_TESTS: '1'
+          SEO_CRAWLER_BROWSER_TRACE: '1'
         run: |
           python -B -c "from crawl_render import browser_available; assert browser_available(), 'browser required'"
           python -B -m unittest discover -v

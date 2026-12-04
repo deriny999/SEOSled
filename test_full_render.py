@@ -205,8 +205,10 @@ class FullRenderTests(unittest.TestCase):
                  "scripts":[],"assets":[],"mode":"browser","full_crawl":True,"data_urls":[],
                  "wait_seconds":.3,"browser_executable":None,"user_agent":"Fixture"}
         try:
-            result,error=browser(payload,15)
-            self.assertFalse(error,error)
+            from experiments.browser_timeout_trace import traced_browser_launch
+            with traced_browser_launch(os.environ.get("SEO_CRAWLER_BROWSER_TRACE")=="1") as trace:
+                result,error=browser(payload,15)
+                self.assertFalse(error,error+"\n"+trace() if error else error)
             self.assertIsNone(result["rendered_html"])
             capture=result["capture"]
             self.assertEqual(capture["reason"],"document_navigation_blocked" if capture["final_url"]==SEED else "document_url_changed")

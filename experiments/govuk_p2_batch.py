@@ -154,6 +154,20 @@ def collect(root,rows,expected,limit):
         requests=0
         halt=None
         try:
+            # Consecutive invocations must honor the prior batch's delay
+            # even before the fresh robots response. A conservative new
+            # monotonic interval avoids relying on the wall clock or on
+            # unverifiable process-to-process timestamps.
+            prev=db.execute("SELECT robots_body,robots_hash,robots_headers FROM batches WHERE id<? ORDER BY id DESC LIMIT 1",(batch,)).fetchone()
+            if prev is not None:
+                b=prev["robots_body"]
+                if b is None or digest(b)!=prev["robots_hash"]:
+                    raise ValueError("previous robots checksum")
+                old_policy,_=robots_policy(response(200,json.loads(prev["robots_headers"]),b))
+                interval=max(INTERVAL,float(old_policy.crawl_delay(TOKEN) or 0))
+                if interval>10:
+                    raise ValueError("previous robots delay above batch budget")
+                last=time.monotonic()
             with httpx.Client(timeout=8,follow_redirects=False,trust_env=False,
                               headers={"User-Agent":AGENT,"Accept-Encoding":"identity"}) as client:
                 def get(u,maximum):

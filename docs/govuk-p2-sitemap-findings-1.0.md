@@ -214,3 +214,81 @@ Local aggregate SHA-256 receipts:
 Continue bounded collection from the existing 540-address ledger with
 unchanged network policy. P2/P3/P4 and real positive hreflang/JS/commerce
 coverage remain open. No user installation or release change.
+
+## Subsequent 660/1000 checkpoint
+
+Eleventh and twelfth actual batches completed normally: 60 additional
+addresses each, 188.114 and 179.759 seconds, fresh robots per batch,
+no halt. Cumulative 660 unique captured addresses (645 HTML HTTP 200,
+fifteen HTTP 404), 672 live requests including twelve robots checks,
+61,278,294 response-body bytes. Ledger quick_check and foreign_key_check
+passed; no outstanding attempt or collector lock. 340 candidates remain.
+
+Collector boundary review identified that immediately consecutive process
+invocations did not explicitly enforce the minimum gap before fetching
+fresh robots. The research-only collector now validates the last
+completed batch's stored robots checksum and policy, conservatively
+waits at least its prior effective interval before the next robots
+request, and then applies the freshly observed policy as before.
+No new network permissions, retries, reduced delays or scope change.
+A virtual-clock test verifies a prior Crawl-delay of five seconds
+followed by the default 2.5 seconds (request times 1000, 1005, 1010,
+1012.5). The targeted 17 research tests pass on Python 3.11.9 and 3.14.7.
+The two completed batches remain actual observed evidence; no claim
+that historical inter-batch timing was instrumented retroactively.
+
+Full offline production Dev.28 replay with the independent
+Scrapy/lxml reference under Python 3.11.9 and 3.14.7:
+- 660 HTTP statuses, 4515/4515 direct/stored metadata families each,
+  3870/3870 content checks, 51801/51801 internal link occurrences
+  across 645 HTML pages, 770/770 observed HTML graph pairs. All prior
+  529 HTML observations unchanged.
+- 1290 valid literal JSON-LD script projections and 2580 markup family
+  checks agree; positive real HTML hreflang remains unobserved.
+- 81319/81319 selected rule states across 29 rule IDs; 3300/3300 graph
+  checks; 645 canonical-cycle PASS and fifteen NOT_APPLICABLE,
+  610 canonical-target PASS. All fifteen actual HTTP 404 responses
+  independently saved with correct terminal status.
+- Same three captured sitemap child files: 276055/276055 checks
+  (55211 unique addresses, 55218 loc occurrences). 639 technically
+  eligible, fifteen ineligible and six alternate, 54551 UNKNOWN due
+  to unobserved responses. Sitemap target rules: PASS 639, FAIL 21,
+  UNKNOWN 54551. Partial List evidence, not search index status.
+- Across versions five aggregate summary projections equal, 660 page
+  tasks, 59681 stored edge rows and 680 deterministic attempt
+  projections equal in 20 replay databases per version. Integrity
+  and FK checks pass. No live replay network calls.
+
+PR #64 integrated main CI 47422770425 passed. PR #65 original head
+CI 47423511328 Windows attempts 1 and 2 both failed only the known
+blocked-main-navigation browser_timeout test; Linux passed. Do not
+merge on a failed check or substitute a successful retry for a diagnosis.
+
+Test-only browser diagnostics: the existing offline regression test
+can opt into a bounded stage/line trace of the same worker source
+and a Python stack dump after ten seconds. The Windows CI job enables
+this for that test only. The original 15-second deadline, assertions,
+job-object isolation, production worker and sandbox remain unchanged.
+The trace is written to a temporary file instead of an undrained pipe;
+only function names, source line numbers and elapsed times are explicitly
+recorded. Failure reads a bounded diagnostic excerpt; no page content
+or URL is printed by the trace. Native Windows successful traced
+regression passed (152 lines in the separate diagnostic verification).
+A controlled infinite-script invocation with a 12-second parent
+timeout returned browser_timeout, killed the worker, and preserved a
+stack dump and stage trace (521 lines). This validates diagnostic
+capture, not a root-cause fix for the intermittent CI failure.
+No runtime version or user installation change.
+
+Local aggregate SHA-256 receipts:
+- capture ledger: 6821d0022f56b74489c62ec2e7441d4c1f8586beb2d4e8df3b4e7dafbcca24a3
+- base: aea24458a51c2634b1beec5d23f6bfe7fe835fcffaf25c65b4f08ebf74ff9ae7
+- errors: 7bdd13d42e7b54fa17a8d932e55c0fa3d431dcb1129103c9e696b943bf3c9c64
+- markup: bb91bf71681ce89549e0d3ec05525aba352f4d87346a03703cde7cbc0e0d6ceb
+- rules: af91d20cf2dfccc43bf3e64c96932c21c7e408e64688303a4b2cd9e2f8cfdfa9
+- sitemap findings: 272ad5565103883c1e2a5e5a8cecbc2e7850c546a612c97bafb21a51e46822da
+
+Continue from the 660-address ledger, maintaining the same approved
+manifest and conservative pacing. Exact-head CI is required for this
+research/test/documentation update. P2/P3/P4 and positive real
+hreflang/JS/commerce coverage remain open.
