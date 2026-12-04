@@ -29,6 +29,15 @@ jobs:
         run: |
           npm ci
           npm run build
+      - name: Install version-matched Chromium for navigation regression (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          python -m playwright install chromium --no-shell
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $browser = python -B experiments/browser_timeout_trace.py executable
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $browser -PathType Leaf)) { throw "Pinned Chromium unavailable" }
+          "SEO_CRAWLER_TEST_BROWSER_EXECUTABLE=$browser" >> $env:GITHUB_ENV
+          Write-Host "Version-matched Chromium installed for blocked-main-navigation test"
       - name: Core and workspace tests (Linux)
         if: runner.os == 'Linux'
         run: python -B -m unittest discover -v
@@ -36,6 +45,7 @@ jobs:
         if: runner.os == 'Windows'
         env:
           SEO_CRAWLER_BROWSER_TESTS: '1'
+          SEO_CRAWLER_BROWSER_TRACE: '1'
         run: |
           python -B -c "from crawl_render import browser_available; assert browser_available(), 'browser required'"
           python -B -m unittest discover -v

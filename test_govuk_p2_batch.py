@@ -85,6 +85,35 @@ class GovUKBatchTests(unittest.TestCase):
             self.assertEqual(s["differences"],0)
             self.assertEqual(s["remaining"],976)
 
+    def test_consecutive_batch_honors_previous_robots_delay(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _,h,rows=self.manifest(tmp)
+            root=Path(tmp)/"capture"
+            ticks=[1000.]
+            requests=[]
+            robots_reads=[0]
+            actual=httpx.Client
+            def clock():
+                return ticks[0]
+            def wait(seconds):
+                self.assertGreaterEqual(seconds,0)
+                ticks[0]+=seconds
+            def handler(req):
+                u=str(req.url)
+                requests.append((u,clock()))
+                if u==batch.ROBOTS:
+                    robots_reads[0]+=1
+                    text="User-agent: *\nDisallow:\nCrawl-delay: 5\n" if robots_reads[0]==1 else "User-agent: *\nDisallow:\n"
+                    return httpx.Response(200,text=text,headers={"content-type":"text/plain; charset=utf-8"})
+                return httpx.Response(200,text="<html><title>Test</title></html>",headers={"content-type":"text/html; charset=utf-8"})
+            def factory(**kwargs):
+                return actual(transport=httpx.MockTransport(handler),**kwargs)
+            with patch.object(httpx,"Client",side_effect=factory),patch.object(batch,"INTERVAL",2.5),patch.object(batch.time,"monotonic",side_effect=clock),patch.object(batch.time,"sleep",side_effect=wait):
+                batch.collect(root,rows,h,1)
+                batch.collect(root,rows,h,1)
+            self.assertEqual([u for u,_ in requests],[batch.ROBOTS,rows[0]["url"],batch.ROBOTS,rows[1]["url"]])
+            self.assertEqual([t for _,t in requests],[1000,1005,1010,1012.5])
+
     def test_robots_and_halt_no_retry(self):
         with tempfile.TemporaryDirectory() as tmp:
             _,h,rows=self.manifest(tmp)
