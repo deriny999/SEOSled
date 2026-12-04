@@ -577,3 +577,125 @@ Next: finish the ninety never-attempted addresses under the stricter
 pacing and reconcile both immutable acquisition segments and the
 explicit unresolved response, then complete the remaining P2 gates.
 Exact-head CI for this research update is required.
+
+## Final fixed GOV.UK sample — 999 observed responses, one unresolved
+
+PR #67 merged at 4e4c2dd after exact-head Windows/Linux CI 47443332833
+passed; post-merge main CI 47445192983 also passed. The remaining
+authorized continuation addresses were collected in three bounded
+batches (36, 36, 18 new addresses; 216.041, 217.108, 107.335 seconds).
+The four continuation batches including the original 12-URL pilot
+contain 102 distinct HTTP 200 HTML responses and 106 actual requests
+including fresh robots. The reviewed five-second minimum interval,
+same source/agent/route, scope and all stop conditions were retained.
+No new halt, retry of the uncertain request, or repeated acquisition.
+The original halted ledger remains byte-identical.
+
+The fixed 1,000-address manifest is exhausted: 999 actual observed
+responses (980 HTML HTTP 200, nineteen HTTP 404), one attempted
+request with no response (position 898, guidance stratum), and zero
+unattempted candidates. All 12 strata are represented. Eleven strata
+have their full response quota; guidance has 149/150 observed HTML.
+The 404s are actual HTTP outcomes, not crawler failures: seventeen
+consultations and two calls-for-evidence. The collection made 1,020
+actual requests (1,000 page attempts and twenty robots responses).
+The 91,361,521 captured body bytes and checksums remain private.
+
+| Stratum | Candidate quota | HTML 200 | HTTP 404 | Unresolved |
+|---|---:|---:|---:|---:|
+| Publications | 210 | 210 | 0 | 0 |
+| News | 120 | 120 | 0 | 0 |
+| Guidance | 150 | 149 | 0 | 1 |
+| Statistics | 100 | 100 | 0 | 0 |
+| Consultations | 100 | 83 | 17 | 0 |
+| Collections | 80 | 80 | 0 | 0 |
+| Case studies | 50 | 50 | 0 | 0 |
+| Organisations | 50 | 50 | 0 | 0 |
+| Statistical data sets | 50 | 50 | 0 | 0 |
+| Foreign travel advice | 50 | 50 | 0 | 0 |
+| Calls for evidence | 25 | 23 | 2 | 0 |
+| Service manual | 15 | 15 | 0 | 0 |
+| **Total** | **1000** | **980** | **19** | **1** |
+
+The independently reconstructed manifest order and exact identity
+are reconciled across both immutable acquisition segments. The
+combined projection is strictly offline-only: it retains the real
+completed prefix and the fully observed portion of the original
+halted batch as a virtual replay batch, appends the four actual
+continuation batches, and leaves the uncertain response absent.
+It checks the original source and observed-projection identity,
+body/robots hashes, segment request accounting, disjoint URL
+populations, fixed order, and pre/post source hashes. The derivation
+receipt binds the combined ledger, its reviewed gap and both
+acquisition sources. Its 1,019 represented requests exclude the
+single unresolved attempt, which remains counted in the actual
+source requests. Neither the virtual batch nor a missing response
+is classified as a successful live acquisition. The persistent
+offline-only identity and marker prohibit live collection.
+The population receipt reports all candidate outcomes accounted for
+but refuses strict complete HTTP response coverage. HTML path
+segment counts: depth 2 = 96, depth 3 = 656, depth 4 = 212,
+depth 5 = 16; these are URL path depths, not crawl graph depth.
+
+Full production Dev.28 offline replay and independent Scrapy 2.20.0 /
+lxml 6.1.0 comparison, repeated under Python 3.11.9 and 3.14.7:
+- 999 observed HTTP statuses; 6860/6860 metadata families in each
+  direct/stored HTML review, 5880/5880 stored content checks.
+- 77155/77155 exact same-origin link occurrences, exact multisets
+  on all 980 HTML pages; 1130/1130 observed HTML graph pairs.
+  All prior 878 HTML observations unchanged.
+- 1960 valid literal JSON-LD scripts and 3920 markup-family checks
+  agree. No positive real HTML hreflang observed. No schema validation
+  or JSON-LD context expansion claim.
+- 120685/120685 selected rule states across 29 rule IDs; 4995/4995
+  graph checks. All nineteen actual terminal HTTP 404 responses
+  independently persisted. No full Spider discovery/depth claim.
+- 276055/276055 sitemap membership/status/finding checks over the
+  same three child maps (55218 raw loc occurrences, 55211 unique
+  listed addresses). 974 technically eligible, nineteen HTTP-error
+  ineligible, six canonical alternate, 54212 unobserved UNKNOWN.
+  Sitemap target findings: 974 PASS, 25 FAIL, 54212 UNKNOWN.
+  Partial observed List evidence, not search indexing or full-site
+  coverage. Source pages and sitemap collection windows differ.
+- Five aggregate summaries byte-identical across interpreters.
+  All 999 page tasks, 88406 stored edge rows and 1029 deterministic
+  attempt projections equal in 30 checked replay databases per
+  interpreter. All SQLite integrity/FK checks pass; zero independent
+  discrepancies and zero live replay network calls.
+- All 36 targeted research tests pass on each Python version.
+  New union tests verify gap identity, immutable originals,
+  rejection of tampering and refusal to authorize live collection.
+  Minimal application environment: 12 receipt tests pass,
+  two research-only union tests explicitly skipped without optional
+  Scrapy. No application dependency or runtime change.
+
+Private aggregate SHA-256 receipts:
+- original halted ledger: 5dc7e1d766788f2420a9b13d4d6b0978684270de16e8c6b39caba30b0eea3057
+- observed original projection: a2cc3aae3bfbdbe2be734bba81fad0ef59ae26fb670606ae02b2d944fc986b9c
+- completed continuation: f469e7bc23fc368cec1815be4a971048ba21c5e5db1dff92bb2af34eeaeaf30b
+- combined offline projection: ddd9bd3a385a9106ccd9d266f3a2e9a0a7c4aee5f217474092d8e30cf70c7cae
+- base: da192af0b90d452357f6c637bb9b595f73ec5304dcee35312778b6ed1d6fcf9f
+- errors: 031a44dd5d3ecd46f09d7495d400135c75c8cec986cd5440627265aa98e06322
+- markup: f881e6fddb7402222bb89c188ad9cd9b011b11ad842c15b84eaf4edc4cb31683
+- rules: 3423a8fb5fb6e11bf2ccca0d4b1a5e8b2b06446d37929d6ce59be09622395425
+- sitemap findings: c7d86f6ca79b3c670dbeadf31cdb2fec8ec580d62cdc935e8131298095b67700
+
+Reproduce offline union using
+`python -B experiments/govuk_join_recovery.py --root <original-ledger> --candidates <manifest> --sha256 <manifest-digest> --source-sha256 <original-ledger-digest> --observed <observed-projection> --output <new-private-offline-root>`.
+Use the existing five offline replay adapters and the cross-version
+receipt with --through-batch 20. Do not use --require-complete:
+one HTTP response remains unavailable by design and is reported
+separately.
+
+Acceptance conclusion: the fixed stratified editorial/service/CMS
+sample is complete in acquisition accounting and all 999 observed
+responses passed the defined independent static List comparisons.
+The 980 observed HTML documents constitute a justified stratified
+sample, not 1,000 successful HTML pages. Do not schedule further
+GOV.UK requests to fill the uncertain outcome solely for a metric.
+P2 remains open for the outstanding representative real commerce,
+JavaScript/DOM and positive hreflang coverage and any discovery/depth
+or redirect coverage not established by this List sample. Continue
+in the previously approved roadmap order; P3/P4 remain gated.
+No production runtime, operator installation or public release change.
+Exact-head CI required for this research checkpoint.
