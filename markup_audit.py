@@ -158,7 +158,13 @@ def _http_link_values(header: str) -> tuple[list[tuple[str, dict]], list[str]]:
         for piece in pieces:
             key, equals, value = piece.partition("=")
             key = key.strip().lower()
-            parsed = _header_value(value) if equals else None
+            # RFC 8288 section 3: link-param has an optional value.
+            # Extension flags (e.g. preload's nopush/crossorigin) do
+            # not make an otherwise well-formed Link field ambiguous.
+            # Preserve strict handling of SEO-significant parameters
+            # that require an explicit value in this evidence model.
+            parsed = (_header_value(value) if equals else
+                      None if key in {"rel", "anchor", "hreflang"} else "")
             if not _TOKEN.fullmatch(key) or parsed is None:
                 malformed = True
                 break
