@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0-dev.28 (development candidate)
+
+- Accept valid valueless HTTP Link extension parameters (RFC 8288), preserving conservative malformed SEO-significant parameter handling. Recover canonical and markup rule evidence without changing network or storage policy.
+- Independent real GOV.UK 360-URL replay: 1053 false UNKNOWN canonical-rule results corrected; all other observed values and graph/attempt projections retained. See docs/http-link-flags-06.md.
+
 ## 0.6.0-dev.27 (application candidate; engine 0.6.0-dev.26)
 
 - Focus named URL and finding detail sections on opening and restore the original row after close or local graph traversal, with a persistent table fallback. Keep keyboard focus during page loads and expose table/filter/status semantics.
