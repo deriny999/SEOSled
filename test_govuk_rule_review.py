@@ -30,6 +30,29 @@ class GovUKRuleReviewTests(unittest.TestCase):
                        "</a>; rel=preload; as=style; nopush,broken"):
             self.assertFalse(rules.canonical_oracle_header_scope([header]),header)
 
+    def test_canonical_graph_reference_cycles_missing_targets_and_scoped_robots(self):
+        a,b,c,d,e,f,g,h=(batch.SEED+x for x in "abcdefgh")
+        clear={k:False for k in ("*",*rules.SEARCH_AGENTS)}
+        def doc(targets,robots=None):
+            return {"html":True,"status":200,"canonical":targets,"robots":clear if robots is None else robots}
+        refs={a:doc({b}),b:doc({c}),c:doc({b}),d:doc({d}),
+              e:doc({batch.SEED+"uncaptured"}),f:doc({g}),g:doc(set()),
+              h:{"html":False,"status":404,"robots":None}}
+        self.assertEqual(rules.canonical_cycle_reference(a,refs),"FAIL")
+        self.assertEqual(rules.canonical_cycle_reference(b,refs),"FAIL")
+        self.assertEqual(rules.canonical_cycle_reference(d,refs),"PASS")
+        self.assertEqual(rules.canonical_cycle_reference(e,refs),"UNKNOWN")
+        self.assertEqual(rules.canonical_cycle_reference(f,refs),"PASS")
+        self.assertEqual(rules.canonical_target_reference(g,refs),"PASS")
+        self.assertEqual(rules.canonical_target_reference(h,refs),"FAIL")
+        self.assertEqual(rules.canonical_target_reference(batch.SEED+"uncaptured",refs),"UNKNOWN")
+        refs[g]["robots"]={**clear,"googlebot":True}
+        self.assertEqual(rules.canonical_target_reference(g,refs),"FAIL")
+        refs[g]["robots"]=None
+        self.assertEqual(rules.canonical_target_reference(g,refs),"UNKNOWN")
+        refs[g]["canonical"]={a,d}
+        self.assertEqual(rules.canonical_cycle_reference(f,refs),"UNKNOWN")
+
     def test_combined_saved_population_and_partial_graph_rules(self):
         helper=fixture.GovUKBatchTests()
         with tempfile.TemporaryDirectory() as tmp,contextlib.redirect_stdout(io.StringIO()):

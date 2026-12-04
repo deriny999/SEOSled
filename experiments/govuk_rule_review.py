@@ -90,6 +90,41 @@ def reference_robots(doc,header_lines,is_html):
             for a in ("*",*SEARCH_AGENTS)}
 
 
+def canonical_cycle_reference(url,refs):
+    """Independent per-start traversal: only actually observed canonical sets."""
+    seen=set()
+    current=url
+    while True:
+        r=refs.get(current)
+        if r is None or not r["html"] or r["canonical"] is None:
+            return UNKNOWN
+        targets=r["canonical"]
+        if len(targets)>1:
+            return UNKNOWN
+        if not targets or targets=={current}:
+            return PASS
+        if current in seen:
+            return FAIL
+        seen.add(current)
+        current=next(iter(targets))
+
+
+def canonical_target_reference(target,refs):
+    dest=refs.get(target)
+    if dest is None:
+        return UNKNOWN
+    if dest["status"]>=400 or dest["status"] in (301,302,303,307,308):
+        return FAIL
+    robots=dest["robots"]
+    if robots is None:
+        return UNKNOWN
+    if robots["*"] is True or any(robots[a] is True for a in AGENTS[1:]):
+        return FAIL
+    if dest["html"] and dest["status"]==200 and all(robots[a] is False for a in AGENTS):
+        return PASS
+    return UNKNOWN
+
+
 def run(root,base_review,error_review,manifest,checksum,out,through_batch):
     from scrapy.http import HtmlResponse
 
@@ -172,6 +207,10 @@ def run(root,base_review,error_review,manifest,checksum,out,through_batch):
     found=collect(report,audit)
     page_rules={(x["rule_id"],x["url"],x["target"],x["discriminator"]):x
                 for x in found.values() if x["rule_id"] in {"index.noindex"} or x["discriminator"] is None}
+    canonical_rows=defaultdict(set)
+    for row in found.values():
+        if row["rule_id"]=="canonical.target":
+            canonical_rows[row["url"]].add(row["target"])
     counts=Counter()
     states=defaultdict(Counter)
     diffs=[]
@@ -219,7 +258,7 @@ def run(root,base_review,error_review,manifest,checksum,out,through_batch):
             check("meta."+n+".empty",u,(FAIL if any(not x.strip() for x in vals) else PASS) if ok and vals else NA)
             check("meta."+n+".multiple",u,(FAIL if len(vals)>1 else PASS) if ok and vals else NA)
         if not ok:
-            for rule in ("canonical.missing","canonical.invalid","canonical.conflict","image.alt","markup.jsonld","dup.title","dup.description","dup.text","graph.orphan"):
+            for rule in ("canonical.missing","canonical.invalid","canonical.conflict","canonical.cycle","image.alt","markup.jsonld","dup.title","dup.description","dup.text","graph.orphan"):
                 check(rule,u,NA)
             continue
         if r["canonical"] is not None:
@@ -227,6 +266,13 @@ def run(root,base_review,error_review,manifest,checksum,out,through_batch):
             check("canonical.missing",u,FAIL if not c else PASS)
             check("canonical.invalid",u,PASS)
             check("canonical.conflict",u,FAIL if len(c)>1 else PASS)
+            check("canonical.cycle",u,canonical_cycle_reference(u,refs))
+            for target in c:
+                check("canonical.target",u,canonical_target_reference(target,refs),target=target)
+            actual_targets=canonical_rows[u]
+            for target in actual_targets-c:
+                diffs.append({"rule":"canonical.target_population","url":u,"target":target,
+                              "expected":"absent","actual":"present"})
         else:
             omitted["complex_canonical_oracle"]+=1
         for rule in duplicate:

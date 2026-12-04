@@ -99,3 +99,61 @@ Continue the same bounded ledger to the end of the fixed manifest.
 The remaining representative commerce/JS and positive real hreflang
 checks, Windows browser reliability, P2/P3/P4 and public release
 acceptance stay open.
+
+## Subsequent 480/1000 checkpoint
+
+The ninth actual batch completed normally: 60 additional distinct
+addresses, one fresh robots response, 179.803 seconds, no halt. Cumulative
+480 captured URLs (469 HTML HTTP 200 and eleven HTTP 404), 489 live
+requests including nine robots checks, 42,351,261 response-body bytes,
+nine finished batches, no duplicate page acquisition. The ledger passed
+SQLite quick_check and foreign_key_check. The 520 remaining candidate
+URLs retain their fixed sampling order and original scope.
+
+The independent rule oracle now explicitly checks canonical target
+HTTP/robots availability and follows the independently observed
+canonical sets per source to distinguish cycles, terminal observations,
+and unknown/unobserved destinations. A new focused test exercises
+cycles, self references, missing destinations, conflicts, observed
+404 and scoped robots restrictions. Runtime and engine unchanged.
+
+Full offline replay of identical captured responses under Python
+3.11.9 and 3.14.7 (Scrapy 2.20.0 / lxml 6.1.0):
+- 480/480 observed HTTP statuses; 3283/3283 metadata families per
+  direct/stored HTML review, 2814/2814 stored content checks.
+- Exact link occurrence multisets on 469 HTML pages, 37463/37463
+  same-origin occurrences, 552/552 unique directed pairs between
+  observed HTML pages. All prior 410 HTML observations unchanged.
+- 938 literal JSON-LD scripts and 1876 markup-family comparisons
+  agree. Positive real HTML hreflang remains unobserved.
+- 58662/58662 selected rule states across 29 rule IDs, 2400/2400
+  graph checks. Canonical cycle: 469 PASS and eleven NOT_APPLICABLE;
+  canonical target: 447 PASS. No positive real canonical cycle,
+  failed canonical target or unobserved canonical target in this
+  captured population; controlled fixture covers these semantics.
+  All eleven actual terminal 404 responses independently saved.
+- The same three sealed sitemap children contain 55218 loc occurrences,
+  55211 unique listed addresses. All 276055 membership/status/finding
+  comparisons match. 464 technically eligible, eleven HTTP-error
+  ineligible, five canonical alternate and 54731 unobserved UNKNOWN.
+  Sitemap target findings: 464 PASS, 16 FAIL, 54731 UNKNOWN. Partial
+  observed List evidence, not full-site coverage or search indexing.
+- Across versions five aggregate summary projections equal; 480 saved
+  page tasks, 42264 stored edge rows and 495 attempt projections match
+  in 15 checked replay databases per version. Integrity/FK checks pass.
+  All 86 focused tests pass on each interpreter. No live replay calls.
+
+Local aggregate SHA-256 receipts:
+- capture ledger: 032879cd3d26edd97a71e5411a2ceadd60dd1c2d87d33084150d5bc03ca8377f
+- base: 70dc3fb24a63293b5e7604adcdb852b1c4fc41dbb5517d630fd893fd8881a474
+- errors: 656cdc71bca3f5df407e1cc0013017e273a0b5b41cca2926a110e20614078129
+- markup: 9358f5a65c630417f2dea7fefda43e6c5aa8a4c661cc6e53a16bed609bd60346
+- rules: ad59e603a4593aceccc805781adf216d1d20213712c829d2c022bc9adf6da42c
+- sitemap findings: 45928981a9a44c6fba4854d96f50002122ddbc038ae027874ca9305329b3f236
+
+PR #64 original exact-head Linux CI passed; Windows attempt 1
+reproduced the previously documented blocked-navigation browser_timeout
+in test_full_render.py. Failed-job rerun requested without changing
+the test. This expanded research checkpoint requires CI for its
+updated exact head. Continue the 520 remaining candidate addresses;
+P2/P3/P4 remain open. No user installation or release change.
