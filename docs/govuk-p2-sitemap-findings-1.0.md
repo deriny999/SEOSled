@@ -333,3 +333,65 @@ Exact-head hosted Windows/Linux acceptance remains required.
 The hosted launch stall has been located; matching the browser
 binary is a controlled CI mitigation, not proof that all system
 Chrome/Edge startup hangs are fixed.
+
+## Subsequent 780/1000 checkpoint
+
+PR #65 merged at f2f94199 after exact-head Windows/Linux CI 47431542308
+passed with the version-matched Chromium regression. Post-merge main
+CI 47432311974 was in progress at this checkpoint. The immediate
+integration blocker is cleared; do not infer universal reliability
+of arbitrary installed system Chrome/Edge versions from this mitigation.
+
+Thirteenth and fourteenth actual batches completed normally, with
+60 additional addresses each, 179.436 and 174.073 seconds. The
+accepted research collector preserves the previous effective robots
+delay before a fresh robots request between invocations. Cumulative
+780 distinct captured addresses (761 HTML HTTP 200 and nineteen HTTP
+404), 794 live requests including fourteen robots checks, 71,103,544
+response-body bytes. No halt, duplicate acquisition or outstanding
+collector. 220 candidates remain.
+
+Read-only independent population reconciliation reconstructs the
+fixed manifest round-robin order from its original groups, compares
+all ledger rows in batch/row order, validates body and robots SHA-256,
+and checks request accounting and SQLite integrity. All 780 addresses
+equal the expected manifest prefix, all twelve strata represented.
+Observed HTML path segment counts: depth 2 = 66, depth 3 = 534,
+depth 4 = 145, depth 5 = 16. These are URL path depths, not crawl
+graph depth. Selection quotas are not yet all complete.
+
+Full offline production Dev.28 replay under Python 3.11.9 and 3.14.7
+with the accepted independent Scrapy/lxml reference:
+- 780 HTTP statuses; 5327/5327 direct/stored metadata families each,
+  4566/4566 content checks, 60375/60375 internal link occurrences
+  across 761 HTML pages, 900/900 observed HTML graph pairs. All prior
+  645 HTML observations unchanged.
+- 1522 valid literal JSON-LD script projections and 3044 markup family
+  checks agree. No positive real HTML hreflang observed.
+- 95056/95056 selected rule states across 29 rule IDs, 3900/3900
+  graph checks. Canonical cycle 761 PASS and nineteen NOT_APPLICABLE,
+  canonical target 715 PASS. Nineteen actual terminal HTTP 404 responses
+  independently persisted with the correct HTTP status.
+- Same three captured sitemap child files: 276055/276055 checks
+  (55211 unique addresses, 55218 loc occurrences). 755 technically
+  eligible, nineteen ineligible, six alternate, 54431 UNKNOWN due to
+  unobserved responses. Sitemap target rules: PASS 755, FAIL 25,
+  UNKNOWN 54431. Partial List evidence, not search index status.
+- All five aggregate summary projections equal across interpreters;
+  780 page tasks, 69442 stored edges, 804 deterministic attempt
+  projections equal in 24 replay databases per version. Integrity/FK
+  checks pass. No live replay network calls.
+
+Local aggregate SHA-256 receipts:
+- capture ledger: 6e7a1c89c5918c3c9df4006418571cbca282a75b04febff6b41730cefd9001e9
+- base: c4fadd0b7cf95e2aba6ffff19842c1b89da57036e1e3628c3e777c790ecf3a32
+- errors: 69a94ac970169da9d41463efb69f02e0b11e7de0334479ee9a15865e396c13b6
+- markup: e36156753327edf623cdeb66beb8a8c8bcc468f7d894895b78d91de50d33bc22
+- rules: 6d6612db347f110f75ae9a55be846cf12bb1ae219e3f563ef66d9eda26f71aa7
+- sitemap findings: b7695253bd061da0786ce063a7aa9a14cf82ce3ec58f1975922c6b606e495ad5
+
+Continue the remaining 220 candidates (60+60+60+40, subject to robots,
+time and response budgets) from the existing ledger, then reconcile
+the entire fixed sample, strata, all observed outcomes and independent
+reviews. P2/P3/P4 and the real JS/commerce/positive-hreflang coverage
+remain open. No production runtime, user installation or release change.
