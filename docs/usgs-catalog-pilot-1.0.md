@@ -44,7 +44,7 @@ unobserved exact same-origin numeric product retrieval URLs. Independent
 lxml inventory and durable native link targets agree on the exact set.
 Both robots parsers allow all 26 under the captured policy; no query,
 fragment-only retrieval or external origin enters the proposed scope.
-No request to these new candidates has been performed. Fresh robots and
+At this pilot checkpoint no request to these new candidates had been performed. Fresh robots and
 a reviewed bounded collection are required for any subsequent live stage.
 This inventory is not authorization for an unbounded crawl.
 
@@ -59,3 +59,10 @@ product-specific structured data was not present as JSON-LD on these
 six pages, and no JavaScript execution was performed. P2 remains open
 for representative commerce and complete JavaScript. No runtime,
 dependency, installation, user-data or release changes.
+
+## Subsequent fixed extension
+
+The separately bound 26-product collection is now complete. See
+[usgs-products26-1.0.md](usgs-products26-1.0.md) for its distinct capture,
+strict acceptance and offline content review of the original six pages.
+The original pilot receipts and scope remain unchanged.
