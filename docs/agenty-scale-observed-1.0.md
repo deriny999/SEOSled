@@ -151,3 +151,23 @@ No automatic live resume. Public production merchant and full
 representative JavaScript gates remain open, as does positive public
 HTTP Link alternate evidence. P2 is not closed. No production runtime,
 dependency, operator installation or release change.
+
+## Windows CI concurrency-test correction
+
+Exact-head run 47516197712 passed Ubuntu but failed Windows in
+`test_async_coordinator_parity_pause_and_independent_clients`:
+observed peak concurrency 1 instead of at least 2. All new Agenty
+contracts passed; the pre-existing test used an 80 ms sleep as an
+implicit overlap window. On the unchanged Windows test a controlled
+240 ms owner-side reservation delay reproduced the exact assertion
+failure. This establishes a timing-dependent test assumption, not the
+unobserved cause of the specific GitHub runner delay.
+
+The test now uses a two-sibling Barrier with a bounded five-second
+rendezvous. The overlap assertion and parity, independent-client
+ownership, queue and resume checks remain. Under the same controlled
+reservation delay the corrected test passes; a deliberately serialized
+claim gate still fails at the bounded rendezvous. All 21 targeted
+concurrency and Agenty tests pass on Python 3.11.9 and 3.14.7 on
+Windows. No production scheduler or runtime changes. New exact-head
+CI must pass both operating systems before merge.
