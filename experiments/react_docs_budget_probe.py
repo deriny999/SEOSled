@@ -20,6 +20,8 @@ import render_check as rc
 
 
 def candidate():
+    from crawler_cli import VERSION
+    require(VERSION == "0.6.0-dev.28", "historical probe requires Dev.28 (PR #84)")
     # Keep every existing policy check, request/byte/time/pass limit, browser
     # call and response validation. Change only when noncritical candidates
     # are considered. This source-bound experiment fails on anchor drift.

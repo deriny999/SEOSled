@@ -487,8 +487,8 @@ def _png_icon_body(body):
             and 1<=int.from_bytes(body[20:24],"big")<=4096)
 
 def _dependency_order(item):
-    # Stable sort inside one discovery pass. Do not infer actual SEO impact
-    # or authorize a request here: all candidates still pass parent checks.
+    # Stable sort inside each pass. This does not authorize requests or
+    # assert actual SEO impact; all candidates still pass parent checks.
     kind=item.get("type") if isinstance(item,dict) else None
     if kind in ("script","xhr","fetch"):return 0
     if kind=="stylesheet":return 1
@@ -523,6 +523,16 @@ def _render_with_assets(payload, policy, budget, declared_images=frozenset(), *,
     last_verified=None
     last_verified_pass=0
     full_crawl=payload.get("full_crawl") is True
+    # Pending rows already occupy the shared event budget. A pending URL
+    # is never fetched just because an earlier replay requested it: it
+    # must be rediscovered in a later verified pass.
+    pending={}
+    def finish(result,error,pass_number,pending_reason):
+        for row in pending.values():
+            row.update(status="blocked",reason=pending_reason)
+            denied.append({"url":row["url"],"type":row["type"],"reason":pending_reason})
+        pending.clear()
+        return result,error,discoveries,denied,truncated,pass_number
     def failed_replay(reason,pass_number):
         # Only a transport/worker failure without a newer document capture
         # may retain the previous verified DOM. Never recover an explicit
@@ -530,11 +540,18 @@ def _render_with_assets(payload, policy, budget, declared_images=frozenset(), *,
         if full_crawl and last_verified is not None:
             recovered={**last_verified,"replay_recovery":{"captured_pass":last_verified_pass,
                 "failed_pass":pass_number,"reason":reason}}
-            return recovered,"",discoveries,denied,truncated,pass_number
-        return None,reason,discoveries,denied,truncated,pass_number
+            return finish(recovered,"",pass_number,"replay_interrupted")
+        return finish(None,reason,pass_number,"replay_interrupted")
     for pass_number in range(1, MAX_REPLAY_PASSES + 1):
         payload["assets"] = assets
-        browser_result, error = (browser_call or _run_browser)(payload, budget.remaining())
+        try:
+            browser_result, error = (browser_call or _run_browser)(payload, budget.remaining())
+        except Exception as exc:
+            if not full_crawl:
+                raise
+            # Preserve the existing source fallback for unexpected exceptions
+            # while retaining the terminal evidence of deferred candidates.
+            return finish(None,"browser_error:"+type(exc).__name__,pass_number,"replay_interrupted")
         if error:
             return failed_replay(error,pass_number)
         if not isinstance(browser_result, dict) or browser_result.get("error"):
@@ -542,16 +559,21 @@ def _render_with_assets(payload, policy, budget, declared_images=frozenset(), *,
                      if isinstance(browser_result, dict) else "browser_worker_invalid_output")
             return failed_replay(error,pass_number)
         truncated = truncated or bool(browser_result.get("events_truncated"))
+        verified_pass=False
         if full_crawl:
             capture=browser_result.get("capture")
-            if _verified_replay(browser_result,payload["document"]["url"]):
+            verified_pass=_verified_replay(browser_result,payload["document"]["url"])
+            if verified_pass:
                 last_verified=browser_result
                 last_verified_pass=pass_number
-            elif isinstance(capture,dict):
+            elif isinstance(capture,dict) or pending:
+                # A deferred resource requires a verified current capture.
                 # Explicit failed/moved/oversized capture is a new observation;
                 # do not retry dependencies or substitute an earlier document.
-                return browser_result,"",discoveries,denied,truncated,pass_number
+                return finish(browser_result,"",pass_number,"replay_interrupted")
         added = 0
+        critical_added=False
+        handled_pending=set()
         candidates=browser_result.get("discovered_resources",[])
         if not isinstance(candidates,list):
             candidates=[]
@@ -567,17 +589,23 @@ def _render_with_assets(payload, policy, budget, declared_images=frozenset(), *,
                 continue
             url = _wire_url(raw_url)
             key = (url or raw_url, resource_type)
-            if key in seen:
-                continue
-            seen.add(key)
-            row = {"url": raw_url[:4096], "type": resource_type, "first_seen_pass": pass_number,
-                   "phase": item.get("phase", ""), "status": "blocked", "reason": ""}
-            if len(discoveries) < MAX_EVENTS:
-                discoveries.append(row)
+            if key in pending:
+                if key in handled_pending:
+                    continue
+                row=pending.pop(key)
+                handled_pending.add(key)
             else:
-                truncated = True
-                # Do not fetch candidates we cannot describe in the report.
-                continue
+                if key in seen:
+                    continue
+                seen.add(key)
+                row = {"url": raw_url[:4096], "type": resource_type, "first_seen_pass": pass_number,
+                       "phase": item.get("phase", ""), "status": "blocked", "reason": ""}
+                if len(discoveries) < MAX_EVENTS:
+                    discoveries.append(row)
+                else:
+                    truncated = True
+                    # Do not fetch candidates we cannot describe in the report.
+                    continue
             data_request = (payload.get("full_crawl") is True and resource_type in {"fetch","xhr"}
                             and url in set(payload.get("data_urls",[])))
             script_data_request=(full_crawl and resource_type in {"fetch","xhr"}
@@ -611,10 +639,28 @@ def _render_with_assets(payload, policy, budget, declared_images=frozenset(), *,
                 reason = "replay_limit"
             if not reason and total_bytes >= MAX_ASSET_BYTES_PER_PAGE:
                 reason = "asset_bytes_limit"
+            if (not reason and verified_pass and critical_added and _dependency_order(item)>=2
+                    and pass_number<MAX_REPLAY_PASSES-1):
+                # Spend remaining attempts after the critical chain has had
+                # a chance to discover its next layer. Leave at least one
+                # usable pass to consider still-requested lower-priority
+                # assets. Policy/budget checks run again on rediscovery.
+                row.update(status="deferred",reason="priority_deferred")
+                pending[key]=row
+                handled_pending.add(key)
+                continue
+            row.update(status="blocked",reason="")
             if not reason:
                 attempts += 1
                 kind=("render_data" if data_request or script_data_request or svg_data_request else "render_asset") if payload.get("full_crawl") else "asset"
-                response, transport_error = budget.get(kind, raw_url)
+                try:
+                    response, transport_error = budget.get(kind, raw_url)
+                except Exception as exc:
+                    if not full_crawl:
+                        raise
+                    row["reason"]="dependency_interrupted"
+                    denied.append({"url":row["url"],"type":resource_type,"reason":row["reason"]})
+                    return finish(None,"browser_error:"+type(exc).__name__,pass_number,"replay_interrupted")
                 if response is None or transport_error:
                     reason = transport_error or "fetch_error"
                 elif response.status != 200:
@@ -648,12 +694,14 @@ def _render_with_assets(payload, policy, budget, declared_images=frozenset(), *,
                     total_bytes += len(response.body)
                     row.update(status="fetched", reason="", bytes=len(response.body))
                     added += 1
+                    if full_crawl and _dependency_order(item)<2:
+                        critical_added=True
             if reason:
                 row["reason"] = reason
                 denied.append({"url": row["url"], "type": resource_type, "reason": reason})
         if not added:
-            return browser_result, "", discoveries, denied, truncated, pass_number
-    return browser_result, "", discoveries, denied, truncated, MAX_REPLAY_PASSES
+            return finish(browser_result,"",pass_number,"dependency_not_rediscovered")
+    return finish(browser_result,"",MAX_REPLAY_PASSES,"replay_limit")
 
 
 def render_check(seed: str, urls, fetch, *, max_requests=40, interval=1.05,
