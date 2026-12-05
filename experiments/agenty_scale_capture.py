@@ -103,15 +103,21 @@ def policy_for(rb,headers,urls,interval):
 
 
 def capture(pilot,out,through):
+    return _capture_plan(pilot,out,fixed_plan(pilot),through)
+
+
+def _capture_plan(pilot,out,plan,through,*,minimum_interval=INTERVAL):
+    """Shared bounded collector for independently validated in-memory plans."""
     import httpx
-    require(type(through) is int and 1<=through<=10,"batch bound")
-    plan=fixed_plan(pilot);out.mkdir(parents=True,exist_ok=False)
+    require(type(through) is int and 1<=through<=len(plan["batches"])<=10,"batch bound")
+    require(type(minimum_interval) in (int,float) and INTERVAL<=minimum_interval<=10,"pacing bound")
+    out.mkdir(parents=True,exist_ok=False)
     atomic(out/"plan.json",plan)
     plan_sha=digest((out/"plan.json").read_bytes())
     state={"plan_sha256":plan_sha,"completed_batches":[],"halt":None,"complete":False,
            "through":through,"requests":0,"bytes":0}
     atomic(out/"state.json",state)
-    started=time.monotonic();interval=INTERVAL;last=None
+    started=time.monotonic();interval=minimum_interval;last=None
     pilot_records,_,_=load(pilot)
     robots_body=pilot_records[ROBOTS].body
     phase_dir=None;manifest=None
@@ -179,8 +185,8 @@ def capture(pilot,out,through):
                     atomic(phase_dir/"manifest.json",manifest)
                 checksum=finish()
                 state["completed_batches"].append({"batch":i,"sha256":checksum});atomic(out/"state.json",state)
-                print(json.dumps({"batch":i,"observed":i*BATCH,"requests":state["requests"],"bytes":state["bytes"]}),flush=True)
-            state["complete"]=through==10
+                print(json.dumps({"batch":i,"observed":sum(len(b) for b in plan["batches"][:i]),"requests":state["requests"],"bytes":state["bytes"]}),flush=True)
+            state["complete"]=through==len(plan["batches"])
     except Exception as exc:
         state["halt"]=type(exc).__name__+": "+str(exc)[:180]
         if manifest is not None and not manifest["complete"]:
