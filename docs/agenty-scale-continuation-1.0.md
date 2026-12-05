@@ -103,3 +103,70 @@ fixed sample will have 199 actual responses and one unresolved
 attempt, not 200 successful responses. Do not claim complete DOM
 or close representative real merchant/JS P2 solely on this sandbox.
 No private source bytes, per-page receipts or local paths committed.
+
+## Final fixed-sample reconciliation: 199 observed / 200 accounted
+
+PR #77 merged as c38983c87846239d07ff26de46b8e714d490c4c4 after
+exact-head Windows/Linux CI 47520735787 PASS; post-merge main CI
+47545043177 PASS. All six previously captured continuation batches
+(13 + five batches of 20) are sealed and independently reviewed.
+The separate continuation finished without another halt; 137 actual
+requests and responses, including seven robots, 17 revalidated
+build assets and 113 HTML 200 product documents; 5744930 body bytes.
+Original capture remains unchanged: 110 requests, 109 observed
+responses, 86 product documents and one unresolved transport attempt.
+Combined 247 actual requests, 246 observed responses, 10336700
+body bytes. Fixed candidate accounting: 199 actual HTML 200 product
+responses, one unresolved, zero never-attempted addresses.
+No retry or further network acquisition was performed for this receipt.
+
+| Criterion | Final result |
+|---|---:|
+| Independently verified native / reference DOMs | 199 / 199 |
+| Selected SEO field-family comparisons | 1194 / 1194 |
+| Structural product witness comparisons | 199 / 199 |
+| Categories / vendors | 15 / 20 |
+| In stock / out of stock | 175 / 24 |
+| Variant rows (per-page distinct SKUs summed) | 651 |
+| Partial native DOM / JavaScript error pages | 199 / 199 |
+| Unaccepted observed pages | 0 |
+| Durable terminal tasks across 11 databases | 210 |
+| Stored edge rows | 2200 |
+| Document/robots fixture attempts | 210 |
+| Dependency attempts (3184 successful / 398 unavailable) | 3582 |
+| Total offline fixture attempts | 3792 |
+
+Each selected family (title, H1, description, generic robots, canonical,
+internal anchor multiset) matches for all 199 pages. All 199 complete
+product preview digests changed between source and reference, so the
+structural witness comparisons are not full product-value equivalence.
+All DOMs remain partial; render.incomplete FAIL=199,
+index.noindex UNKNOWN=995 per-agent rows and UNKNOWN=199 each for the
+six previously documented absence/indexability-related rules.
+No complete DOM or indexing claim.
+
+Final read-only receipt, independently repeated from the exact merged
+main worktree on Python 3.14.7 and 3.11.9, is byte-identical to both
+earlier local research-worktree receipts. SHA-256:
+8d818c4e2b57894be8ea767d4dce60f4a4fdcb2ea054003082c923407cb3d134.
+Continuation state SHA-256:
+4076435c1dfb4446adae267d887b12eee74450220963eab944ab6265e5c6e47c.
+Original state and halt hashes remain as recorded above. The browser
+replays themselves were performed once on Python 3.14.7; the final
+offline receipt reconciliation was repeated on both interpreters.
+
+Five additional aggregation-contract tests distinguish fully accounted
+candidates from full response coverage, refuse acceptance when a
+review is missing, and reject tampered rows, inconsistent request
+totals, and duplicate continuation URLs. All 30 focused concurrency
+and Agenty tests pass on both interpreters. These synthetic contract
+tests mock the inner validators; the real sealed-data receipt above
+is independent evidence of the actual validation path.
+
+The bounded sandbox sample's observed acceptance is complete. The
+single original unresolved attempt remains unresolved; neither
+capture is authorized for repeated live collection. Representative
+real production merchant, representative complete JavaScript and
+positive public HTTP Link alternate gates remain open. P2 is not
+closed. No runtime, dependencies, installation, user data or
+release change.
