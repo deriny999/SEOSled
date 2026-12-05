@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from threading import Lock, Thread, get_ident
+from threading import Barrier, BrokenBarrierError, Lock, Thread, get_ident
 from time import monotonic, sleep
 from unittest.mock import patch
 import sqlite3
@@ -174,6 +174,10 @@ class ConcurrentTests(unittest.TestCase):
         self.assertEqual(sequential.network_attempts,4)
         path=self.root/"parallel.sqlite"
         active=0;peak=0;seen=[];created=[];closed=[];lock=Lock()
+        # After robots and home, both sibling URLs are pending. Require
+        # both fetches to enter concurrently; a fixed sleep can expire
+        # while a slow CI runner commits the second reservation.
+        siblings=Barrier(2,timeout=5)
         @contextmanager
         def factory():
             nonlocal active,peak
@@ -185,7 +189,11 @@ class ConcurrentTests(unittest.TestCase):
                 with lock:
                     active+=1;peak=max(peak,active);seen.append(claim.url)
                 try:
-                    sleep(.08)
+                    if claim.url in (SEED+"a",SEED+"b"):
+                        try:
+                            siblings.wait()
+                        except BrokenBarrierError:
+                            self.fail("sibling fetches did not overlap within the bounded rendezvous")
                     return source(claim)
                 finally:
                     with lock:active-=1
