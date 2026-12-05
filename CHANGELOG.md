@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0-dev.29 (development candidate)
+
+- Reserve dependency opportunities for later critical script/data/CSS discovery passes. Defer lower-priority resources only after a verified capture and successful critical fetch; require rediscovery, preserve terminal diagnostics, and keep the existing asset, byte, replay and isolation limits.
+- Restore four missing React.dev DOM field projections under the existing 40-attempt cap. See docs/render-cross-pass-priority-06.md.
+
 ## 0.6.0-dev.28 (development candidate)
 
 - Accept valid valueless HTTP Link extension parameters (RFC 8288), preserving conservative malformed SEO-significant parameter handling. Recover canonical and markup rule evidence without changing network or storage policy.

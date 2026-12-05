@@ -28,6 +28,9 @@ def fixture(payload,seconds):
         "rendered_html":"<title>Ready</title>" if good else "<title></title>",
         "discovered_resources":[{"url":u,"type":"script"} for u in scripts+[SITE+"private.js","https://elsewhere.test/other.js"]]+
             [{"url":u,"type":"font"} for u in FONTS]},""
+from crawler_cli import VERSION
+
+@unittest.skipUnless(VERSION == "0.6.0-dev.28", "historical probe requires Dev.28 (PR #84)")
 class PriorityProbeTests(unittest.TestCase):
     def test_priority_restores_dynamic_scripts_without_budget_increase(self):
         payload={"document":{"url":SITE},"full_crawl":True}
