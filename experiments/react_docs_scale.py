@@ -130,8 +130,14 @@ def capture(tree_path,plan_path,index,parent_root,out):
     require(out.resolve()==capture_destination(parent_root,index),"canonical batch destination")
     require(not out.exists(),"batch already attempted")
     require(index==1,"collection paused pending renderer correction and reviewed continuation")
-    for previous in range(1,index):
-        load(tree_path,plan_path,previous,parent_root,capture_destination(parent_root,previous))
+    _capture_fixed_batch(tree_path,plan_path,index,parent_root,out)
+
+def _capture_fixed_batch(tree_path,plan_path,index,parent_root,out,*,lineage=None):
+    """Internal collector for a separately reviewed, fixed scope."""
+    p,ph=get_plan(tree_path,plan_path)
+    pages=batch_pages(p,index)
+    out=Path(out)
+    require(not out.exists(),"batch already attempted")
     records,old,assets=parent(parent_root)
     require(tuple(old)==source.PAGES and len(assets)==19,"parent evidence")
     original_policy=source.collector.policy
@@ -148,7 +154,10 @@ def capture(tree_path,plan_path,index,parent_root,out):
     original_atomic=source.collector.atomic
     checked=set()
     def atomic(path,value):
-        original_atomic(path,dict(value,plan_sha256=ph,batch=index))
+        binding={"plan_sha256":ph,"batch":index}
+        if lineage is not None:
+            binding["continuation"]=lineage
+        original_atomic(path,dict(value,**binding))
         # Check each observed successful HTML body exactly once before any
         # subsequent live request. The original ledger remains a halt receipt.
         for row in value.get("responses",[]):
@@ -180,10 +189,8 @@ def load(tree_path,plan_path,index,parent_root,root):
     inv=identity(corpus,pages,assets)
     return manifest,corpus,pages,{**old_records,**corpus},assets,inv
 
-def replay(tree_path,plan_path,index,parent_root,root,out):
+def replay_source(tree_path,plan_path,index,parent_root,root,out):
     from experiments import govuk_p2_pilot as pilot
-    from experiments import agenty_browser_review as browser
-    from experiments.react_docs_browser import PROJECT,accepted_comparison
     m,corpus,pages,records,assets,inv=load(tree_path,plan_path,index,parent_root,root)
     with patch.multiple(pilot,SEED=source.BASE+"/",ROBOTS=source.ROBOTS,URLS=pages,
                         load=lambda ignored:(m,corpus,set())):
@@ -191,6 +198,15 @@ def replay(tree_path,plan_path,index,parent_root,root,out):
     sm=json.loads((out/"summary.json").read_bytes())
     acceptance(sm,len(pages),digest((root/"manifest.json").read_bytes()))
     (out/"dependency-inventory.json").write_bytes(encoded(inv))
+
+def replay_dom(tree_path,plan_path,index,parent_root,root,out):
+    from experiments import agenty_browser_review as browser
+    from experiments.react_docs_browser import PROJECT,accepted_comparison
+    m,corpus,pages,records,assets,inv=load(tree_path,plan_path,index,parent_root,root)
+    sm=json.loads((out/"summary.json").read_bytes())
+    acceptance(sm,len(pages),digest((root/"manifest.json").read_bytes()))
+    require((out/"dependency-inventory.json").read_bytes()==encoded(inv),"source dependency receipt")
+    require(not (out/"batch-review.json").exists() and not list(out.glob("browser-*")),"browser review already attempted")
     rows=[];ledger=[];totals=Counter();states=Counter()
     for start in range(0,len(pages),3):
         group=pages[start:start+3]
@@ -219,6 +235,10 @@ def replay(tree_path,plan_path,index,parent_root,root,out):
     (out/"batch-review.json").write_bytes(encoded(result))
     print(json.dumps({k:v for k,v in result.items() if k not in ("rows","group_receipts")}),flush=True)
     require(result["accepted_partial_scope"],"batch DOM comparison not accepted; receipts preserved")
+
+def replay(tree_path,plan_path,index,parent_root,root,out):
+    replay_source(tree_path,plan_path,index,parent_root,root,out)
+    replay_dom(tree_path,plan_path,index,parent_root,root,out)
 
 def main():
     ap=argparse.ArgumentParser(description=__doc__)
