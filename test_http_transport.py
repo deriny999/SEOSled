@@ -101,22 +101,34 @@ class HttpTransportTests(unittest.TestCase):
         self.assert_timings(response.timings)
 
     def test_dns_and_redirect_dns_are_measured_separately(self):
+        # A synthetic resolver must not depend on Windows timer/sleep
+        # granularity. Advance the transport's own monotonic clock only;
+        # the real resolver thread, deadline queue and HTTP mock stay in use.
+        from types import SimpleNamespace
+        ticks = [100.0]
+
         class TimedResolver:
             def __init__(self):
                 self.calls = 0
 
             def resolve(self, host, port):
                 self.calls += 1
-                time.sleep(0.03 if self.calls == 1 else 0.05)
+                ticks[0] += 0.03 if self.calls == 1 else 0.05
                 return ("8.8.8.8",)
 
+        def handler(_):
+            ticks[0] += 0.007
+            return httpx.Response(302, headers={"Location": "/next"})
+
         resolver = TimedResolver()
-        response = self.make(lambda _: httpx.Response(302, headers={"Location": "/next"}),
-                             resolver)(claim())
+        clock = SimpleNamespace(monotonic=lambda: ticks[0], time=time.time)
+        with patch("http_transport.time", clock):
+            response = self.make(handler, resolver)(claim())
         self.assertEqual((response.status, response.error, resolver.calls), (302, "", 2))
         self.assert_timings(response.timings)
-        self.assertGreaterEqual(response.timings["dns"], 20)
-        self.assertGreaterEqual(response.timings["redirect_dns"], 40)
+        self.assertAlmostEqual(response.timings["dns"], 30.0, places=6)
+        self.assertAlmostEqual(response.timings["redirect_dns"], 50.0, places=6)
+        self.assertAlmostEqual(response.timings["total"], 87.0, places=6)
         self.assertIsNone(response.timings["body"])
 
     def test_error_timings_record_attempted_phases(self):
