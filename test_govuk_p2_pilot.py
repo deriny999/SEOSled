@@ -78,6 +78,30 @@ class GovUKPilotTests(unittest.TestCase):
             self.assertEqual(s["integrity"],"ok")
             self.assertEqual(s["foreign_key_errors"],0)
 
+    def test_large_sealed_population_exceeds_original_pilot_budget(self):
+        from crawler import Response
+        urls=tuple(pilot.SEED+f"fixture/{i}" for i in range(102))
+        headers={"content-type": "text/html; charset=utf-8"}
+        corpus={pilot.ROBOTS: Response(200,b"User-agent: *\nDisallow:\n",{"content-type":"text/plain"})}
+        for i,u in enumerate(urls):
+            body=(f"<html><head><title>Page {i}</title></head>"
+                  f"<body><h1>Heading {i}</h1><a href='{urls[(i+1)%len(urls)]}'>Next</a></body></html>").encode()
+            corpus[u]=Response(200,body,headers,header_lines={"content-type":(headers["content-type"],)})
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)/"capture";root.mkdir()
+            (root/"manifest.json").write_text("{}")
+            out=Path(tmp)/"replay"
+            with patch.object(pilot,"URLS",urls),patch.object(pilot,"load",return_value=({},corpus,set())), \
+                    patch.object(httpx,"Client",side_effect=AssertionError("network not allowed")),contextlib.redirect_stdout(io.StringIO()):
+                pilot.replay(root,out)
+            receipt=json.loads((out/"summary.json").read_text())
+            self.assertEqual(receipt["requested"],102)
+            self.assertEqual(receipt["saved_html"],102)
+            self.assertEqual(receipt["fixture_attempts"],103)
+            self.assertIsNone(receipt["stop"])
+            self.assertEqual(receipt["links"],{"native":102,"reference":102,"equal_pages":102})
+            self.assertEqual(receipt["integrity"],"ok")
+
     def test_rate_limit_stops_without_retry(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)/"capture"

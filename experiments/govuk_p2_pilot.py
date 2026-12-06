@@ -168,8 +168,13 @@ def replay(root, out):
                  and corpus[u].headers.get("content-type", "").split(";")[0].strip().lower() == "text/html")
     if not html:
         raise ValueError("no HTML population")
+    # This is an offline, sealed HTML-only List replay. Size the bounded
+    # budget for the known population (including robots and the terminal
+    # queue check), not an arbitrary 100-request pilot ceiling. The
+    # offline allowlist and exact final request multiset stay unchanged.
+    fixture_budget = max(100, len(html) + 2)
     profile = Profile(SEED, product_token=TOKEN, mode="list", entry_urls=html,
-                      request_interval=0, max_attempts=1, max_discovered=100, lease_seconds=90)
+                      request_interval=0, max_attempts=1, max_discovered=max(100, len(html) + 1), lease_seconds=90)
     tasks, rows, edges = [], [], []
     for i, u in enumerate(URLS, 1):
         if u in blocked:
@@ -203,7 +208,7 @@ def replay(root, out):
     def wait(seconds):
         vt[0] += seconds
     with Crawl(out/"crawl.sqlite",profile) as crawl:
-        run = run_crawl(crawl,offline,max_requests=100,deadline=clock()+600,
+        run = run_crawl(crawl,offline,max_requests=fixture_budget,deadline=clock()+600,
                         wall_clock=clock,monotonic_clock=clock,wait=wait)
         snapshot = crawl.report()
         integrity = crawl.db.execute("PRAGMA quick_check").fetchone()[0]
