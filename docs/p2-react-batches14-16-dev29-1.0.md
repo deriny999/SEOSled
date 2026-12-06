@@ -20,8 +20,8 @@ Pair receipt 6eef3d6c056e559414b60ee1abdc9ab32d20678da34e789928bab529a3428c3e.
 
 [Bounded offline chunk diagnostic cohorts](react-docs-chunk-cohorts-1.0.md).
 This preparation is separate from source/browser acceptance.
-All three batches now individually paired; cumulative 147-route
-static/graph/rendered-content acceptance is a separate gate. No full hydration, release or
+All three batches individually paired and the cumulative 147-route
+static/graph/rendered-content acceptance completed below. No full hydration, release or
 production installation changes.
 
 ## Batches 15 and 16 accepted
@@ -48,3 +48,30 @@ durable DOM edges and 792 terminal reservations per interpreter.
 147/206 individually paired and accepted, 59 never attempted.
 Original capture and receipt chain preserved. No full hydration
 or full-site claim; no changes to the runtime or operator setup.
+
+## Cumulative 147-route acceptance
+
+147/206 distinct pages observed, 59 never attempted.
+1029/1029 metadata, 1176/1176 applicable first/status,
+1323/1323 content/markup, 23173/23173 internal link occurrences.
+1176 positive hreflang annotations; 882 unavailable returns UNKNOWN.
+Selected source text 225294 words, 693 H2, 542 images, 18 missing
+alt. JSON-LD absence-only. Independent 27-rule review:
+36397/36397 states, 735/735 graph checks, zero omissions/differences.
+10263 observed and 5804 unobserved target pairs.
+Eight byte-identical static receipts and exact saved projections:
+148 tasks/27479 edges/148 attempts. Incremental rendered reference
+reuses 120 accepted pages and adds 27. 882/882 rendered content
+checks and 882/882 basic-reference controls. 224925 rendered words,
+693 H2, 542 images, 18 missing alt. All 147 DOMs partial;
+360 reference errors on 61 pages, blocked resources on all 147.
+Both read-only rendered receipts byte-identical.
+
+Union manifest fa762ee39219467f91ffe365af4a78282dcc219d717cb992ac849d9c302b82d5.
+Static receipt 0ac829b1f8faec11972724d4343dbab2a197fd69fd6c1fb32ab6663fd8294b4d.
+Rule receipt 234b044124a8a0d2371e7f1ea92dcffdaea8a31e0005697e2887442aeafe1775.
+Rendered receipt b393525a91b5a2ede240e9a86f447f81ff230907bdbf023b220764dcd7a53e13.
+
+P2 remains open. No full hydration or whole-site acceptance.
+Next explicitly reviewed fixed continuation. Exact-head CI required.
+No runtime, policy, operator installation or release change.
