@@ -130,16 +130,16 @@ def reviewed_database(part,pages):
         total+=len(info["requests"])
     return snap,{"tasks":len(tasks),"edges":len(edges),"attempts":len(attempts),"dependency_attempts":total}
 
-def verify_batch(root,tree,plan,source,out):
+def verify_batch(root,tree,plan,source,out,*,index=INDEX):
     from experiments import agenty_browser_review as browser
     from experiments.react_docs_browser import accepted_comparison
-    m,corpus,pages,records,assets,_=scale.load(tree,plan,INDEX,root,source)
+    m,corpus,pages,records,assets,_=scale.load(tree,plan,index,root,source)
     manifest_sha=digest(source/"manifest.json")
     summary=read(out/"summary.json")
     require(summary["engine"]==ACCEPTED_ENGINE,"review engine")
     acceptance(summary,len(pages),manifest_sha)
     result=read(out/"batch-review.json")
-    require(result["batch"]==INDEX and result["pages"]==len(pages)
+    require(result["batch"]==index and result["pages"]==len(pages)
             and result["accepted_partial_scope"] is True and result["network_replay"]==0
             and counts_ok(result["browser_counts"],len(pages)),"DOM acceptance")
     total=Counter();states=Counter();db=Counter();rows=[]
