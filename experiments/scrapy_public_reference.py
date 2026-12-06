@@ -8,7 +8,7 @@ external requests, auth, cookies or retries. Raw HTTP observation bodies
 from __future__ import annotations
 import argparse,hashlib,json,re,sys,time
 from pathlib import Path
-from urllib.parse import urljoin,urldefrag,urlsplit
+from urllib.parse import urljoin,urlsplit
 from collections import Counter
 import scrapy
 from scrapy.crawler import CrawlerProcess
@@ -33,10 +33,24 @@ def clean(value):return " ".join(value.split())
 def resolve(base,href):
     if not isinstance(href,str) or not href.strip():return ""
     try:
-        out=urldefrag(urljoin(base,href.strip()))[0]
+        # Python 3.11 urljoin/urldefrag drops an explicitly empty query
+        # when resolving a fragment. Preserve URI syntax independently of
+        # the production resolver, as verified with Chromium anchors.
+        reference=href.strip().split("#",1)[0]
+        base=base.split("#",1)[0]
+        if not reference:
+            out=base
+        elif reference.endswith("?") and reference.count("?")==1:
+            # Explicit empty query overrides even a nonempty base query.
+            out=urljoin(base.split("?",1)[0],reference[:-1]).split("?",1)[0]+"?"
+        else:
+            out=urljoin(base,reference).split("#",1)[0]
         p=urlsplit(out)
         if p.scheme not in ("https","http") or not p.hostname or p.username is not None:return None
-        if p.path=="":out=p._replace(path="/").geturl()
+        if p.path=="":
+            # Avoid urlunsplit/geturl dropping a terminal '?' on older Python.
+            path,sep,query=out.partition("?")
+            out=path+"/"+sep+query
         return out
     except ValueError:return None
 

@@ -97,6 +97,9 @@ def run(root,review,out,*,pilot=False):
         q=cohort.plan(root);_,_,docs,_=w._load_plan(q,root/cohort.EXPANDED)
         require(not set(base)&set(docs),"separate source scopes")
         docs={**base,**docs};candidates=p["candidates"]+q["candidates"]
+    review_variant_docs(docs,candidates,review,out)
+
+def review_variant_docs(docs,candidates,review,out):
     summary=w.read(review/"summary.json")
     require(summary["engine"]==VERSION and summary["observed_pages"]==len(docs)
         and summary["differences"]==0,"accepted static projection")
