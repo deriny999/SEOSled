@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0-dev.30 (application candidate; engine 0.6.0-dev.29)
+
+- Make Compare Studio detail sections keyboard-accessible: named regions, focus on opening, close and Escape for finding and URL evidence, return focus to the originating row.
+- Keep keyboard focus on paginated results without stealing focus from filters, expose disclosure/selected-view states and announce loaded result counts. Clear stale details on refresh.
+
 ## 0.6.0-dev.29 (development candidate)
 
 - Reserve dependency opportunities for later critical script/data/CSS discovery passes. Defer lower-priority resources only after a verified capture and successful critical fetch; require rediscovery, preserve terminal diagnostics, and keep the existing asset, byte, replay and isolation limits.

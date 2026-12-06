@@ -198,3 +198,5 @@
 .nexus-render-diagnostics .table-wrap table{min-width:650px}
 .nexus-render-diagnostics .nexus-count-list dt{overflow-wrap:anywhere}
 @media(max-width:720px){.nexus-render-diag-grid{grid-template-columns:1fr}}
+
+.nexus-compare-browser:focus-visible,.nexus-compare-detail:focus-visible,.nexus-compare-studio [role=region].table-wrap:focus-visible{outline:2px solid #168c8b;outline-offset:2px}
