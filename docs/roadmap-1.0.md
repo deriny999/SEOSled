@@ -26,6 +26,8 @@ Full 100k pipeline completed with both exit codes zero; durable 4698.688 s, anal
 
 ## P2 — SEO accuracy and external comparison [IN PROGRESS]
 
+**Current acceptance register:** [p2-acceptance-register-1.0.md](p2-acceptance-register-1.0.md) reconciles recorded corpus scopes, superseded historical progress notes, and remaining gates. This is not P2 closure.
+
 **Expanded operator requirement (2026-11-30):** [large-comparison-plan-1.0.md](large-comparison-plan-1.0.md). Small samples and the P1 100k durability fixture do not close P2. Require large independent complex content/structure tests and representative real-site collections, including stratified JavaScript checks. Explicitly retain missing/partial observations and investigated discrepancies.
 
 **GOV.UK real-site pilot:** [govuk-p2-pilot-1.0.md](govuk-p2-pilot-1.0.md). GOV.UK explicitly permits scraping subject to robots.txt and rate limiting. Bounded actual HTTPS capture: eight document URLs plus robots; 7 HTML 200 and 1 unfollowed 301, 518958 bytes. All 8 statuses and one redirect target agree; 49/49 full metadata-family comparisons and 594/594 stored same-origin anchor occurrences agree for the seven HTML documents, 8 offline fixture invocations, valid SQLite and zero FK errors. Four offline adapter contracts pass on Python 3.14.7. No runtime or public release change. This is a pilot only: next, larger reviewed stratified editorial CMS collection and remaining representative commerce/JS gates; no P2 closure.

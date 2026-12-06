@@ -41,3 +41,16 @@ execution remain separate gates.
 Only previously sealed resources, verified prior exclusions,
 strict pair evidence and complete final population. No full
 hydration or whole-site claim, no runtime or installation changes.
+
+## Subsequent accepted prefix: batches 20 through 20
+
+Batch 20: 9 actual HTTP 200 HTML pages, 63/63 metadata,
+72/72 first/status, 1544/1544 internal links,
+54/54 basic DOM fields; all 9 native DOMs partial.
+1701 durable DOM edges and 260/260
+terminal dependency reservations (Py314/Py311).
+Manifest 1bd0aa6267f830711a8a20fecd364588b6731ac4c6e213302c9bf3b1660451ca.
+Pair receipt 58a326b14d1d765345762762f2bd3462405fdec718affcea5a860b5a1d1e15dc.
+
+183/206 individually accepted at this checkpoint; 23 not yet accepted.
+No full union or diagnostic acceptance claimed by this checkpoint.
