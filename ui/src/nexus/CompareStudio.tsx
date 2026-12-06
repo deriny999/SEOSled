@@ -1,4 +1,5 @@
-import {useEffect,useState} from "react";
+import {useEffect,useLayoutEffect,useRef,useState} from "react";
+import type {KeyboardEvent,Ref} from "react";
 import {api} from "../api";
 import type {Comparison,Run} from "../types";
 import "./nexus.css";
@@ -42,10 +43,10 @@ function Evidence({label,finding}:{label:string;finding:Finding|null}){
     <details><summary>Полное сохранённое доказательство (JSON)</summary><pre>{JSON.stringify(finding.evidence,null,2)}</pre></details>
   </>}</div>;
 }
-function PageEvidence({row,view}:{row:URLDelta;view:string}){
-  return <div className="detail nexus-compare-detail"><h3>Различия URL</h3><p className="break">{row.url}</p>
-    {row.fields?<div className="table-wrap"><table><thead><tr><th>Поле</th><th>Было</th><th>Стало</th></tr></thead><tbody>{Object.entries(row.fields).map(([key,value])=><tr key={key}><td>{fields[key]??key}</td><td className="nexus-compare-value">{view==="unavailable"?text(checkNames[String(value.before)]??value.before):preview(value.before)}</td><td className="nexus-compare-value">{view==="unavailable"?text(checkNames[String(value.after)]??value.after):preview(value.after)}</td></tr>)}</tbody></table></div>:
-      view==="graph_sources"?<><p className="nexus-note">Изменившихся целей: {fmt(row.changed_targets)} · вхождения по этим целям: {fmt(row.before_changed_occurrences)} → {fmt(row.after_changed_occurrences)}</p><div className="table-wrap"><table><thead><tr><th>Цель</th><th>Было</th><th>Стало</th></tr></thead><tbody>{(Array.isArray(row.targets)?row.targets:[]).map((t,i)=><tr key={i}><td className="url">{t.url}</td><td>{fmt(t.before_occurrences)}</td><td>{fmt(t.after_occurrences)}</td></tr>)}</tbody></table></div>{!!row.targets_truncated&&<p className="nexus-note">Показаны первые 20 целей. Полный состав — в JSON.</p>}</>:
+function PageEvidence({row,view,detailRef,onClose,onKeyDown}:{row:URLDelta;view:string;detailRef:Ref<HTMLDivElement>;onClose:()=>void;onKeyDown:(event:KeyboardEvent<HTMLDivElement>)=>void}){
+  return <div ref={detailRef} id="compare-url-detail" role="region" aria-labelledby="compare-url-detail-heading" tabIndex={-1} className="detail nexus-compare-detail" onKeyDown={onKeyDown}><div className="panel-head"><h3 id="compare-url-detail-heading">Различия URL</h3><button type="button" className="link-button" onClick={onClose}>Закрыть</button></div><p className="break">{row.url}</p>
+    {row.fields?<div className="table-wrap" role="region" aria-label="Таблица различий полей" tabIndex={0}><table><thead><tr><th>Поле</th><th>Было</th><th>Стало</th></tr></thead><tbody>{Object.entries(row.fields).map(([key,value])=><tr key={key}><td>{fields[key]??key}</td><td className="nexus-compare-value">{view==="unavailable"?text(checkNames[String(value.before)]??value.before):preview(value.before)}</td><td className="nexus-compare-value">{view==="unavailable"?text(checkNames[String(value.after)]??value.after):preview(value.after)}</td></tr>)}</tbody></table></div>:
+      view==="graph_sources"?<><p className="nexus-note">Изменившихся целей: {fmt(row.changed_targets)} · вхождения по этим целям: {fmt(row.before_changed_occurrences)} → {fmt(row.after_changed_occurrences)}</p><div className="table-wrap" role="region" aria-label="Таблица изменений исходящих ссылок" tabIndex={0}><table><thead><tr><th>Цель</th><th>Было</th><th>Стало</th></tr></thead><tbody>{(Array.isArray(row.targets)?row.targets:[]).map((t,i)=><tr key={i}><td className="url">{t.url}</td><td>{fmt(t.before_occurrences)}</td><td>{fmt(t.after_occurrences)}</td></tr>)}</tbody></table></div>{!!row.targets_truncated&&<p className="nexus-note">Показаны первые 20 целей. Полный состав — в JSON.</p>}</>:
       view==="graph_targets"?<div className="nexus-compare-two">{["before","after"].map(side=>{const value=asObject(row[side]);return <div className="nexus-compare-evidence" key={side}><h4>{side==="before"?"Было":"Стало"}</h4><p>Вхождений: {fmt(value.occurrences)} · источников: {fmt(value.source_count)}</p><dl>{(Array.isArray(value.sources)?value.sources:[]).map((t,i)=><div key={i}><dt className="break">{t.url}</dt><dd>{fmt(t.occurrences)}</dd></div>)}</dl>{!!value.sources_truncated&&<p className="nexus-note">Первые 20 источников. Полный состав — в JSON.</p>}</div>;})}</div>:
       <p className="nexus-note">Этот URL относится к выбранной категории охвата. Отсутствие в снимке не доказывает удаление, появление или исправление.</p>}
     <details><summary>Сохранённые данные строки (JSON)</summary><pre>{JSON.stringify(row,null,2)}</pre></details>
@@ -63,7 +64,40 @@ export function CompareStudio({comparison,history,onOpenRun,onDownload,busy}:{co
   const [findingDetail,setFindingDetail]=useState<Delta|null>(null),[urlDetail,setUrlDetail]=useState<URLDelta|null>(null);
   const [loading,setLoading]=useState(false),[error,setError]=useState("");
   const [refresh,setRefresh]=useState(0);
-  const reset=()=>{setCursor("");setPrevious([]);setFindingDetail(null);setUrlDetail(null);};
+  const detailRef=useRef<HTMLDivElement>(null),browserRef=useRef<HTMLDivElement>(null),tableRef=useRef<HTMLDivElement>(null);
+  const opener=useRef<HTMLButtonElement|null>(null),returnDetailFocus=useRef(false);
+  const pageFocus=useRef<HTMLButtonElement|null>(null);
+  const focusBrowser=useRef(false);
+  function clearDetails(){
+    opener.current=null;returnDetailFocus.current=false;
+    setFindingDetail(null);setUrlDetail(null);
+  }
+  const reset=()=>{pageFocus.current=null;setCursor("");setPrevious([]);clearDetails();};
+  function closeDetail(){returnDetailFocus.current=true;setFindingDetail(null);setUrlDetail(null);}
+  function detailKeyDown(event:KeyboardEvent<HTMLDivElement>){
+    if(event.key==="Escape"&&!event.defaultPrevented){event.preventDefault();event.stopPropagation();closeDetail();}
+  }
+  useLayoutEffect(()=>{
+    if(findingDetail||urlDetail){detailRef.current?.focus();return;}
+    if(returnDetailFocus.current){
+      returnDetailFocus.current=false;
+      const target=opener.current;opener.current=null;
+      if(target?.isConnected&&!target.disabled)target.focus();
+      else (tableRef.current??browserRef.current)?.focus();
+    }
+  },[findingDetail,urlDetail]);
+  useLayoutEffect(()=>{
+    if(expanded&&focusBrowser.current){focusBrowser.current=false;browserRef.current?.focus();}
+  },[expanded,tab,status,category,view]);
+  useLayoutEffect(()=>{
+    if(!pageFocus.current||loading||(!findings&&!urls&&!error))return;
+    const target=pageFocus.current;pageFocus.current=null;
+    // A disabled pager button can lose focus to body while rows load.
+    // Never steal focus from a filter or another control the user chose.
+    if(document.activeElement===target||document.activeElement===document.body){
+      (tableRef.current??browserRef.current)?.focus();
+    }
+  },[findings,urls,loading,error]);
   useEffect(()=>{let active=true;
     api<{rules:Rule[]}>("/rules").then(x=>{if(active)setRules(Object.fromEntries(x.rules.map(r=>[r.id,r])));}).catch(e=>{if(active)setRuleError(e.message);});
     return()=>{active=false;};
@@ -82,8 +116,8 @@ export function CompareStudio({comparison,history,onOpenRun,onDownload,busy}:{co
     },180);
     return()=>{active=false;clearTimeout(timer);};
   },[comparison.id,comparison.state,!!s?.findings,expanded,tab,status,category,ruleId,severity,view,query,cursor,refresh]);
-  function openFindings(nextStatus="all",nextCategory=""){setTab("findings");setStatus(nextStatus);setCategory(nextCategory);setRuleId("");setSeverity("");setQuery("");reset();setExpanded(true);}
-  function openURLs(nextView="changed"){setTab("urls");setView(nextView);setQuery("");reset();setExpanded(true);}
+  function openFindings(nextStatus="all",nextCategory="",moveFocus=true){if(moveFocus&&!expanded)focusBrowser.current=true;setTab("findings");setStatus(nextStatus);setCategory(nextCategory);setRuleId("");setSeverity("");setQuery("");reset();setExpanded(true);}
+  function openURLs(nextView="changed",moveFocus=true){if(moveFocus&&!expanded)focusBrowser.current=true;setTab("urls");setView(nextView);setQuery("");reset();setExpanded(true);}
   const before=history.find(r=>r.id===comparison.before_id),after=history.find(r=>r.id===comparison.after_id);
   const coverage=asObject(s?.coverage),studio=s?.studio;
   const p=studio?.population;
@@ -110,23 +144,23 @@ export function CompareStudio({comparison,history,onOpenRun,onDownload,busy}:{co
           <p className="nexus-note">Сравниваются вхождения ссылок только с HTML-источников, наблюдавшихся в обоих снимках. Это не полное изменение всех ссылок сайта.</p>
         </section></div>
       {studio?.findings_by_category&&<div className="nexus-compare-box"><h3>Изменения по категориям</h3><div className="table-wrap"><table><thead><tr><th>Категория</th>{Object.entries(statuses).map(([k,v])=><th key={k}>{v}</th>)}</tr></thead><tbody>{Object.entries(studio.findings_by_category).sort((a,b)=>a[0].localeCompare(b[0])).map(([k,counts])=><tr key={k}><td>{categories[k]??k}</td>{Object.keys(statuses).map(st=><td key={st}>{k!=="other"&&counts[st]>0?<button type="button" className="nexus-health-count" onClick={()=>openFindings(st,k)} aria-label={(categories[k]??k)+" · "+statuses[st]}>{fmt(counts[st])}</button>:fmt(counts[st])}</td>)}</tr>)}</tbody></table></div></div>}
-      <div className="actions"><button type="button" className="primary" onClick={()=>{if(expanded)setExpanded(false);else if(s.findings)openFindings();else openURLs();}}>{expanded?"Скрыть детализацию":"Открыть детализацию"}</button><button type="button" className="secondary" disabled={busy||comparison.state!=="ready"} onClick={onDownload}>Скачать сравнение JSON</button></div>
-      {expanded&&<div className="nexus-compare-browser"><div className="actions"><button type="button" className={tab==="findings"?"primary":"secondary"} disabled={!s.findings} onClick={()=>openFindings()}>Находки</button><button type="button" className={tab==="urls"?"primary":"secondary"} onClick={()=>openURLs()}>Изменения URL</button></div>
+      <div className="actions"><button type="button" className="primary" aria-expanded={expanded} aria-controls={expanded?"compare-result-browser":undefined} onClick={()=>{if(expanded){focusBrowser.current=false;pageFocus.current=null;clearDetails();setExpanded(false);}else if(s.findings)openFindings();else openURLs();}}>{expanded?"Скрыть детализацию":"Открыть детализацию"}</button><button type="button" className="secondary" disabled={busy||comparison.state!=="ready"} onClick={onDownload}>Скачать сравнение JSON</button></div>
+      {expanded&&<div ref={browserRef} id="compare-result-browser" role="region" aria-label="Детализация сравнения" tabIndex={-1} className="nexus-compare-browser"><div className="actions"><button type="button" aria-pressed={tab==="findings"} className={tab==="findings"?"primary":"secondary"} disabled={!s.findings} onClick={()=>openFindings("all","",false)}>Находки</button><button type="button" aria-pressed={tab==="urls"} className={tab==="urls"?"primary":"secondary"} onClick={()=>openURLs("changed",false)}>Изменения URL</button></div>
         <div className="filters">
           {tab==="findings"?<><select aria-label="Статус изменения" value={status} onChange={e=>{setStatus(e.target.value);reset();}}><option value="all">Все изменения</option>{Object.entries(statuses).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select>
           <select aria-label="Категория сравнения" value={category} onChange={e=>{setCategory(e.target.value);setRuleId("");reset();}}><option value="">Все категории</option>{Object.entries(categories).filter(([k])=>k!=="other").map(([k,v])=><option key={k} value={k}>{v}</option>)}</select>
           <select aria-label="Правило сравнения" value={ruleId} onChange={e=>{setRuleId(e.target.value);reset();}}><option value="">Все правила</option>{Object.values(rules).filter(r=>!category||r.category===category).map(r=><option key={r.id} value={r.id}>{r.title}</option>)}</select>
           <select aria-label="Важность сравнения" value={severity} onChange={e=>{setSeverity(e.target.value);reset();}}><option value="">Любая важность</option>{Object.entries(severities).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></>:
           <select aria-label="Тип изменения URL" value={view} onChange={e=>{setView(e.target.value);reset();}}>{Object.entries(views).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select>}
-          <input aria-label="Поиск в сравнении" placeholder="URL или цель" maxLength={512} value={query} onChange={e=>{setQuery(e.target.value);reset();}}/><button type="button" className="secondary" onClick={()=>setRefresh(x=>x+1)}>Обновить выборку</button>
+          <input aria-label="Поиск в сравнении" placeholder="URL или цель" maxLength={512} value={query} onChange={e=>{setQuery(e.target.value);reset();}}/><button type="button" className="secondary" onClick={()=>{pageFocus.current=null;clearDetails();setRefresh(x=>x+1);}}>Обновить выборку</button>
         </div>
         {ruleError&&tab==="findings"&&<p className="nexus-note">Справочник правил недоступен; отображаются идентификаторы.</p>}
-        {loading&&<p role="status" className="nexus-note">Чтение изменений…</p>}{error&&<p role="alert" className="error">{error}</p>}
-        {tab==="findings"&&findings&&<><div className="table-wrap"><table><thead><tr><th>Правило</th><th>URL / цель</th><th>Важность</th><th>Статус</th><th>Основание</th></tr></thead><tbody>{findings.items.map(d=>{const row=d.after||d.before;if(!row)return null;return <tr key={d.id} className={findingDetail?.id===d.id?"nexus-selected-row":""}><td><button className="link-button" onClick={()=>setFindingDetail(d)}>{rules[row.rule_id]?.version===row.rule_version?rules[row.rule_id].title:row.rule_id}</button></td><td className="url">{row.url}{row.target&&<small className="target-line">→ {row.target}</small>}</td><td>{severities[row.severity]??row.severity}</td><td>{statuses[d.status]??d.status}</td><td>{why(d.reason)}</td></tr>;})}</tbody></table></div>{!findings.items.length&&<p className="empty">Нет результатов по фильтру.</p>}</>}
-        {tab==="urls"&&urls&&(!urls.available?<p className="notice">Исторический индекс не содержит постраничных различий URL. Создай новое сравнение этих снимков; исходные данные не изменятся.</p>:<><div className="table-wrap"><table><thead><tr><th>URL</th><th>Наблюдение</th></tr></thead><tbody>{urls.items.map(row=><tr key={row.url} className={urlDetail?.url===row.url?"nexus-selected-row":""}><td className="url"><button className="link-button" onClick={()=>setUrlDetail(row)}>{row.url}</button></td><td>{row.fields?Object.keys(row.fields).map(k=>fields[k]??k).join(" · "):views[view]}</td></tr>)}</tbody></table></div>{!urls.items.length&&<p className="empty">Нет результатов по фильтру.</p>}</>)}
-        <div className="pager"><span className="muted">До 50 строк · страница {previous.length+1}</span><button type="button" className="secondary" disabled={loading||!previous.length} onClick={()=>{setCursor(previous[previous.length-1]);setPrevious(p=>p.slice(0,-1));setFindingDetail(null);setUrlDetail(null);}}>Назад</button><button type="button" className="secondary" disabled={loading||!more||!next} onClick={()=>{if(next){setPrevious(p=>[...p,cursor]);setCursor(next);setFindingDetail(null);setUrlDetail(null);}}}>Далее</button></div>
-        {tab==="findings"&&findingDetail&&<div className="detail nexus-compare-detail"><div className="panel-head"><h3>Доказательства изменения</h3><button className="link-button" onClick={()=>setFindingDetail(null)}>Закрыть</button></div><p className="break">{(findingDetail.after||findingDetail.before)?.url}</p><p className="notice">{statuses[findingDetail.status]} · {why(findingDetail.reason)}</p><div className="nexus-compare-two"><Evidence label="Было" finding={findingDetail.before}/><Evidence label="Стало" finding={findingDetail.after}/></div></div>}
-        {tab==="urls"&&urlDetail&&<PageEvidence row={urlDetail} view={view}/>}
+        <p role="status" aria-live="polite" aria-atomic="true" className="nexus-note">{loading?"Чтение изменений…":error?"Не удалось прочитать изменения.":tab==="findings"&&findings?"Строк на странице: "+findings.items.length:tab==="urls"&&urls?.available?"Строк на странице: "+urls.items.length:""}</p>{error&&<p role="alert" className="error">{error}</p>}
+        {tab==="findings"&&findings&&<><div ref={tableRef} className="table-wrap" role="region" aria-label="Таблица изменений находок" tabIndex={0}><table><thead><tr><th>Правило</th><th>URL / цель</th><th>Важность</th><th>Статус</th><th>Основание</th></tr></thead><tbody>{findings.items.map(d=>{const row=d.after||d.before;if(!row)return null;return <tr key={d.id} className={findingDetail?.id===d.id?"nexus-selected-row":""}><td><button type="button" className="link-button" aria-expanded={findingDetail?.id===d.id} aria-controls={findingDetail?.id===d.id?"compare-finding-detail":undefined} onClick={e=>{opener.current=e.currentTarget;returnDetailFocus.current=false;setUrlDetail(null);setFindingDetail(d);}}>{rules[row.rule_id]?.version===row.rule_version?rules[row.rule_id].title:row.rule_id}</button></td><td className="url">{row.url}{row.target&&<small className="target-line">→ {row.target}</small>}</td><td>{severities[row.severity]??row.severity}</td><td>{statuses[d.status]??d.status}</td><td>{why(d.reason)}</td></tr>;})}</tbody></table></div>{!findings.items.length&&<p className="empty">Нет результатов по фильтру.</p>}</>}
+        {tab==="urls"&&urls&&(!urls.available?<p className="notice">Исторический индекс не содержит постраничных различий URL. Создай новое сравнение этих снимков; исходные данные не изменятся.</p>:<><div ref={tableRef} className="table-wrap" role="region" aria-label="Таблица изменений URL" tabIndex={0}><table><thead><tr><th>URL</th><th>Наблюдение</th></tr></thead><tbody>{urls.items.map(row=><tr key={row.url} className={urlDetail?.url===row.url?"nexus-selected-row":""}><td className="url"><button type="button" className="link-button" aria-expanded={urlDetail?.url===row.url} aria-controls={urlDetail?.url===row.url?"compare-url-detail":undefined} onClick={e=>{opener.current=e.currentTarget;returnDetailFocus.current=false;setFindingDetail(null);setUrlDetail(row);}}>{row.url}</button></td><td>{row.fields?Object.keys(row.fields).map(k=>fields[k]??k).join(" · "):views[view]}</td></tr>)}</tbody></table></div>{!urls.items.length&&<p className="empty">Нет результатов по фильтру.</p>}</>)}
+        <div className="pager"><span className="muted">До 50 строк · страница {previous.length+1}</span><button type="button" className="secondary" disabled={loading||!previous.length} onClick={e=>{pageFocus.current=e.currentTarget;clearDetails();setCursor(previous[previous.length-1]);setPrevious(p=>p.slice(0,-1));}}>Назад</button><button type="button" className="secondary" disabled={loading||!more||!next} onClick={e=>{if(next){pageFocus.current=e.currentTarget;clearDetails();setPrevious(p=>[...p,cursor]);setCursor(next);}}}>Далее</button></div>
+        {tab==="findings"&&findingDetail&&<div ref={detailRef} id="compare-finding-detail" role="region" aria-labelledby="compare-finding-detail-heading" tabIndex={-1} className="detail nexus-compare-detail" onKeyDown={detailKeyDown}><div className="panel-head"><h3 id="compare-finding-detail-heading">Доказательства изменения</h3><button type="button" className="link-button" onClick={closeDetail}>Закрыть</button></div><p className="break">{(findingDetail.after||findingDetail.before)?.url}</p><p className="notice">{statuses[findingDetail.status]} · {why(findingDetail.reason)}</p><div className="nexus-compare-two"><Evidence label="Было" finding={findingDetail.before}/><Evidence label="Стало" finding={findingDetail.after}/></div></div>}
+        {tab==="urls"&&urlDetail&&<PageEvidence row={urlDetail} view={view} detailRef={detailRef} onClose={closeDetail} onKeyDown={detailKeyDown}/>}
       </div>}
     </>}
   </section>;
