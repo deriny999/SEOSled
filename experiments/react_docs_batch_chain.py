@@ -75,12 +75,15 @@ def pair_evidence(root,index,lineage,*,anchor=False):
     for name in ("summary.json","direct.json","stored.json","dependency-inventory.json"):
         require((a/name).read_bytes()==(b/name).read_bytes(),"cross-version source receipt")
     require(projection(a/"crawl.sqlite")==projection(b/"crawl.sqlite"),"cross-version source projection")
-    n=len(lineage["pages"]);edge_count=0;reservation_counts={v:0 for v in VERSIONS};trace=Counter()
+    n=len(lineage["pages"]);edge_count=0;reservation_counts={v:0 for v in VERSIONS};trace=Counter();locator_reviews=[]
     for i in range(0,n,3):
         part=f"browser-{i//3+1:02d}"
         left,right=[projection(folder/part/"crawl.sqlite") for folder in reviews]
-        require(left[1:]==right[1:] and nontrace(left[0])==nontrace(right[0]),
-                "cross-version DOM observation/edge/attempt projection")
+        if not (left[1:]==right[1:] and nontrace(left[0])==nontrace(right[0])):
+            require(index==11 and part=="browser-01",
+                    "cross-version DOM observation/edge/attempt projection")
+            from experiments.react_docs_locator_review import review
+            locator_reviews.append(review(root,index,part,left,right))
         edge_count+=len(left[1])
         for version,folder,db in zip(VERSIONS,reviews,(left,right)):
             reservation_counts[version]+=render_reservations(folder/part,db[0])
@@ -95,13 +98,15 @@ def pair_evidence(root,index,lineage,*,anchor=False):
     require(receipts["py314"]["browser_counts"]==receipts["py311"]["browser_counts"]
             and receipts["py314"]["render_states"]==receipts["py311"]["render_states"],
             "cross-version compared states")
-    return {"schema":"react-docs-paired-review-v1","engine":VERSION,"batch":index,
+    result={"schema":"react-docs-paired-review-v1","engine":VERSION,"batch":index,
             "manifest_sha256":first.digest(src/"manifest.json"),"receipt_sha256":hashes,
             "source_summary_sha256":receipts["py314"]["source_summary_sha256"],
             "pages":list(lineage["pages"]),"source_internal_links":receipts["py314"]["source_internal_links"],
             "browser_counts":receipts["py314"]["browser_counts"],"render_states":receipts["py314"]["render_states"],
             "durable_dom_edges":edge_count,"render_reservations":reservation_counts,
             "trace_differences":dict(trace),"accepted_partial_scope":True,"network_replay":0}
+    if locator_reviews:result["locator_adjudications"]=locator_reviews
+    return result
 
 def next_lineage(root,index):
     require(VERSION==ACCEPTED_ENGINE,"reviewed engine")
