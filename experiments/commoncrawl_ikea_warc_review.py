@@ -10,6 +10,7 @@ from collections import Counter,defaultdict
 from dataclasses import asdict
 from hashlib import sha256
 import json
+import re
 from pathlib import Path
 
 from crawler import Claim,Crawl,Profile,Response,inspect_response,origin
@@ -83,7 +84,7 @@ def content_projection(url,response,data):
         "html_hreflang":sum(langs.values())}
     return states,totals
 
-def review_docs(docs,candidates,out,manifest_hash):
+def review_docs(docs,candidates,out,manifest_hash,*,fixture_robots=None):
     from scrapy.http import HtmlResponse
     from experiments.scrapy_public_reference import extraction
     from experiments.same_response_review import review
@@ -94,7 +95,7 @@ def review_docs(docs,candidates,out,manifest_hash):
     by_url={r["url"]:r for r in candidates}
     require(set(docs)<=set(by_url),"observed subset")
     pages=tuple(u for u in by_url if u in docs)
-    seed=pages[0];robots="https://www.ikea.com/robots.txt"
+    seed=pages[0];robots=fixture_robots or "https://www.ikea.com/robots.txt"
     require(origin(seed)==origin(robots) and robots not in docs,"fixture origin")
     out.mkdir(parents=True,exist_ok=False)
     profile=Profile(seed,entry_urls=pages,mode="list",product_token="SeoAuditCrawler",
@@ -103,7 +104,7 @@ def review_docs(docs,candidates,out,manifest_hash):
     tasks=[];edges=[];rows=[];content={};witness={}
     for i,u in enumerate(pages,1):
         response=docs[u]
-        require(response.status==200 and response.header("content-type").lower()=="text/html; charset=utf-8","observed UTF-8 HTML")
+        require(response.status==200 and re.fullmatch(r"text/html\s*;\s*charset\s*=\s*utf-8",response.header("content-type"),re.I) is not None,"observed UTF-8 HTML")
         response.body.decode("utf-8",errors="strict")
         native=inspect_response(Claim(i,"page",u,1,"archive"),response)
         require(native.reason=="html" and native.state=="done","native source outcome")

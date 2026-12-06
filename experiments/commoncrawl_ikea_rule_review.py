@@ -7,6 +7,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter,defaultdict
 import json
+import re
 from pathlib import Path
 
 from crawler import origin
@@ -15,7 +16,7 @@ from experiments import commoncrawl_ikea_full as full
 from experiments import commoncrawl_ikea_warc as w
 from experiments.usgs_products26 import encoded,require
 
-def run(docs,review,out):
+def run(docs,review,out,*,canonical_header_scope=None):
     from scrapy.http import HtmlResponse
     from audit import audit_report
     from findings import collect
@@ -25,11 +26,12 @@ def run(docs,review,out):
     from experiments.wcxb_review import independent as content_reference
     from experiments.govuk_markup_replay import independent_markup
     P,F,U,N=oracle.PASS,oracle.FAIL,oracle.UNKNOWN,oracle.NA
+    header_scope=canonical_header_scope or oracle.canonical_oracle_header_scope
     tasks,links=oracle.saved_rows(review/"crawl.sqlite")
     require(len(tasks)==len(docs) and {t["url"] for t in tasks}==set(docs),"observed population")
     refs={};omitted=Counter()
     for u,response in docs.items():
-        require(response.status==200 and response.header("content-type").lower()=="text/html; charset=utf-8","reviewed source")
+        require(response.status==200 and re.fullmatch(r"text/html\s*;\s*charset\s*=\s*utf-8",response.header("content-type"),re.I) is not None,"reviewed source")
         hr=HtmlResponse(url=u,status=response.status,body=response.body,headers=dict(response.header_lines))
         _,m=extraction(hr)
         r={"status":200,"html":True,"meta":m,"robots":oracle.reference_robots(hr,m["x_robots_tag"],True),
@@ -37,7 +39,7 @@ def run(docs,review,out):
             "content":content_reference(u,response.body),
             "scripts":independent_markup(u,response.body,dict(response.header_lines))[0],"canonical":None}
         hc,lc=m["html_canonicals"],m["http_canonicals"]
-        if (hc is not None and lc==[] and oracle.canonical_oracle_header_scope(response.header_lines.get("link",()))
+        if (hc is not None and lc==[] and header_scope(response.header_lines.get("link",()))
                 and not m["canonical_outside_head"] and all(key(v) is not None for v in hc)):
             r["canonical"]=set(key(v) for v in hc+lc)
         refs[u]=r
