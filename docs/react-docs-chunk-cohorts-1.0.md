@@ -29,3 +29,16 @@ Recompute against the completed fixed corpus before actual
 cohort execution. Admit explicitly bounded groups, retain prior
 diagnostics and original 19-resource observations. Full hydration
 remains unproven. No runtime, policy or installation changes.
+
+## Expanded 147-page preparation
+
+Recomputed the read-only plan after all batches 14 through 16 passed
+paired acceptance. 61 of 147 original references have 360 known
+chunk-error events (331 chunk 921, 29 chunk 834). The same 19
+accepted diagnostic pages are excluded. The remaining 42 pages
+form deterministic cohorts of 20, 20 and 2. No new browser runs
+or network requests; diagnostic execution is not yet accepted.
+24 related research contracts passed per interpreter. Actual plan
+bytes on both interpreters match SHA-256:
+d1a3871b28171044a8b5701f63ac4f58be9197ff07a60b7993c891ce9b38859f.
+Recompute the final plan after the complete fixed corpus is accepted.
