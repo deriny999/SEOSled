@@ -71,6 +71,21 @@ exercises both viewports when the browser integration gate is enabled.
 Version bump is application-only; previous engine-compatible paused
 jobs, analysis/comparison IDs and sealed data must remain usable.
 Clean package and isolated same-engine upgrade acceptance plus exact
-head CI are required before integration. No automatic replacement
+head CI passed before integration. No automatic replacement
 of the operator installation. P2 remains 75/206 accepted React pages;
 this checkpoint prioritizes the concrete P3 UI defect.
+
+## Final acceptance (2026-12-06)
+
+Exact candidate e75eb5b24ef01323f7a0b61d9d2fb1553071229d: Windows/Linux CI
+47683249003 PASS. Isolated Windows ZIP SHA-256
+1f3cf499e4d8ad861add4330e9f8993d8c1fb761807f0446fa31139efee3e594.
+Independent same-engine upgrade recheck exit 0: ready analysis/comparison
+identities, old sealed snapshots and workflow state retained; paused
+crawl resumed, three queued jobs finished, original workspace unchanged.
+Fresh runtime: four static tasks, five JS tasks, six exports. Launcher,
+API auth, cross-origin blocking, port conflict and duplicate workspace
+controls passed; no browser errors. Installed Compare Studio checks
+passed both viewports without overflow or browser errors. PR #100
+integrated eeed38bd3040ad92cb9745e3d1b8c4e1c49fabee. No operator
+installation change, no stable release.
