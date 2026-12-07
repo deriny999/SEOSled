@@ -20,7 +20,7 @@ all tests. Scope, provenance and unknown evidence are retained.
 | 999 GOV.UK actual responses of 1000 fixed URLs | Real editorial/CMS; 980 HTML 200, 19 HTTP 404, one unresolved response | 120685 selected rules, 4995 graph and 276055 sitemap checks, 77155 anchors, 1960 JSON-LD scripts | [Editorial sample](govuk-p2-sitemap-findings-1.0.md) |
 | 2030 Samsung SpecsQA DOMs | Real archived Selenium DOM, not original HTTP | 24360 field digests, 639411 comparable resolved anchors; Py311 93-page subset, not full second replay | [Dev.29 commerce](p2-commerce-dev29-1.0.md) |
 | 1050 WooCommerce products | Sealed isolated lab HTTP; 945 simple, 105 variable, 315 variation IDs | 12600 fields, 43260 anchors, 1050 identity/type checks; both actual interpreter replays | [Dev.29 commerce](p2-commerce-dev29-1.0.md) |
-| 2274 Vendure lab pages, 200 current selected routes | Historical full lab acceptance and SiteOne, separate Dev.29 stratified en/de sample | 9096 base + 20466 extended SiteOne matches; current 200-route source and 1200+1200 DOM/content comparisons, all 200 partial | [SiteOne full](siteone-scale-1.0.md), [Dev.29 commerce](p2-commerce-dev29-1.0.md), [Vendure browser](vendure-browser-dev29-1.0.md) |
+| 2274 Vendure lab pages, 200 current selected routes | Historical full lab acceptance and SiteOne, separate Dev.29 stratified en/de sample | 9096 base + 20466 extended SiteOne matches; current 200-route source and 1200+1200 DOM/content comparisons, all 200 partial | [SiteOne full](siteone-scale-1.0.md), [Dev.29 commerce](p2-commerce-dev29-1.0.md), [Vendure browser](vendure-browser-dev29-1.0.md), [listing pairs](p2-vendure-listing-pairs-dev29-1.0.md) |
 | 724 IKEA historical HTTP pages | Actual Common Crawl WARC, 606 products, 115 categories, 3 pagination | 99604 selected rule checks, 3620 graph checks, 52773 anchors, 1663 variation links | [IKEA archive](p2-ikea-warc-full-dev29-1.0.md) |
 | 120 Home Depot/REI historical HTML | 60 category/facet pairs; archived not live | 121598 rules, 600 graph checks, 81156 anchors; 55/60 differing literal product link sets, no causal interaction inference | [Faceted archive](p2-real-faceted-archive-dev29-1.0.md) |
 | 32 USGS Store live HTML | 30 products, two catalog pages; query-free scope | 1632 anchors, 224 metadata and 192 content checks; filter queries denied in prior preflight | [USGS fixed extension](usgs-products26-1.0.md) |
@@ -79,3 +79,10 @@ Agenty's client-only states are supplemental, not distinct facet
 URLs; Spree source documents URL-state filtering but deployed
 access/robots and an admissible actual scope still require review.
 No additional automated origin collection in this checkpoint.
+
+[Vendure observed listing-pair review](p2-vendure-listing-pairs-dev29-1.0.md):
+162 already observed local listing routes, 142 base/variant pairs,
+138 differing product memberships, 1524 matching product-link
+occurrences, all 32 facets including eight repeated-parameter
+combinations. Both receipts identical. This is offline observed
+local lab evidence, not a new live public-site comparison.
