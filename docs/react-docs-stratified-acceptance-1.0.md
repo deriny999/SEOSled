@@ -37,9 +37,33 @@ rule and 735 graph checks. Partial scope remains partial.
 No rule-by-stratum assertion beyond the verified aggregate rules;
 per-stratum observation counts are based on the saved rows.
 
-Run the same read-only verifier at through=23 against both final
-206-page static directories and both rendered-content receipts.
-Both output bytes must agree before the final route-scope
-acceptance is recorded. The known-chunk diagnostic remains separate.
+The same read-only verifier was executed at through=23 against both
+final static directories and both rendered-content receipts.
+The final route-scope acceptance is recorded below. The known-chunk
+diagnostic remains separate.
 
 No production, policy, installation or release change.
+
+## Final complete fixed-population verification
+
+Both actual interpreter receipts are identical: c9c9057ba00f6eed8fff9c9ced5eb62c6241862cfbfc52ec3db9c3984b69a1c8.
+
+| Frozen route stratum | Observed/planned | Source internal occurrences | Rendered content checks | Reference error pages |
+| --- | ---: | ---: | ---: | ---: |
+| blog | 25/25 | 1330 | 150 | 3 |
+| learn | 51/51 | 5534 | 306 | 41 |
+| reference/dev-tools | 2/2 | 379 | 12 | 1 |
+| reference/eslint-plugin-react-hooks | 18/18 | 3082 | 108 | 0 |
+| reference/react | 49/49 | 10489 | 294 | 33 |
+| reference/react-compiler | 10/10 | 1898 | 60 | 0 |
+| reference/react-dom | 42/42 | 8413 | 252 | 21 |
+| reference/rsc | 5/5 | 932 | 30 | 1 |
+| reference/rules | 4/4 | 742 | 24 | 1 |
+
+206/206 distinct planned pages verified, 32799 source link occurrences,
+1854 content/markup fields, 1236 basic DOM and 1236 rendered-content
+checks, 51400 selected rule and 1030 graph checks. All nine strata
+filled; no unobserved planned route. All native DOMs remain partial.
+This is a read-only reconciliation, no new browser or network runs.
+No per-stratum rule total or full-site inference beyond the actual
+saved evidence.

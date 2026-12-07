@@ -42,7 +42,7 @@ Only previously sealed resources, verified prior exclusions,
 strict pair evidence and complete final population. No full
 hydration or whole-site claim, no runtime or installation changes.
 
-## Subsequent accepted prefix: batches 20 through 22
+## Subsequent accepted batches 20 through 23
 
 Batch 20: 9 actual HTTP 200 HTML pages, 63/63 metadata,
 72/72 first/status, 1544/1544 internal links,
@@ -68,12 +68,58 @@ terminal dependency reservations (Py314/Py311).
 Manifest 4f47e6b45c2c464bbd9ec195ef6d1a554de1447529f583322f4610922b065344.
 Pair receipt 6cedf26aff921c3a669e078061d4b92c1e85c333cafea877deab64b7c126ce68.
 
-201/206 individually accepted at this checkpoint; five not yet accepted.
-No full union or diagnostic acceptance claimed by this checkpoint.
+Batch 23: five actual HTTP 200 HTML pages, 35/35 metadata,
+40/40 first/status, 712/712 internal links,
+30/30 basic DOM fields; all five native DOMs partial.
+818 durable DOM edges and 157/157
+terminal dependency reservations (Py314/Py311).
+Manifest 30b1986f7d77f341a22e60788016c58b6cfcb4d27ed09c159c1937f736d2375b.
+Pair receipt 5f682059778c0c8a9172db25758b075955ae67e73958cfdac5d96525e84b870f.
+
+All final seven batches accepted: 59 new pages, 9626 source
+internal occurrences, 354/354 basic DOM fields, 10853 durable DOM
+edges and 1790/1790 terminal dependency reservations.
+206/206 individually paired. The original capture chain is preserved.
 
 ## Stratified acceptance preparation
 
 [Read-only nine-strata verification](react-docs-stratified-acceptance-1.0.md)
 calibrated on both actual interpreters against the 147-route corpus.
-No new browser/network requests. Final 206-route execution pending
-complete paired evidence and cumulative source/rendered receipts.
+No new browser/network requests in the read-only strata verifier.
+The final 206-route verification is accepted below.
+
+## Final cumulative 206-route acceptance
+
+Complete exact fixed plan: 206 distinct actual HTML 200 documents,
+all 23 batches accepted plus the three pilot routes, zero unattempted.
+Nine planned strata all filled; not a full-site census.
+1442/1442 metadata, 1648/1648 applicable first/status,
+1854/1854 content/markup, 32799/32799 internal occurrences,
+1648 literal hreflang annotations; 1236 external returns UNKNOWN.
+318798 source words, 1001 H2, 781 images, 20 missing alt.
+JSON-LD absence-only. All 27 selected rule families:
+51400/51400 rule states and 1030/1030 graph checks, no omissions
+or differences. 21262 observed target pairs; 1451 unobserved.
+Eight byte-identical static files and equal durable projections:
+207 tasks/38330 edges/207 attempts.
+
+Incremental independent rendered review reuses 147 accepted pages
+and adds 59. 1236/1236 basic-reference and 1236/1236 rendered-content
+comparisons; 318370 rendered words, 1001 H2, 781 images, 20 missing
+alt. All native DOMs partial. 593 reference error events on 101 pages;
+blocked resources on all 206. Equal cross-version rendered receipts.
+All observed per-route strata reconcile on both interpreters.
+
+Union manifest bdeba235585a7a8e67c5e8789e940402badf1ecf22c97373facbb99ac20e3db8.
+Static summary 95e5b6a01cdd95111bc78c84724e63a897d9c7c4904087531cda5641d69d1948.
+Rule receipt 8e2492291bbbf68fa79bcd728647ef82b71b3564bdc01e76d73fa19f54faa509.
+Rendered receipt ebb661dd443bda8b32da4d24e1c305dbb682d970f6f1176b92d6466a1bedf558.
+Nine-strata receipt c9c9057ba00f6eed8fff9c9ced5eb62c6241862cfbfc52ec3db9c3984b69a1c8.
+
+The separate known-chunk plan identifies 101 affected pages,
+19 previously diagnosed and 82 new pages in five bounded cohorts
+of 20/20/20/20/2. Both plan receipts identical: f8e4778b6887e92bde3311a28f4dbffb6b6d58dc77ddbfd4368c557194e62fbf.
+New diagnostic execution is not yet accepted. No additional live
+requests are needed for it. No full hydration, whole-site,
+production filtered-commerce or stable-release claim.
+P2 remains open; app Dev.30 / engine Dev.29 unchanged.

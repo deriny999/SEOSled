@@ -42,3 +42,16 @@ or network requests; diagnostic execution is not yet accepted.
 bytes on both interpreters match SHA-256:
 d1a3871b28171044a8b5701f63ac4f58be9197ff07a60b7993c891ce9b38859f.
 Recompute the final plan after the complete fixed corpus is accepted.
+
+## Final 206-route preparation
+
+All 206 planned routes paired, unified static and rendered-content
+receipts accepted and nine-strata reconciliation identical across
+the two interpreters. Final known-chunk inventory: 101 affected pages,
+593 original reference error events (543 chunk 921, 50 chunk 834).
+Exclude the same 19 previously diagnosed pages. Admit 82 remaining
+in five fixed cohorts of 20/20/20/20/2. Identical plan SHA-256:
+f8e4778b6887e92bde3311a28f4dbffb6b6d58dc77ddbfd4368c557194e62fbf.
+Execution is a separate offline diagnostic, not a completed result
+at this checkpoint. No new live requests or additional resource
+eligibility; no full hydration claim.
