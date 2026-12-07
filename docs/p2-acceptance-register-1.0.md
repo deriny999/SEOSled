@@ -109,3 +109,5 @@ product URLs, 63 metadata-family and 72 first-field checks per mode,
 54 content fields and 27 markup checks, identical interpreter receipts.
 Small bounded source-only marketplace scope; broader multi-facet
 and representative JS gate remains open.
+
+[Supplemental ShopForge dynamic practice acceptance](p2-shopforge-dynamic-dev29-1.0.md): five actual public practice pages, nine sealed typed dependencies, 30/30 SEO-family checks, 16 JSON-rendered product IDs and five delayed metric IDs match. Nine independent UI filter states match, all the same URL. Partial native captures retained; no real merchant multi-facet URL or broader real-site hydration gate closure.

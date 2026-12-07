@@ -15,7 +15,8 @@ from crawler_cli import VERSION as ENGINE_VERSION
 from release_version import RELEASE_VERSION
 
 ROOT=Path(__file__).resolve().parent
-DOCS={"README.md","CHANGELOG.md","LICENSE","SECURITY.md","THIRD-PARTY.md","CONTRIBUTING.md"}
+DOCS={"README.md","CHANGELOG.md","LICENSE","SECURITY.md","THIRD-PARTY.md","CONTRIBUTING.md",
+      "docs/installation-upgrade-ru-1.0.md"}
 REQUIREMENTS={"requirements.txt","requirements-render.txt","requirements-ui.txt","requirements-reports.txt","constraints-release.txt"}
 PRODUCTION={
     "audit.py","compare.py","content_audit.py","crawler.py","crawler_cli.py","crawl_render.py","crawl_runner.py",

@@ -52,6 +52,30 @@ class DistributionTests(unittest.TestCase):
         self.save()
         self.assertEqual(verify(self.root)["version"],ENGINE_VERSION)
 
+    def test_bundled_guide_verified_and_tamper_rejected(self):
+        name="docs/installation-upgrade-ru-1.0.md"
+        path=self.root/name
+        path.parent.mkdir(parents=True,exist_ok=True)
+        body=b"Installation and recovery guide"
+        path.write_bytes(body)
+        self.manifest["files"].append({"path":name,"size":len(body),"sha256":hashlib.sha256(body).hexdigest()})
+        self.save()
+        self.assertEqual(verify(self.root),self.manifest)
+        path.write_bytes(b"x"*len(body))
+        with self.assertRaisesRegex(ValueError,"checksum mismatch"):
+            verify(self.root)
+
+    def test_arbitrary_document_not_admitted(self):
+        name="docs/private-research.md"
+        path=self.root/name
+        path.parent.mkdir(parents=True,exist_ok=True)
+        body=b"not an allowed guide"
+        path.write_bytes(body)
+        self.manifest["files"].append({"path":name,"size":len(body),"sha256":hashlib.sha256(body).hexdigest()})
+        self.save()
+        with self.assertRaisesRegex(ValueError,"unexpected release member"):
+            verify(self.root)
+
     def test_path_escape_and_duplicates_rejected(self):
         for name in ("../escape.py","workspace.sqlite","ui/dist/../../x.py","test_private.py"):
             original=self.manifest["files"][:]

@@ -16,7 +16,7 @@ import venv
 from pathlib import Path
 
 ROOT=Path(__file__).resolve().parent
-_ALLOWED=re.compile(r"(?:[a-z_][a-z0-9_]*\.py|(?:README|CHANGELOG|SECURITY|THIRD-PARTY|CONTRIBUTING)\.md|LICENSE|requirements(?:-render|-ui|-reports)?\.txt|constraints-release\.txt|licenses/(?:react|react-dom|scheduler)\.txt|workspace_app/[a-z_][a-z0-9_]*\.py|ui/dist/index\.html|ui/dist/assets/[A-Za-z0-9_-]+\.(?:js|css))\Z")
+_ALLOWED=re.compile(r"(?:[a-z_][a-z0-9_]*\.py|(?:README|CHANGELOG|SECURITY|THIRD-PARTY|CONTRIBUTING)\.md|docs/installation-upgrade-ru-1\.0\.md|LICENSE|requirements(?:-render|-ui|-reports)?\.txt|constraints-release\.txt|licenses/(?:react|react-dom|scheduler)\.txt|workspace_app/[a-z_][a-z0-9_]*\.py|ui/dist/index\.html|ui/dist/assets/[A-Za-z0-9_-]+\.(?:js|css))\Z")
 
 
 def verify(root):
