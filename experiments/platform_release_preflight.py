@@ -20,7 +20,26 @@ def run(install,base,expected_commit):
     assert m["commit"]==expected_commit
     log("platform_start",os=platform.system(),machine=platform.machine(),
         python=sys.version.split()[0],app=RELEASE_VERSION,engine=VERSION,commit=m["commit"])
-    verify_fresh(base)
+    try:
+        verify_fresh(base)
+    except Exception:
+        # The current fixture is synthetic; report only bounded diagnostics.
+        failed=base/"fresh-workspace"
+        if (failed/"workspace.sqlite").is_file():
+            from collections import Counter
+            from contextlib import closing
+            import sqlite3
+            reasons=Counter()
+            for path in failed.glob("projects/*/sites/*/runs/*/crawl.sqlite"):
+                with closing(sqlite3.connect(path.resolve().as_uri()+"?mode=ro",uri=True)) as db:
+                    db.execute("PRAGMA query_only=ON")
+                    for raw, in db.execute("SELECT observation FROM task WHERE kind='page' AND observation IS NOT NULL"):
+                        try:obs=json.loads(raw)
+                        except (ValueError,TypeError):continue
+                        render=obs.get("rendering") or {}
+                        reasons[(str(render.get("status","unrecorded")),str(render.get("reason","unrecorded")))]+=1
+            log("synthetic_render_failure_evidence",counts=[{"status":k[0],"reason":k[1],"count":v} for k,v in sorted(reasons.items())])
+        raise
     ws=Workspace(base/"fresh-workspace",create=False)
     with ws.read() as db:
         runs=[dict(r) for r in db.execute("SELECT id,snapshot_sha256 FROM run ORDER BY id")]
