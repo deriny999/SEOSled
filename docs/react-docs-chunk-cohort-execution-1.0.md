@@ -77,3 +77,56 @@ accounted for; 42 of 101 affected pages remain. One additional
 reservation in the Py314 cohort 02 is retained as a trace difference,
 not a field or graph mismatch. No new live requests. No final
 known-chunk acceptance or full hydration claim yet.
+
+## Final accepted diagnostic population
+
+PR #107 integrated 0385ecf349944574f249769a56e683c6fa2befc4
+after exact-head CI 47778204071 PASS. PR #106 integrated main
+CI 47777211542 PASS. The final five-cohort diagnostic completed
+with exit code 0 (2648.36 s under the observed local conditions,
+not a performance benchmark). All original captures preserved.
+
+| Cohort | New affected pages | Original errors | New errors | Equal DOM edges | Reservations Py314/Py311 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 20 | 92 | 0 | 3932 | 661/661 |
+| 2 | 20 | 131 | 0 | 4057 | 667/666 |
+| 3 | 20 | 103 | 0 | 3719 | 663/661 |
+| 4 | 20 | 114 | 0 | 3704 | 653/652 |
+| 5 | 2 | 26 | 0 | 280 | 69/69 |
+
+All 82 new pages actually executed under both interpreters using
+the same 21 typed sealed assets. Both verified address populations
+complete; 492/492 basic SEO and 492/492 additional rendered-content
+fields per interpreter; all 82 prior basic projections unchanged.
+All 111 tasks, 15692 DOM edges and 111 document/robots attempt
+projections agree excluding declared trace metadata. Terminal
+reservations 2713/2709, four-event trace difference retained.
+All 82 reference error counts are zero; every native DOM remains
+partial and all 82 references retain other blocked resources.
+
+Reconcile the earlier 15- and four-page diagnostic receipts with
+the 82 newly accepted pages: 101/101 affected pages, 19 prior
+plus 82 new. Earlier errors 118 chunk 921 + nine chunk 834 (127);
+new cohort errors 425 chunk 921 + 41 chunk 834 (466). Their sum
+equals the original full 206-route reference inventory exactly:
+543 chunk 921 + 50 chunk 834 (593). All known errors absent in
+the respective expanded diagnostic references. No claim of
+unrestricted or fully hydrated DOM, zero errors across a new
+206-page full browser run, or a production runtime fix.
+
+Final receipt SHA-256 6bfa9991165872ec4ae54a0a72fe4ba8c7ca380d508a0617dab19f615ad58dcb.
+All five paired receipt identities were recomputed from saved
+reference, snapshot and SQLite evidence independently on both
+actual interpreters. Both byte-identical read-only receipts match
+the original final receipt. The first supplemental Python 3.11
+reverification used the source research environment without
+Playwright and stopped on missing import. Repeating the read-only
+verification in the existing Python 3.11 browser environment
+succeeded; no dependency installation or crawler code change.
+No additional browser runs or network requests in re-verification.
+
+The specific known-chunk diagnostic gate is closed. The original
+206-page partial DOM acceptance and this separate 101-page
+diagnostic are distinct evidence scopes, not a new count of
+307 real observed pages. Live authorized filtered-commerce
+and final P2/P3/P4 disposition remain separate gates.

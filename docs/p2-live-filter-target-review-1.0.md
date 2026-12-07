@@ -55,3 +55,72 @@ payments, external assets or automated live capture without its
 own approved scope. Retain the original archive/JS evidence.
 This checkpoint does not satisfy the remaining real production
 filtered-commerce gate.
+
+## Additional published policy and fixture screening (2026-12-07)
+
+The next gate is still a real, permitted filtered merchant scope,
+not another arbitrary large static corpus. First-party Shopware
+demo material describes a working test shop but requires account
+and business details; the documentation describes password-
+protected storefronts. Do not create an account or pretend that
+these are public authorized production shops.
+https://www.shopware.com/en/products/shopware-demo/universal/
+https://docs.shopware.com/en/shopware-account/faqs/shopware-demo/
+
+Open Food Facts publishes an actual product-data search API and
+request limits, but is a data catalogue rather than a merchant.
+The research web tool could not retrieve the robots file and
+reported category-path access blocked by robots. Do not retry that
+denied scope through another access path or treat the API permission
+as permission for bulk HTML collection. For bulk use its official
+data exports instead; this does not close the HTML merchant gate.
+https://openfoodfacts.github.io/documentation/docs/Product-Opener/api/
+https://openfoodfacts.github.io/documentation/docs/Product-Opener/v2/search/get-search/
+
+TestingURL.dev explicitly documents crawler practice and offers
+query-normalization, canonical and pagination cases, but its
+catalogue is synthetic and its documented listing is not a
+representative merchant facet population. The research web tool
+could not retrieve its robots file. Not admitted for new automated
+collection in this checkpoint. Existing controlled tests already
+cover the main advertised cases.
+https://testingurl.dev/
+
+ScrapeBench is a potentially useful independent candidate discovery
+index: its public dataset card describes February 2026 policy
+snapshots, 1626 explicitly prohibited and 269 not explicitly
+prohibited sites, with category and policy source fields. The latter
+label is not an authorization or a current route-specific robots
+decision. The CSV/viewer data could not be retrieved through the
+research web tool; do not claim an extracted merchant shortlist.
+Use the official published data only for candidate selection and
+revalidate first-party current conditions before any bounded live
+scope. No candidate admitted solely from this dataset.
+https://huggingface.co/datasets/josephimperial/ScrapeBench
+
+Decision: the existing Vendure observed listing-pair acceptance
+and real archived merchant pairs remain valid, complementary
+evidence. No new origin requests from SEOSled, no policy relaxation,
+no invented real merchant acceptance. Explicitly retain the live
+filtered-commerce gate and proceed with targeted permitted candidate
+selection rather than more redundant diagnostic corpus replays.
+
+## Pixi Beauty candidate disposition
+
+A genuine merchant candidate was identified from a public
+third-party policy survey, then checked against first-party pages.
+The public listing and a tagged listing show a relevant complex
+catalogue with filters, variants and incremental loading:
+https://www.pixibeauty.com/collections/all
+https://www.pixibeauty.com/collections/all/complexion
+The published robots snapshot allows ordinary public storefront
+HTML but restricts sorting, combined tags and multi-filter
+parameters. The current first-party Terms & Conditions sections
+12-14 restrict use beyond personal access without written consent
+and address liability from automated collection. Reject this
+candidate for project crawling unless the merchant authorizes
+the exact research scope. The third-party screening label and
+robots permission alone are insufficient. No SEOSled requests
+or user accounts, shopping actions or contact messages initiated.
+https://www.pixibeauty.com/robots.txt
+https://www.pixibeauty.com/pages/terms-conditions

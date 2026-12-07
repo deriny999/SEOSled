@@ -26,7 +26,7 @@ all tests. Scope, provenance and unknown evidence are retained.
 | 32 USGS Store live HTML | 30 products, two catalog pages; query-free scope | 1632 anchors, 224 metadata and 192 content checks; filter queries denied in prior preflight | [USGS fixed extension](usgs-products26-1.0.md) |
 | 297 ECharts example routes | Pinned real JS archive, native Dev.29 vs independent reference | 2970/2970 parent fields, 259 complete/38 partial; 294/297 matching frame counts, three prior frame differences retained | [ECharts regression](p2-broad-regression-dev29-1.0.md) |
 | 199 Agenty observed sandbox product pages of 200 | Actual sealed product HTML; one original unresolved response | 1194+1194 basic/content checks, all partial, 27 locale/timezone controls remove observed React errors | [Agenty regression](p2-agenty-archive-dev29-1.0.md) |
-| React.dev 206/206 fixed HTML pages across nine strata | Real published documentation, same-response offline native/reference browser | 51400 rule, 1030 graph, 1236+1236 rendered controls; all partial; 101 affected references, 19 diagnosed previously, 82 new diagnostic pages | [Final fixed scope](p2-react-final17-23-dev29-1.0.md), [strata receipt](react-docs-stratified-acceptance-1.0.md) |
+| React.dev 206/206 fixed HTML pages across nine strata | Real published documentation, same-response offline native/reference browser | 51400 rule, 1030 graph, 1236+1236 rendered controls; all partial; known-chunk diagnostic 101/101 accepted (19 prior + 82 new), 593 original errors reconciled to zero in expanded diagnostic references | [Final fixed scope](p2-react-final17-23-dev29-1.0.md), [strata receipt](react-docs-stratified-acceptance-1.0.md) |
 
 The two interpreters and independent Scrapy/lxml/Chromium paths
 validate specific extraction and rule observations. SiteOne was
@@ -44,13 +44,13 @@ See [external comparator](external-comparison.md).
    8 MiB (default 2 MiB retained), fixed editorial response accounting.
    Earlier progress statements and limits in historical records
    are superseded only by their linked accepted follow-ups.
-2. **P2 in progress:** fixed React 206-route sample, unified
-   static/rule/graph and rendered-content acceptance are complete
-   within the declared partial DOM scope. Re-evaluate the known
-   chunk errors using the already sealed
-   21-resource corpus and the bounded [cohort executor](react-docs-chunk-cohort-execution-1.0.md).
-   No unapproved requests, no re-capture of accepted pages, and no
-   reinterpretation of partial DOM as complete.
+2. **React fixed scope and known-chunk diagnostic closed:** 206/206
+   source and partial DOM acceptance complete; 101/101 affected
+   pages diagnosed using 21 sealed resources. Final paired
+   [diagnostic receipt](react-docs-chunk-cohort-execution-1.0.md)
+   reconciles all 593 original known chunk errors. Remaining
+   partial resource coverage is not complete hydration.
+   No new network requests or re-capture of accepted pages.
 3. **Separate remaining P2 gate:** representative authorized live
    filtered-commerce behavior and broader real-site JS completeness.
    Archived facet/source checks are accepted evidence for their
