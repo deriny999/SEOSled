@@ -946,10 +946,37 @@ _EXTRACT_SCRIPT = r"""extended => {
 }"""
 
 
+def _trusted_linux_chrome(path):
+    # Fixed package location only. Refuse symlinks, non-root ownership,
+    # writable path components and non-executable/non-regular targets.
+    # This is path admission, not a substitute for OS package verification.
+    import stat
+    try:
+        for member in (path, *path.parents):
+            info=member.lstat()
+            if info.st_uid!=0 or info.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+                return False
+            if member==path:
+                if not stat.S_ISREG(info.st_mode) or not info.st_mode & stat.S_IXUSR:
+                    return False
+            elif not stat.S_ISDIR(info.st_mode):
+                return False
+        return True
+    except OSError:
+        return False
+
+
 def _browser_executable(value):
     if value:
         return str(value)
-    if os.name == "nt":
+    if sys.platform=="linux" and os.environ.get("SEOSLED_LINUX_CHROME")=="1":
+        path=Path("/opt/google/chrome/chrome")
+        if _trusted_linux_chrome(path):
+            return str(path)
+        # Never launch an untrusted system path. Keep the protected
+        # Playwright default; there is no sandbox-relaxing retry.
+        return None
+    if sys.platform=="win32":
         for path in (r"C:\Program Files\Google\Chrome\Application\chrome.exe",
                      r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
                      r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"):
