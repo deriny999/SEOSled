@@ -1,0 +1,153 @@
+name: SEOSled Ubuntu sandbox diagnostic
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/ubuntu-sandbox-diagnostic.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  protected-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Record host confinement without changing policy
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat /etc/os-release
+          for f in /proc/sys/kernel/apparmor_restrict_unprivileged_userns /proc/sys/kernel/unprivileged_userns_clone /proc/sys/user/max_user_namespaces; do
+            if [ -r "$f" ]; then printf '%s=' "$f"; cat "$f"; fi
+          done
+          if [ -r /etc/apparmor.d/chrome ]; then
+            echo "Chrome-specific AppArmor profile present"
+          fi
+          if command -v google-chrome >/dev/null; then
+            google-chrome --version
+          fi
+          echo "PLAYWRIGHT_BROWSERS_PATH=$RUNNER_TEMP/seosled-preflight-browsers" >> "$GITHUB_ENV"
+      - name: Build and verify a clean installed archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/seosled-ubuntu-diagnostic"
+          mkdir "$root"
+          python -m pip install -c constraints-release.txt -r requirements-ui.txt -r requirements-render.txt
+          python -B release_build.py --output "$root/release.zip"
+          python -m zipfile -e "$root/release.zip" "$root/extract"
+          python -B "$root/extract/install_release.py" --destination "$root/install"
+          "$root/install/venv/bin/python" -m playwright install --with-deps chromium
+      - name: Prepare verified system Chrome on disposable hosted runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          # This job runs exclusively on a new GitHub-hosted VM.
+          # Do not touch AppArmor, sysctl or browser sandbox settings.
+          test "${RUNNER_ENVIRONMENT:-}" = github-hosted
+          for p in /opt /opt/google /opt/google/chrome; do
+            test -d "$p" && test ! -L "$p"
+            test "$(stat -c %u "$p")" = 0
+            stat -c 'before %a %u:%g %n' "$p"
+          done
+          # Tighten only the trusted package path; do not recursively chmod /opt.
+          sudo chmod go-w /opt /opt/google /opt/google/chrome
+          # The previous hosted image had no downloadable Chrome package.
+          # Scope the official signing key to Google's repository only.
+          # https://www.google.com/linuxrepositories/ (active primary key)
+          keyhome="$(mktemp -d)"
+          trap 'rm -rf "$keyhome"' EXIT
+          chmod 700 "$keyhome"
+          curl --proto '=https' --tlsv1.2 --fail --silent --show-error \
+            --max-time 45 -o "$keyhome/google.asc" https://dl.google.com/linux/linux_signing_key.pub
+          gpg --batch --homedir "$keyhome" --import "$keyhome/google.asc"
+          fingerprint=EB4C1BFD4F042F6DDDCCEC917721F63BD38B4796
+          actual="$(gpg --batch --homedir "$keyhome" --with-colons --fingerprint "$fingerprint" | awk -F: '$1=="fpr"{print $10;exit}')"
+          test "$actual" = "$fingerprint"
+          gpg --batch --homedir "$keyhome" --export "$fingerprint" > "$keyhome/google.gpg"
+          test -s "$keyhome/google.gpg"
+          sudo install -m 0644 "$keyhome/google.gpg" /usr/share/keyrings/seosled-google-chrome.gpg
+          printf '%s\n' 'deb [arch=amd64 signed-by=/usr/share/keyrings/seosled-google-chrome.gpg] https://dl.google.com/linux/chrome/deb/ stable main' | sudo tee /etc/apt/sources.list.d/seosled-chrome.list >/dev/null
+          sudo apt-get update -o Acquire::Retries=0
+          apt-cache policy google-chrome-stable
+          apt-cache policy google-chrome-stable | grep -F 'https://dl.google.com/linux/chrome/deb'
+          sudo apt-get install --reinstall -y --no-install-recommends google-chrome-stable
+          dpkg-query -S /opt/google/chrome/chrome
+          verification="$(sudo dpkg --verify google-chrome-stable)"
+          printf '%s\n' "$verification"
+          test -z "$verification"
+          for p in /opt /opt/google /opt/google/chrome /opt/google/chrome/chrome; do
+            stat -c 'after %a %u:%g %n' "$p"
+          done
+      - name: Compare unchanged protected default and system Chrome
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/seosled-ubuntu-diagnostic"
+          "$root/install/venv/bin/python" -B - "$root/install" "$(git rev-parse HEAD)" <<'PY'
+          import json, os, platform, stat, sys, time
+          from pathlib import Path
+          install=Path(sys.argv[1]).resolve()
+          sys.path.insert(0,str(install/"app"))
+          from install_release import verify
+          from render_check import _browser_session
+          from playwright.sync_api import sync_playwright
+          manifest=verify(install/"app")
+          assert manifest["commit"]==sys.argv[2]
+          cache=Path(os.environ["PLAYWRIGHT_BROWSERS_PATH"])
+          with sync_playwright() as pw:
+              assert Path(pw.chromium.executable_path).is_file()
+          assert any(cache.glob("chromium_headless_shell-*"))
+          result=[]
+          for label,exe in (("playwright_default",None),("system_chrome","/opt/google/chrome/chrome")):
+              row={"browser":label,"sandbox_requested":True,"network_fixture_only":True}
+              if exe:
+                  path=Path(exe)
+                  if not path.is_file():
+                      row["state"]="not_available"
+                      result.append(row)
+                      print(json.dumps(row),flush=True)
+                      continue
+                  path=path.resolve()
+                  members=[]
+                  for member in (path,*path.parents):
+                      info=member.stat()
+                      members.append({"path":str(member),"uid":info.st_uid,"gid":info.st_gid,"mode":oct(stat.S_IMODE(info.st_mode)),
+                                      "trusted":info.st_uid==0 and not bool(info.st_mode & (stat.S_IWGRP|stat.S_IWOTH))})
+                  row["ownership"]=members
+                  if not all(m["trusted"] for m in members):
+                      row["state"]="untrusted_host_path"
+                      result.append(row)
+                      print(json.dumps(row),flush=True)
+                      continue
+                  exe=str(path)
+              t=time.monotonic()
+              try:
+                  with _browser_session({"browser_executable":exe}) as browser:
+                      context=browser.new_context(service_workers="block",offline=True)
+                      try:
+                          context.route("**/*",lambda route:route.abort())
+                          page=context.new_page()
+                          page.set_content("<title>Fixture</title><script>document.title='Rendered'</script>")
+                          assert page.title()=="Rendered"
+                          row.update(state="captured",browser_version=browser.version)
+                      finally:context.close()
+              except Exception as exc:
+                  msg=str(exc).lower()
+                  row.update(state="failed",exception=type(exc).__name__,
+                      sandbox_or_permission=any(s in msg for s in ("no usable sandbox","failed to move to new namespace","sandbox initialization failed","operation not permitted","permission denied")),
+                      missing_executable="executable doesn't exist" in msg)
+              row["seconds"]=round(time.monotonic()-t,4)
+              result.append(row)
+              print(json.dumps(row),flush=True)
+          print(json.dumps({"commit":manifest["commit"],"app":manifest["version"],"engine":manifest["engine_version"],"os":platform.platform(),"outcomes":result,"production_platform_gate":False}),flush=True)
+          assert any(r["state"]=="captured" for r in result),"No protected browser launch accepted"
+          PY
