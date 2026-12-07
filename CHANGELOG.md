@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0-dev.31
+
+- Application-only Site Graph selection correction: following a neighbor outside the cluster search reveals that cluster, preserves a consistent selected node/table row and focuses the new detail heading. A named detail region and live cluster-count status clarify the active view.
+- Engine stays 0.6.0-dev.29; no saved observation, graph aggregation, policy or schema change.
+
 ## 0.6.0-dev.30 (application candidate; engine 0.6.0-dev.29)
 
 - Make Compare Studio detail sections keyboard-accessible: named regions, focus on opening, close and Escape for finding and URL evidence, return focus to the originating row.
