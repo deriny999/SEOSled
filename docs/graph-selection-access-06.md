@@ -48,3 +48,24 @@ test_graph_selection_access.py creates a fresh fixture for CI.
 Exact-head Windows/Linux CI, clean archive and isolated same-engine
 upgrade/installed browser acceptance remain required before merge.
 No stable release. P2 live authorized merchant-facet gate remains open.
+
+## Final native acceptance (2026-12-07)
+
+Exact candidate d3ca29888bdca83920ccaace3c382c96a7d75082 passed
+Windows/Linux CI 47797071108. Clean 63-file Windows archive SHA-256
+12214056c3d7c310ef8792afce05637e9477656046f31ed22db479700d9a0758. Manifest and installed versions verified.
+Native same-engine upgrade from the isolated accepted Dev.30
+installation completed with exit code 0. Both existing analysis
+and comparison identities, sealed snapshots and workflow retained;
+paused crawl resumed; three saved queued jobs finished, original
+workspace unchanged. Fresh four static tasks, five JS tasks
+(two complete/one partial rendered pages), six exports. Launcher
+auto-port, port-conflict and duplicate-workspace guards, local API
+authentication and cross-origin blocking passed; no browser errors;
+Node not required on installed system.
+
+Actual installed graph-selection regression passed at 1440x900 and
+390x844, byte-identical to compiled candidate receipt 6df5128bd8689aaa37ebb6434a329965e9e972bff03c53249f14e460dd2baf72.
+PR #111 integrated e41a5e2ba9f1e81449c07a40cb7d3899a7673836.
+No operator installation, engine identity, security-policy or
+stable-release change.
