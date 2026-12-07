@@ -56,10 +56,10 @@ jobs:
           from pathlib import Path
           install=Path(sys.argv[1]).resolve()
           sys.path.insert(0,str(install/"app"))
-          from release_acceptance import check_install
+          from install_release import verify
           from render_check import _browser_session
           from playwright.sync_api import sync_playwright
-          manifest=check_install(install)
+          manifest=verify(install/"app")
           assert manifest["commit"]==sys.argv[2]
           cache=Path(os.environ["PLAYWRIGHT_BROWSERS_PATH"])
           with sync_playwright() as pw:
