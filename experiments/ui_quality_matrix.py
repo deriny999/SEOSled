@@ -53,7 +53,7 @@ def prepare(source,root):
     result={"runs":runs,"snapshots":[digest(ws.snapshot(x,verify=True)) for x in runs],"comparison":c["id"],"comparison_sha256":digest(p),"index_sha256":digest(p.with_suffix(".sqlite"))}
     with (root.parent/"fixture.json").open("x",encoding="utf-8") as f:json.dump(result,f,indent=2)
     print("FIXTURE_READY",json.dumps(result),flush=True)
-def run(source,root,axe,out,*,capture_incomplete=False,require_regions=False):
+def run(source,root,axe,out,*,capture_incomplete=False,require_regions=False,supplement_script=None):
     assert not out.exists(),"fresh receipt required"
     sys.path.insert(0,str(source.resolve()))
     from workspace_app.catalog import Workspace
@@ -107,7 +107,9 @@ const e=n.target.length===1&&typeof n.target[0]==='string'?document.querySelecto
 let trail=[];for(let p=e;p&&trail.length<24;p=p.parentElement){const c=getComputedStyle(p),r=p.getBoundingClientRect();trail.push({tag:p.tagName,cls:p.getAttribute('class'),id:p.id||null,role:p.getAttribute('role'),color:c.color,background:c.backgroundColor,image:c.backgroundImage,opacity:c.opacity,blend:c.mixBlendMode,filter:c.filter,shadow:c.textShadow,rect:[r.x,r.y,r.width,r.height]});}
 return {target:n.target,html:n.html.slice(0,400),summary:n.failureSummary,checks:[...n.any,...n.all,...n.none].map(c=>({id:c.id,message:c.message,data:c.data})),trail};
 });return item;})};}""",capture_incomplete)
+                            reach=page.evaluate(supplement_script,value["incomplete"]) if supplement_script else None
                             row={"theme":theme,"viewport":[width,height],"screen":screen,"overflow":page.evaluate("()=>document.documentElement.scrollWidth>innerWidth+2"),"browser_errors":errors[:],**value}
+                            if supplement_script:row["supplement"]=reach
                             rows.append(row)
                             print(json.dumps({"theme":theme,"width":width,"screen":screen,"overflow":row["overflow"],"errors":len(errors),"violations":{v["id"]:len(v["nodes"]) for v in value["violations"]}}),flush=True)
                         nav("\u041d\u0430\u0441\u0442\u0440\u043e\u0439\u043a\u0438")
@@ -212,9 +214,10 @@ def require_clean(result):
             assert v["scroll"] is True if row["viewport"][0]==390 else v["scroll"] is None,"history scroll"
     assert result["origin_requests"]==0,"isolated UI scope"
 if __name__=="__main__":
-    a=argparse.ArgumentParser();a.add_argument("--source",type=Path,required=True);a.add_argument("--workspace",type=Path,required=True);a.add_argument("--axe",type=Path);a.add_argument("--output",type=Path);a.add_argument("--prepare",action="store_true");a.add_argument("--require-clean",action="store_true");a.add_argument("--capture-incomplete",action="store_true");a.add_argument("--require-regions",action="store_true");p=a.parse_args()
+    a=argparse.ArgumentParser();a.add_argument("--source",type=Path,required=True);a.add_argument("--workspace",type=Path,required=True);a.add_argument("--axe",type=Path);a.add_argument("--output",type=Path);a.add_argument("--prepare",action="store_true");a.add_argument("--require-clean",action="store_true");a.add_argument("--capture-incomplete",action="store_true");a.add_argument("--require-regions",action="store_true");a.add_argument("--scroll-svg-review",action="store_true");p=a.parse_args()
     if p.prepare:prepare(p.source,p.workspace)
     else:
-        result=run(p.source,p.workspace,p.axe,p.output,capture_incomplete=p.capture_incomplete,require_regions=p.require_regions)
+        probe=Path(__file__).with_name("ui_scroll_svg_probe.js").read_text(encoding="utf-8") if p.scroll_svg_review else None
+        result=run(p.source,p.workspace,p.axe,p.output,capture_incomplete=p.capture_incomplete or p.scroll_svg_review,require_regions=p.require_regions,supplement_script=probe)
         if p.require_clean:require_clean(result)
 

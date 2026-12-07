@@ -82,3 +82,17 @@ experiments/ui_incomplete_contrast.py --receipt <detailed>
 Raw evidence stays local. No network, database, crawler,
 analysis, dependency or operator installation change.
 P2 live filtered-commerce gate remains open.
+
+## Final native Dev.33 acceptance (2026-12-07)
+
+Exact candidate eb434cb2ba293a81e9e46c7b07b6bae0e4630019 passed
+Windows/Linux CI 47817740533. Isolated clean Windows archive SHA-256
+57119daa2827b3ab34ec8799ce522c31a6144e90833a43f24d8a60bfc2dbfd67.
+Same-engine upgrade and installed 56-state matrix completed with
+exit 0, 800 reviewed gradient bounds pass, zero detected axe
+violations, zero ARIA incomplete and all 16 named region focus
+checks pass. Original synthetic snapshots/comparison retained.
+Installed detailed receipt dcbf4305f21658570364350215fcfd23db381a6416bf1a9462873001f9986979.
+PR #114 integrated 137c63ddd0f708b87f3f2615f1b93477d45a6d33.
+See [supplemental scroll and SVG review](ui-scroll-svg-06.md).
+No operator installation, engine or stable-release change.
