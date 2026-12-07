@@ -50,3 +50,30 @@ the next cohort. When all paired receipts are accepted use
 Raw evidence remains local. No live collection mode is provided.
 Actual new cohort execution remains pending the complete source/DOM
 gate. No installation, release or runtime change.
+
+## Accepted diagnostic prefix (after PR #106)
+
+Complete 206-route source/DOM and final nine-strata receipts accepted.
+Final equal plan admits 82 new affected pages in five groups.
+The first two groups are actually paired and accepted below;
+the later groups and final receipt are not yet asserted.
+
+Cohort 1: 20 pages, 92 original reference error events -> zero.
+120/120 basic SEO and 120/120 rendered-content comparisons on each
+interpreter. All prior basic references unchanged and all native
+DOMs partial. 3932 equal durable edges,
+661/661 terminal reservations (Py314/Py311).
+Pair SHA-256 59fc704c479b1acbe64af07f19622a9d9db7d33c73640965b8eb5b044e3bb2f1.
+
+Cohort 2: 20 pages, 131 original reference error events -> zero.
+120/120 basic SEO and 120/120 rendered-content comparisons on each
+interpreter. All prior basic references unchanged and all native
+DOMs partial. 4057 equal durable edges,
+667/666 terminal reservations (Py314/Py311).
+Pair SHA-256 603bb55835aac44ed639f5331096a3efe72e6f6d1bee7d924c2a3e10a50044b9.
+
+40 new affected pages and 19 previously accepted diagnostic pages
+accounted for; 42 of 101 affected pages remain. One additional
+reservation in the Py314 cohort 02 is retained as a trace difference,
+not a field or graph mismatch. No new live requests. No final
+known-chunk acceptance or full hydration claim yet.
