@@ -15,8 +15,6 @@ jobs:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
-    env:
-      PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/seosled-preflight-browsers
     steps:
       - uses: actions/checkout@v4
         with:
@@ -27,6 +25,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Select isolated browser cache
+        shell: bash
+        run: echo "PLAYWRIGHT_BROWSERS_PATH=$RUNNER_TEMP/seosled-preflight-browsers" >> "$GITHUB_ENV"
       - name: Build and install verified data-free archive
         shell: bash
         run: |
