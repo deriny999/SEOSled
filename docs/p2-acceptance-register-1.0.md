@@ -3,7 +3,7 @@
 Consolidation of existing verified evidence, not a new benchmark or
 a declaration of P2 closure. At this checkpoint PR #105 is integrated
 at fd1853dccbf91c57cb446451c913e69d1207b8f6; post-merge Windows/Linux
-CI 47700095910 PASS. Current accepted app Dev.35, engine Dev.29 (PR #117 integrated 1c22f8f; P2 scope unchanged). The approved
+CI 47700095910 PASS. Current accepted app Dev.37, engine Dev.29 (PR #122 integrated ad0323d6). The approved
 [roadmap](roadmap-1.0.md) and [expanded plan](large-comparison-plan-1.0.md)
 remain controlling. Counts below identify distinct comparison
 populations, not an additive count of unique production URLs across
@@ -60,12 +60,7 @@ See [external comparator](external-comparison.md).
    Do not repeat accepted large static archives solely to increase
    counts. No need to recover the full historical Vendure archive
    unless a concrete new regression requires it.
-4. **P3 still open:** retain measured useful optimizations, reject
-   candidates that lost evidence or provided no reliable wall-time
-   improvement. Review final app/engine and browser reliability,
-   graph/workspace/Compare Studio and installed acceptance against
-   the controlling plan. Do not treat a passing hosted CI run as
-   universal browser startup proof.
+4. **P3 accepted for documented measured scope:** [Dev.37 consolidated evidence](dev37-pre-release-gates-1.0.md). Reopen for newly demonstrated release-blocking defects; retain bounded reads and browser limitations.
 5. **P4 remains gated:** no stable release until acceptance report,
    release-blocking correctness/safety/data preservation, clean
    builds, verified packaging, upgrade/restore and advertised
@@ -104,3 +99,13 @@ gate stays open; independent P3 checks may continue.
 [GPO Bookstore candidate](p2-live-filter-target-review-1.0.md#gpo-bookstore-observed-access-halt):
 actual first robots HTTP 403; four reviewed ordinary listings
 unattempted. No live catalogue acceptance, retry or bypass.
+
+## Kurodyne live category/pagination scope
+
+[Consolidated evidence](dev37-pre-release-gates-1.0.md): nine actual
+HTML 200, seven categories/two pagination pages, same 30 distinct
+product URLs, 63 metadata-family and 72 first-field checks per mode,
+387 anchor, 66 product and 110 catalog navigation occurrences,
+54 content fields and 27 markup checks, identical interpreter receipts.
+Small bounded source-only marketplace scope; broader multi-facet
+and representative JS gate remains open.

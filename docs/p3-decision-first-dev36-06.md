@@ -59,3 +59,13 @@ Retain bounded dense/open/legacy filter limitations. Sparse synthetic
 workflow decisions are not a general worst-case performance guarantee.
 No automatic index migration. Final candidate requires exact-head CI,
 native clean package and same-engine upgrade acceptance before merge.
+
+## Integrated acceptance and residual quality disposition
+
+PR #121 integrated 14eadfb269da37ecd68621f78af5ee2ca5ec1988.
+Exact-head CI 47890926076 and integrated main CI 47893289894 PASS.
+Native clean package and same-engine upgrade Dev.35 -> Dev.36 PASS.
+Archive SHA-256 8cbef0b6321d60c2cac3b292a701527e974ddaf8801edce942beec24c6c5b629.
+P3 accepted for documented measured scope; reopen for new demonstrated
+release-blocking defects. [Consolidated register](dev37-pre-release-gates-1.0.md).
+No operator installation changed.

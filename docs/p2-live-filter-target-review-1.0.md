@@ -172,3 +172,11 @@ Body SHA-256 2124104bef7660d969e4d76d08c634fe531f5bdac0fc6d25275196e5129ec395;
 manifest de3bb5970c8b2ad46f1f61fa41f40f5a3b335387d653de75a52b31682759cc0f.
 No retry, alternate access, form submission, or query enumeration.
 No catalogue admission or new P2 coverage. PR #117 comment 7487616462.
+
+## Latest candidate decisions
+
+See [Dev.37 consolidated evidence](dev37-pre-release-gates-1.0.md)
+for actual ScrapeBench extraction, rejected Vormod facet scope and
+accepted Kurodyne live category/pagination source evidence.
+No permitted representative multi-parameter population or complete
+live JavaScript behavior established; no more repeated static cohorts.

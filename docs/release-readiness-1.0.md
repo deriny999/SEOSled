@@ -1,7 +1,7 @@
 # SEOSled 1.0 release-readiness register
 
-Checkpoint 2026-12-07: accepted app 0.6.0-dev.35, engine 0.6.0-dev.29.
-PR #117 integrated 1c22f8f. This is a pre-release register, not a stable
+Checkpoint 2026-12-07: accepted app 0.6.0-dev.37, engine 0.6.0-dev.29.
+PR #122 integrated ad0323d6. This is a pre-release register, not a stable
 release announcement. Public distribution remains 0.5.0-rc.1.
 
 | Gate | Disposition | Evidence / remaining requirement |
@@ -9,11 +9,22 @@ release announcement. Public distribution remains 0.5.0-rc.1.
 | P0 initial release candidate | Accepted | Published, verified RC05 archive. |
 | P1 durability and scale | Accepted for scope | [100k acceptance](scale-acceptance-1.0.md): actual durable crawl, 3,383,294 rules, six exports, crash/backup/recovery. |
 | P2 independent accuracy | Large accepted scope, final gate open | [Register](p2-acceptance-register-1.0.md): editorial, archived commerce, JS and isolated merchants. Permitted live filtered commerce and broader representative JS coverage remain open. |
-| P3 optimization and quality | Measured scope accepted; final gate open | Retained measured parser/transaction improvements, graph/explorer, large read paths, UI/keyboard/contrast. Recheck concrete remaining defects and residual browser risk only. |
-| P4 package/upgrade/restore | Dev.35 platform preflight accepted within scope | Windows AMD64 native, Ubuntu 22.04.5 x86_64 and macOS 26 ARM64 hosted. |
+| P3 optimization and quality | Accepted for documented scope | [Consolidated Dev.37 evidence](dev37-pre-release-gates-1.0.md). Reopen for new demonstrated release-blocking defects. |
+| P4 package/upgrade/restore | Dev.37 tested platform scope accepted | Windows AMD64 native, Ubuntu 22.04 x86_64, Ubuntu 26.04 x86_64 with trusted system Chrome, macOS 26 ARM64. [Evidence](dev37-pre-release-gates-1.0.md). |
 | P4 stable publication | OPEN | Final identity, exact release acceptance, publication after required gates. |
 
-## Exact platform preflight
+## Latest candidate scope
+
+[Dev.37 consolidated evidence](dev37-pre-release-gates-1.0.md)
+records accepted Dev.36 sparse workflow reads and native upgrade,
+Dev.37 native Windows upgrade and Ubuntu 26.04 protected system
+Chrome path, integrated Ubuntu 22.04/macOS ARM64 preflight PASS.
+The bounded P2 live category/pagination source scope is accepted
+(30 matching distinct product URLs across nine pages); broader
+representative multi-facet and real-site JS completeness stay open.
+No additional speculative performance tuning; keep residual limits.
+
+## Historical Dev.35 platform preflight
 
 PR #117 head 8bc1ffdebb9ba27eb1e7296d4ca0da47d0de5134.
 Core Windows/Linux CI 47857782188 PASS; Windows executed 853 tests,
@@ -47,9 +58,10 @@ Keep original failures 47852010028 (workflow validation),
 and 47857126681 (Linux protected launch). Before/after actual launch
 probes reproduce missing headless shell when installing --no-shell;
 normal installation resolves it on Ubuntu 22.04.5 and macOS 26 ARM64.
-Ubuntu latest was 26.04.1: even with shell present, sandbox/permission
-failure remains in that hosted environment; exact underlying host
-restriction not independently isolated. No no-sandbox, root browser,
+Ubuntu latest was 26.04.1: default Playwright Chromium still fails
+protected launch in the tested host. Dev.37 provides an accepted
+opt-in trusted system Chrome configuration for the tested Ubuntu
+26.04 host. Other Linux configurations remain unqualified. No no-sandbox, root browser,
 global sysctl or AppArmor changes. Other Linux/macOS versions and
 Mac Intel unqualified by this evidence. Static/core CI alone is not
 isolated-JS acceptance. Sources:

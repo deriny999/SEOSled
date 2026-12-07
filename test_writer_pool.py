@@ -4,7 +4,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
-from threading import Lock,get_ident
+from threading import Barrier,Event,Lock,get_ident
 from time import monotonic,time,sleep
 from unittest.mock import patch
 import os
@@ -145,27 +145,78 @@ class GatewayTests(unittest.TestCase):
             self.assertEqual(p["render_unfinished_reservations"],0)
             self.assertEqual(p["counts"]["leased"],0)
 
-    def test_dependency_retry_after_blocks_main_queue_and_other_lanes(self):
-        seen=[];lock=Lock()
+    def _retry_after_scenario(self,status,overlap):
+        # Two pages must be active before any dependency can respond.
+        # Explicitly order the response/commit or in-flight overlap:
+        # wall-clock pacing alone does not establish happens-before.
+        pages_ready=Barrier(2)
+        dependencies_ready=Barrier(2)
+        first_committed=Event()
+        seen=[];budget_results={};lock=Lock()
         @contextmanager
         def factory():
             def fetch(c,**_):
-                with lock:seen.append((c.kind,c.url,time()))
+                with lock:seen.append((c.kind,c.url))
                 if c.kind=="render_asset":
-                    return Response(429,headers={"retry-after":"30"})
+                    if overlap:
+                        dependencies_ready.wait(timeout=5)
+                    return Response(status,headers={"retry-after":"30"})
                 return self.fixture(c)
             yield fetch
         def render(gateway,claim,response,fetch,**_):
             from crawl_render import RenderBudget
-            b=RenderBudget(gateway,claim,fetch,deadline=monotonic()+.4,max_requests=1)
-            b.get("render_asset",SEED+"asset.js")
+            pages_ready.wait(timeout=5)
+            if not overlap and claim.url==SEED+"b":
+                self.assertTrue(first_committed.wait(5),"first completion was not committed")
+            b=RenderBudget(gateway,claim,fetch,deadline=monotonic()+3,max_requests=2)
+            r,reason=b.get("render_asset",SEED+"asset.js")
+            # get() returns only after the gateway's durable finish.
+            if not overlap and claim.url==SEED+"a":
+                first_committed.set()
+            with lock:budget_results[claim.url]=(r.status if r is not None else None,reason)
+            if r is not None:
+                self.assertEqual(b.get("render_asset",SEED+"after.js"),(None,"render_host_backoff"))
             return response,b.network_attempts,b.reused
-        with Crawl(self.path,profile()) as crawl,patch("crawl_render.render_page",render):
-            outcome=run_concurrent(crawl,factory,max_requests=20,deadline=monotonic()+1.5)
+        path=self.path.with_name(f"retry-{status}-{overlap}.sqlite")
+        settings=replace(profile(),mode="list",entry_urls=("/a","/b","/c"))
+        with Crawl(path,settings) as crawl,patch("crawl_render.render_page",render):
+            outcome=run_concurrent(crawl,factory,max_requests=20,deadline=monotonic()+12)
+            report=crawl.report()
             self.assertEqual(outcome.stop_reason,"time_budget")
-            self.assertEqual(sum(k=="render_asset" for k,_,_ in seen),1)
+            expected=2 if overlap else 1
+            self.assertEqual(sum(k=="render_asset" for k,_ in seen),expected)
+            self.assertEqual(len(seen),3+expected)
+            self.assertEqual(outcome.network_attempts,len(seen))
+            self.assertCountEqual([u for k,u in seen if k=="page"],[SEED+"a",SEED+"b"])
+            self.assertNotIn(("render_asset",SEED+"after.js"),seen)
+            rows=report["render_requests"]
+            self.assertEqual(len(rows),expected)
+            self.assertTrue(all(r["http_status"]==status and r["finished"] is not None for r in rows))
+            if overlap:
+                # Both requests were already admitted before the first known
+                # backoff. Retain their outcomes; no third request is allowed.
+                self.assertLessEqual(max(r["started"] for r in rows),min(r["finished"] for r in rows))
+                self.assertEqual(budget_results[SEED+"b"][0],status)
+            else:
+                self.assertEqual(budget_results[SEED+"b"],(None,"render_time_budget"))
+            self.assertEqual(budget_results[SEED+"a"][0],status)
+            self.assertGreaterEqual(crawl.db.execute("SELECT ready_at FROM run").fetchone()[0],
+                                    max(r["finished"] for r in rows)+30)
             self.assertGreater(crawl.db.execute("SELECT ready_at FROM run").fetchone()[0],time()+20)
-            self.assertEqual(read_progress(self.path)["counts"]["leased"],0)
+            self.assertEqual([t["url"] for t in report["tasks"] if t["kind"]=="page" and t["state"]=="pending"],[SEED+"c"])
+            progress=read_progress(path)
+            self.assertEqual(progress["counts"]["leased"],0)
+            self.assertEqual(progress["render_unfinished_reservations"],0)
+
+    def test_dependency_retry_after_blocks_main_queue_and_other_lanes(self):
+        for status in (429,503):
+            with self.subTest(status=status):
+                self._retry_after_scenario(status,False)
+
+    def test_dependency_retry_after_drains_only_preexisting_inflight_requests(self):
+        for status in (429,503):
+            with self.subTest(status=status):
+                self._retry_after_scenario(status,True)
 
     def test_gateway_db_failure_aborts_instead_of_deadlocking_or_passing(self):
         @contextmanager

@@ -198,7 +198,14 @@ Full 100k pipeline completed with both exit codes zero; durable 4698.688 s, anal
 
 **Full WooCommerce product population — completed:** [woocommerce-full-catalogue-1.0.md](woocommerce-full-catalogue-1.0.md). Exact-head PR #50 Windows/Linux CI 46909569833 passed; integrated at 5b3356a. Initial full List run 258 captured products, two local ReadTimeout failures; abandoned earlier inventory descendant consuming ~54 GiB private memory identified and stopped after identity check. Original failed DB retained. Separate recovery List uses 258 verified bodies, 714 + 78 new HTTP captures, finishes 1050/1050 distinct sitemap product URLs (184 previous captures, 866 newly acquired across stages). 1051 accepted tasks incl robots, 12600/12600 saved fields, 43260/43260 internal occurrences, 45360 total anchors. Independent product identity and JSON-LD exact type sets match; 945 simple, 105 variable, 315 distinct variation IDs. Valid SQLite, zero pending/leased/failed/deferred in recovery; original two failures explicitly retained. P2 local product-population gate complete, broader representative authorized production-site gate remains open. Main post-merge CI 46920104012 Linux pass / one Windows browser_timeout; ten local focused repetitions pass, unchanged failed job rerun requested, root cause not reproduced. No runtime changes.
 
-## P3 — final optimization and quality [OPEN]
+**Kurodyne live category/pagination acceptance:** [evidence](dev37-pre-release-gates-1.0.md).
+Nine actual HTML pages, seven categories and two pagination pages:
+same 30 distinct product URLs, zero page overlap. 63 metadata-family
+and 72 first-field matches per mode, 387 anchor, 66 product and 110
+catalog navigation occurrences, 54 content and 27 markup checks.
+Both interpreters agree. No multi-facet or complete JS claim.
+
+## P3 — final optimization and quality [ACCEPTED — documented scope]
 
 **Site Graph selection accepted:** [graph selection and keyboard evidence](graph-selection-access-06.md). Actual installed Dev.30 reproduced hidden selected cluster after neighbor navigation and reused-button focus on 1440x900/390x844. App Dev.31 / engine Dev.29 corrects selection/filter consistency, detail focus, named region and live status. Both real viewports PASS, unchanged sealed fixture hashes, 13 related tests PASS including full workspace browser integration. Exact-head Windows/Linux CI 47797071108, clean 63-file ZIP, isolated same-engine upgrade, original snapshots/identities/workflow preserved, paused and three queued jobs completed, fresh static/JS/six exports and launcher PASS. Installed graph receipt matches compiled candidate. PR #111 integrated e41a5e2. No operator installation or stable release change.
 
@@ -257,9 +264,16 @@ Full 100k pipeline completed with both exit codes zero; durable 4698.688 s, anal
 - Recheck graph budgets and render behavior, separate scope/evidence from arbitrary health scores. No blanket exemption for blocked resources. Keep adaptive mode experimental until representative evidence supports a broader claim.
 - Repeat affected tests and acceptance, keep changelog and technical documentation synchronized.
 
+**Dev.36 final measured acceptance:** [consolidated evidence](dev37-pre-release-gates-1.0.md).
+PR #121 integrated 14eadfb; sparse explicit workflow selection, 28
+exact scenarios/110 calls on both large indexes, unchanged source
+hashes, native package/upgrade and CI PASS. Retain bounded legacy
+reads and documented browser/graph/UI limitations. Reopen P3 for
+new concrete release-blocking defects.
+
 ## P4 — stable 1.0 [OPEN]
 
-**Release readiness:** [consolidated gate register](release-readiness-1.0.md), [Russian installation/upgrade instructions](installation-upgrade-ru-1.0.md). Dev.35 platform preflight accepted within explicit scope. P3 measured acceptance recorded; final recheck for concrete remaining defects/risks. P2 permitted live merchant and final stable publication remain open.
+**Release readiness:** [consolidated gate register](release-readiness-1.0.md), [Russian installation/upgrade instructions](installation-upgrade-ru-1.0.md). Dev.37 accepted at ad0323d6; [consolidated evidence](dev37-pre-release-gates-1.0.md). Windows native, Ubuntu 22.04, Ubuntu 26.04 with trusted system Chrome and macOS ARM64 tested scope PASS. P3 accepted for documented measured scope. P2 broader multi-facet/real JS and final stable publication remain open.
 
 - Acceptance report with remaining limitations and explicit release criteria. Clean builds, Windows/Linux CI, browser smoke, backup/restore and cross-engine upgrade tests. Validate any additionally advertised platform; otherwise disclose unverified platforms.
 - Version consistency, release notes, user installation/upgrade guide, verified package, published release. Do not release as stable while unresolved release-blocking correctness/data-loss/safety problems remain.
