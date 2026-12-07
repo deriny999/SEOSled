@@ -104,3 +104,23 @@ evidence. No new origin requests from SEOSled, no policy relaxation,
 no invented real merchant acceptance. Explicitly retain the live
 filtered-commerce gate and proceed with targeted permitted candidate
 selection rather than more redundant diagnostic corpus replays.
+
+## Pixi Beauty candidate disposition
+
+A genuine merchant candidate was identified from a public
+third-party policy survey, then checked against first-party pages.
+The public listing and a tagged listing show a relevant complex
+catalogue with filters, variants and incremental loading:
+https://www.pixibeauty.com/collections/all
+https://www.pixibeauty.com/collections/all/complexion
+The published robots snapshot allows ordinary public storefront
+HTML but restricts sorting, combined tags and multi-filter
+parameters. The current first-party Terms & Conditions sections
+12-14 restrict use beyond personal access without written consent
+and address liability from automated collection. Reject this
+candidate for project crawling unless the merchant authorizes
+the exact research scope. The third-party screening label and
+robots permission alone are insufficient. No SEOSled requests
+or user accounts, shopping actions or contact messages initiated.
+https://www.pixibeauty.com/robots.txt
+https://www.pixibeauty.com/pages/terms-conditions
