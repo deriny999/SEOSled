@@ -53,7 +53,7 @@ def prepare(source,root):
     result={"runs":runs,"snapshots":[digest(ws.snapshot(x,verify=True)) for x in runs],"comparison":c["id"],"comparison_sha256":digest(p),"index_sha256":digest(p.with_suffix(".sqlite"))}
     with (root.parent/"fixture.json").open("x",encoding="utf-8") as f:json.dump(result,f,indent=2)
     print("FIXTURE_READY",json.dumps(result),flush=True)
-def run(source,root,axe,out):
+def run(source,root,axe,out,*,capture_incomplete=False,require_regions=False):
     assert not out.exists(),"fresh receipt required"
     sys.path.insert(0,str(source.resolve()))
     from workspace_app.catalog import Workspace
@@ -102,7 +102,11 @@ def run(source,root,axe,out):
                             # Wait for finite theme color transitions, not infinite animations.
                             settled=page.evaluate("""async()=>{const a=document.getAnimations().filter(x=>Number.isFinite(x.effect?.getComputedTiming().endTime));return await Promise.race([Promise.allSettled(a.map(x=>x.finished)).then(()=>true),new Promise(r=>setTimeout(()=>r(false),2000))]);}""")
                             assert settled,"finite transitions not settled"
-                            value=page.evaluate("""async()=>{const r=await axe.run(document,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}});return {version:r.testEngine.version,violations:r.violations.map(v=>({id:v.id,impact:v.impact,nodes:v.nodes.map(n=>({target:n.target,summary:n.failureSummary,html:n.html.slice(0,400)}))})),incomplete:r.incomplete.map(v=>({id:v.id,nodes:v.nodes.length}))};}""")
+                            value=page.evaluate("""async(captureIncomplete)=>{const r=await axe.run(document,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}});return {version:r.testEngine.version,violations:r.violations.map(v=>({id:v.id,impact:v.impact,nodes:v.nodes.map(n=>({target:n.target,summary:n.failureSummary,html:n.html.slice(0,400)}))})),incomplete:r.incomplete.map(v=>{const item={id:v.id,nodes:v.nodes.length};if(captureIncomplete)item.details=v.nodes.map(n=>{
+const e=n.target.length===1&&typeof n.target[0]==='string'?document.querySelector(n.target[0]):null;
+let trail=[];for(let p=e;p&&trail.length<24;p=p.parentElement){const c=getComputedStyle(p),r=p.getBoundingClientRect();trail.push({tag:p.tagName,cls:p.getAttribute('class'),id:p.id||null,role:p.getAttribute('role'),color:c.color,background:c.backgroundColor,image:c.backgroundImage,opacity:c.opacity,blend:c.mixBlendMode,filter:c.filter,shadow:c.textShadow,rect:[r.x,r.y,r.width,r.height]});}
+return {target:n.target,html:n.html.slice(0,400),summary:n.failureSummary,checks:[...n.any,...n.all,...n.none].map(c=>({id:c.id,message:c.message,data:c.data})),trail};
+});return item;})};}""",capture_incomplete)
                             row={"theme":theme,"viewport":[width,height],"screen":screen,"overflow":page.evaluate("()=>document.documentElement.scrollWidth>innerWidth+2"),"browser_errors":errors[:],**value}
                             rows.append(row)
                             print(json.dumps({"theme":theme,"width":width,"screen":screen,"overflow":row["overflow"],"errors":len(errors),"violations":{v["id"]:len(v["nodes"]) for v in value["violations"]}}),flush=True)
@@ -133,6 +137,23 @@ def run(source,root,axe,out):
                                 page.locator(".pro-graph-node").first.click()
                                 expect(page.locator(".pro-graph-example").first).to_be_visible()
                             audit(screen)
+                            if require_regions and screen in ("explorer","graph"):
+                                names=("Таблица SEO-доказательств",) if screen=="explorer" else (
+                                    "Прокручиваемая схема кластеров",
+                                    "Таблица кластеров",
+                                    "Связи выбранного кластера")
+                                regions=[]
+                                for name in names:
+                                    loc=page.get_by_role("region",name=name,exact=True)
+                                    expect(loc).to_be_visible()
+                                    expect(loc).to_have_attribute("tabindex","0")
+                                    page.keyboard.press("Tab")
+                                    loc.focus()
+                                    expect(loc).to_be_focused()
+                                    focus=loc.evaluate("""e=>{const s=getComputedStyle(e);return {visible:e.matches(':focus-visible'),style:s.outlineStyle,width:parseFloat(s.outlineWidth)}}""")
+                                    assert focus["visible"] and focus["style"] not in ("none","hidden") and focus["width"]>=2,focus
+                                    regions.append({"name":name,"focus":focus})
+                                rows[-1]["named_regions"]=regions
                             if screen=="sessions":
                                 history=page.locator("#result-sessions > .table-wrap")
                                 named=history.get_attribute("role")=="region" and bool(history.get_attribute("aria-label"))
@@ -191,9 +212,9 @@ def require_clean(result):
             assert v["scroll"] is True if row["viewport"][0]==390 else v["scroll"] is None,"history scroll"
     assert result["origin_requests"]==0,"isolated UI scope"
 if __name__=="__main__":
-    a=argparse.ArgumentParser();a.add_argument("--source",type=Path,required=True);a.add_argument("--workspace",type=Path,required=True);a.add_argument("--axe",type=Path);a.add_argument("--output",type=Path);a.add_argument("--prepare",action="store_true");a.add_argument("--require-clean",action="store_true");p=a.parse_args()
+    a=argparse.ArgumentParser();a.add_argument("--source",type=Path,required=True);a.add_argument("--workspace",type=Path,required=True);a.add_argument("--axe",type=Path);a.add_argument("--output",type=Path);a.add_argument("--prepare",action="store_true");a.add_argument("--require-clean",action="store_true");a.add_argument("--capture-incomplete",action="store_true");a.add_argument("--require-regions",action="store_true");p=a.parse_args()
     if p.prepare:prepare(p.source,p.workspace)
     else:
-        result=run(p.source,p.workspace,p.axe,p.output)
+        result=run(p.source,p.workspace,p.axe,p.output,capture_incomplete=p.capture_incomplete,require_regions=p.require_regions)
         if p.require_clean:require_clean(result)
 

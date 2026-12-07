@@ -3,7 +3,7 @@
 Consolidation of existing verified evidence, not a new benchmark or
 a declaration of P2 closure. At this checkpoint PR #105 is integrated
 at fd1853dccbf91c57cb446451c913e69d1207b8f6; post-merge Windows/Linux
-CI 47700095910 PASS. Current app Dev.31, engine Dev.29 (PR #111 integrated e41a5e2; P2 scope unchanged). The approved
+CI 47700095910 PASS. Current accepted app Dev.32, engine Dev.29 (PR #113 integrated d28af2d; P2 scope unchanged). The approved
 [roadmap](roadmap-1.0.md) and [expanded plan](large-comparison-plan-1.0.md)
 remain controlling. Counts below identify distinct comparison
 populations, not an additive count of unique production URLs across

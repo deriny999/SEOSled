@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0-dev.33
+
+- Application-only accessibility follow-up: named, focusable evidence and graph regions have explicit semantics and visible keyboard focus; muted labels on dark gradient panels use a shared, higher-contrast token.
+- Engine stays 0.6.0-dev.29. No crawl, analysis, schema or network-policy change.
+
 ## 0.6.0-dev.32
 
 - Application-only readability and keyboard corrections: Compare Studio panels, tiles and controls use semantic light/dark surface tokens; target URL and overview labels use theme-aware foregrounds. Session history table is a named keyboard-scrollable region.

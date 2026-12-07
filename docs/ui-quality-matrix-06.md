@@ -87,3 +87,23 @@ workspace workflow and a fresh 56-state matrix. Runtime 93.271s;
 new fixture matrix also reported zero detected violations. No private raw fixture
 or audit rows in Git. Exact-head CI, clean package and isolated same-engine upgrade remain gates.
 P2 live permitted filtered-commerce remains open.
+
+## Final native Dev.32 acceptance (2026-12-07)
+
+Exact candidate 92570670ae9f8f280537290fa67c2583f64a3644 passed
+Windows/Linux CI 47815766314. Clean Windows ZIP SHA-256
+2d1267bd14a48a5d5c34efa28a02bcf3a06a2c00480c6b47562031aee0da1cfb.
+Native isolated installation and same-engine upgrade from accepted
+Dev.31 completed with exit 0: analysis and comparison identities,
+sealed snapshots and workflow retained; paused crawl and three
+saved queued jobs completed; original fixture workspace unchanged.
+Fresh four static tasks, five JS tasks (two complete/one partial),
+six exports, launcher auto-port, conflict and duplicate-workspace
+guards, authenticated API and cross-origin blocking passed.
+Installed 56-state matrix matches the compiled candidate receipt
+byte for byte: 4ccaafa9aea907e9680bd15399b306a39b8d770cb0acc11ad05dc16bde1d6d30.
+PR #113 integrated d28af2d21eb032ae57ded3313648c932b674a6f2.
+No operator installation, engine or stable-release change.
+
+Supplemental incomplete-state detail and the follow-up semantic
+candidate are recorded separately in ui-semantic-contrast-06.md.
