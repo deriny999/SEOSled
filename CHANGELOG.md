@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0-dev.34
+
+- Application-only findings overview optimization: validate saved immutable severity aggregates against published index/source identity, then overlay matching current workflow decisions instead of rescanning every failed result. Retain the bounded exact fallback for unavailable or inconsistent aggregate metadata.
+- Engine stays 0.6.0-dev.29. No schema, evidence, crawl, analysis or network-policy change.
+
 ## 0.6.0-dev.33
 
 - Application-only accessibility follow-up: named, focusable evidence and graph regions have explicit semantics and visible keyboard focus; muted labels on dark gradient panels use a shared, higher-contrast token.

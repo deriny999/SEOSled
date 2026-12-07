@@ -137,17 +137,69 @@ _WORKFLOW_JOIN="""LEFT JOIN workflow_catalog.finding_workflow w
 _WORKFLOW_STATE="COALESCE(w.state,'open')"
 
 
+def _overview_saved_severity(db,analysis,run):
+    """Use the already-built immutable index summary only when its identity
+    and published catalog copy agree. Missing/legacy/inconsistent aggregate
+    metadata falls back to the exact bounded row query, never to zero counts.
+    """
+    try:
+        meta={k:json.loads(v) for k,v in db.execute(
+            "SELECT key,value FROM meta WHERE key IN ('identity','summary')")}
+        identity=meta["identity"];summary=meta["summary"]
+        published=analysis["summary"]["findings"]
+        severity=summary["severity"];total=summary["counts"]["FAIL"]
+        source=identity["source_sha256"]
+        if (not isinstance(source,str) or not source
+                or source!=analysis["snapshot_sha256"] or source!=run["snapshot_sha256"]
+                or identity["ruleset_version"]!=summary["ruleset_version"]
+                or summary!=published or set(severity)!=set(SEVERITIES)
+                or type(total) is not int or total<0
+                or any(type(n) is not int or n<0 for n in severity.values())
+                or sum(severity.values())!=total):
+            return None
+        return severity
+    except (KeyError,TypeError,AttributeError,ValueError):
+        return None
+    except sqlite3.OperationalError as exc:
+        # A genuinely older index without metadata can use the old row path;
+        # a query interruption or other database error must remain visible.
+        if "no such table: meta" in str(exc).lower():
+            return None
+        raise
+
+
+def _overview_rows(db,site_id):
+    return db.execute(f"""SELECT r.severity,{_WORKFLOW_STATE},COUNT(*)
+               FROM result r {_WORKFLOW_JOIN} WHERE r.status='FAIL'
+               GROUP BY r.severity,{_WORKFLOW_STATE}""",(site_id,))
+
+
 def issue_overview(workspace,analysis_id):
     analysis,path=index_path(workspace,analysis_id)
     run=workspace.get("run",analysis["run_id"])
-    counts=dict.fromkeys(WORKFLOW_STATES,0)
     by_severity={key:dict.fromkeys(WORKFLOW_STATES,0) for key in SEVERITIES}
     with open_workflow_index(workspace,path) as db:
-        for level,state,n in db.execute(f"""SELECT r.severity,{_WORKFLOW_STATE},COUNT(*)
-                   FROM result r {_WORKFLOW_JOIN} WHERE r.status='FAIL'
-                   GROUP BY r.severity,{_WORKFLOW_STATE}""",(run["site_id"],)):
-            counts[state]+=n
-            by_severity[level][state]+=n
+        # One read transaction pins the aggregate and sparse decisions.
+        db.execute("BEGIN")
+        severity=_overview_saved_severity(db,analysis,run)
+        if severity is None:
+            for level,state,n in _overview_rows(db,run["site_id"]):
+                by_severity[level][state]+=n
+        else:
+            for level,n in severity.items():by_severity[level]["open"]=n
+            # Start at this site's saved decisions, not all FAIL rows. Match
+            # exact finding identity AND rule version, and ignore non-FAIL.
+            for level,state,n in db.execute("""SELECT r.severity,w.state,COUNT(*)
+                    FROM workflow_catalog.finding_workflow w
+                    CROSS JOIN result r ON r.id=w.finding_id AND r.rule_version=w.rule_version
+                    WHERE w.site_id=? AND r.status='FAIL' AND w.state!='open'
+                    GROUP BY r.severity,w.state""",(run["site_id"],)):
+                if (level not in by_severity or state not in WORKFLOW_STATES or state=="open"
+                        or type(n) is not int or n<1 or n>by_severity[level]["open"]):
+                    raise ValueError("finding workflow exceeds saved aggregate")
+                by_severity[level]["open"]-=n
+                by_severity[level][state]+=n
+    counts={state:sum(v[state] for v in by_severity.values()) for state in WORKFLOW_STATES}
     return {"schema_version":1,"analysis_id":analysis["id"],"counts":counts,
             "by_severity":by_severity,"total_fail":sum(counts.values()),
             "actionable":counts["open"]+counts["in_progress"]}
