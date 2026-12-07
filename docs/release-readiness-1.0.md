@@ -1,0 +1,90 @@
+# SEOSled 1.0 release-readiness register
+
+Checkpoint 2026-12-07: accepted app 0.6.0-dev.35, engine 0.6.0-dev.29.
+PR #117 integrated 1c22f8f. This is a pre-release register, not a stable
+release announcement. Public distribution remains 0.5.0-rc.1.
+
+| Gate | Disposition | Evidence / remaining requirement |
+| --- | --- | --- |
+| P0 initial release candidate | Accepted | Published, verified RC05 archive. |
+| P1 durability and scale | Accepted for scope | [100k acceptance](scale-acceptance-1.0.md): actual durable crawl, 3,383,294 rules, six exports, crash/backup/recovery. |
+| P2 independent accuracy | Large accepted scope, final gate open | [Register](p2-acceptance-register-1.0.md): editorial, archived commerce, JS and isolated merchants. Permitted live filtered commerce and broader representative JS coverage remain open. |
+| P3 optimization and quality | Measured scope accepted; final gate open | Retained measured parser/transaction improvements, graph/explorer, large read paths, UI/keyboard/contrast. Recheck concrete remaining defects and residual browser risk only. |
+| P4 package/upgrade/restore | Dev.35 platform preflight accepted within scope | Windows AMD64 native, Ubuntu 22.04.5 x86_64 and macOS 26 ARM64 hosted. |
+| P4 stable publication | OPEN | Final identity, exact release acceptance, publication after required gates. |
+
+## Exact platform preflight
+
+PR #117 head 8bc1ffdebb9ba27eb1e7296d4ca0da47d0de5134.
+Core Windows/Linux CI 47857782188 PASS; Windows executed 853 tests,
+97 intentional skips. Platform CI 47857782182 PASS: Ubuntu job
+146763352944, macOS job 146763353620. Actual installed Python 3.14.10
+and Playwright 1.63.0 on both: protected Chromium capture, four static
+tasks, five JS tasks (two complete/one partial DOM), six exports,
+restore two runs/two analyses/one comparison, launcher and API guards.
+No external origin requests in fixtures.
+
+Windows AMD64/Python 3.14.7 native candidate 01f433b passed clean
+install, same-engine Dev.34, cross-engine Dev.28 and public RC05
+upgrade/restore. Old snapshots, analysis/comparison/workflow and queue
+preserved; incompatible old work blocked. New current-head Windows
+archive has all 63 member hashes/lengths equal to accepted package;
+only CI/research files changed. Ten installed large-read cases match
+independent reference; four fresh/restored covering-index checks pass.
+No claim of repeating all upgrades under the changed manifest alone.
+
+Archive SHA-256:
+- Original accepted Windows: 158aebea970b9a08315f63869b770e4903f8f31dc8a05d52352d89c2419ecdb9
+- Exact-head Windows: 5dfe13469b389a67e3ccd2cbdbf70875568a45dccb8a816cbf927958450a7ad9
+- Ubuntu 22.04.5: a84193e875701cd8cc956ca928f56fa99cf5b43ff9d8cdee982863b654ca6fe8
+- macOS 26 ARM64: a0f8e7d2a490e81baa1260c24c425af5fb4698285a4d279107e5a58ca47fa07d
+- Equivalent-package/installed read receipt: e80aa562cb70043cd6c64d56e4502a39371789d1bc396d413496ad99d0c8e181
+
+## Platform limitations
+
+Keep original failures 47852010028 (workflow validation),
+47852602055 (missing build dependencies), 47852798655 (fallback)
+and 47857126681 (Linux protected launch). Before/after actual launch
+probes reproduce missing headless shell when installing --no-shell;
+normal installation resolves it on Ubuntu 22.04.5 and macOS 26 ARM64.
+Ubuntu latest was 26.04.1: even with shell present, sandbox/permission
+failure remains in that hosted environment; exact underlying host
+restriction not independently isolated. No no-sandbox, root browser,
+global sysctl or AppArmor changes. Other Linux/macOS versions and
+Mac Intel unqualified by this evidence. Static/core CI alone is not
+isolated-JS acceptance. Sources:
+https://playwright.dev/python/docs/browsers
+https://ubuntu.com/server/docs/reference/security-architecture/defense-in-depth-layers/
+
+## Product limitations and final decisions
+
+- Dev.35 covering search index built for new analyses; old immutable
+  same-engine indexes retain exact bounded search, unfiltered groups
+  improve without migration. Measured scratch cost +704 MB (29.18%)
+  and 11.594s build; not universal. Dense/filtered cases retain 5s cap.
+- Full graph one million matching occurrences/15s/one slot, bounded
+  selected URLs. Prefix can truncate. No complete-site inference.
+- Isolated JS may be partial or fallback; adaptive experimental.
+  Historical intermittent hosted Windows startup/diagnostic timeout
+  remains monitored; no universal reliability guarantee.
+- UI 56-state matrix and supplemental keyboard/visibility/color
+  evidence are not WCAG or screen-reader certification. Exterior
+  graph labels versus actual drawn-edge overlap remain unverified.
+
+## Remaining release sequence
+
+1. Resolve or explicitly agree the remaining permitted live
+   representative commerce/JS scope. Do not replace it with repeated
+   accepted synthetic or archived samples.
+2. Review P3 only for concrete material defects/risks, retain
+   documented nonblocking limitations.
+3. Choose final app and engine identities, synchronize version fields,
+   changelog, README and instructions. Build from exact clean release
+   commit and verify all archive hashes.
+4. Exact-head CI, final advertised platform installation/restore/browser
+   and upgrade acceptance. Verify the eventual downloadable package.
+5. Publish stable only after all required gates; never overwrite the
+   operator installation/workspace automatically.
+
+[Russian installation/upgrade instructions](installation-upgrade-ru-1.0.md)
+are a pre-release guide, not publication of a new archive.

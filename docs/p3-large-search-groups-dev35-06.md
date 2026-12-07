@@ -113,3 +113,22 @@ successfully. Windows package, same-engine and older published
 cross-engine upgrade acceptance required; stable publication
 remains gated by P2, P3 limitations, P4, and explicit platform
 scope. Keep the historical intermittent browser timeout risk.
+
+## Final platform acceptance (2026-12-07)
+
+PR #117 integrated 1c22f8fd7e66cc1d8c415e36c52ad89dcef6ed7c.
+Exact head 8bc1ffdebb9ba27eb1e7296d4ca0da47d0de5134,
+core CI 47857782188 and platform preflight 47857782182 PASS.
+Native Windows package 01f433b passed three upgrade paths
+(Dev.34, Dev.28, public RC05), runtime/restore/launcher. Current
+head archive 5dfe13469b389a67e3ccd2cbdbf70875568a45dccb8a816cbf927958450a7ad9
+has all 63 packaged files byte-identical to the accepted package.
+Actual installed ten large-read cases and four fresh/restored
+index checks PASS; original/copy/catalog unchanged. Receipt
+e80aa562cb70043cd6c64d56e4502a39371789d1bc396d413496ad99d0c8e181.
+Both non-Windows probes reproduce missing headless shell in
+--no-shell install. Standard installation resolves it on Ubuntu
+22.04.5 and macOS 26 ARM64; protected launch, runtime, six exports,
+backup/restore and launcher pass. Ubuntu latest (26.04.1) still
+fails sandbox launch after complete browser install. No security
+relaxation. See [release readiness](release-readiness-1.0.md).

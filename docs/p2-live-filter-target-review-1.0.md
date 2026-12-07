@@ -152,3 +152,23 @@ passes on both interpreters with all 18 selected findings UNKNOWN
 for the two unobserved URLs. This does not establish live
 filtered-commerce acceptance. Continue independent P3 quality
 work in parallel, without declaring the P2 gate closed.
+
+## GPO Bookstore observed access halt
+
+First-party public-information copyright notice (with exceptions)
+and actual catalogue format/sort/page-size controls:
+https://bookstore.gpo.gov/site-policies
+https://bookstore.gpo.gov/searching-browsing
+https://bookstore.gpo.gov/bestsellers
+https://bookstore.gpo.gov/catalog/education-libraries
+https://bookstore.gpo.gov/catalog/award-winners-features
+https://bookstore.gpo.gov/ebooks
+
+The copyright notice is not blanket automated-access authorization.
+The research browser could not retrieve robots. Actual bounded
+honest-agent fresh robots preflight returned HTTP 403, text/html,
+5386 bytes. Only one request, all four selected listings unattempted.
+Body SHA-256 2124104bef7660d969e4d76d08c634fe531f5bdac0fc6d25275196e5129ec395;
+manifest de3bb5970c8b2ad46f1f61fa41f40f5a3b335387d653de75a52b31682759cc0f.
+No retry, alternate access, form submission, or query enumeration.
+No catalogue admission or new P2 coverage. PR #117 comment 7487616462.
