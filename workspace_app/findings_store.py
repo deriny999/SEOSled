@@ -49,6 +49,8 @@ def build_index(directory, report, audit, source_sha256):
             db.execute("CREATE INDEX result_status_rule ON result(status,rule_id,id)")
             db.execute("CREATE INDEX result_group ON result(group_id,status,id)")
             db.execute("CREATE INDEX result_url ON result(url,id)")
+            # Cover bounded substring/ID selection without reading every JSON payload.
+            db.execute("CREATE INDEX result_search_cover ON result(status,id,url,target,rule_id,severity,group_id)")
             counts=dict.fromkeys(STATES,0);by_rule={rid:dict.fromkeys(STATES,0) for rid in RULES}
             for rid,status,n in db.execute("SELECT rule_id,status,COUNT(*) FROM result GROUP BY rule_id,status"):
                 counts[status]+=n;by_rule[rid][status]=n
@@ -233,6 +235,41 @@ def link_target_review(workspace,analysis_id,*,limit=500):
             "basis":"unknown_link_target_without_final_http"}
 
 
+_SEARCH_INDEX_COLUMNS=("status","id","url","target","rule_id","severity","group_id")
+_GROUP_INDEX_COLUMNS=("group_id","status","id")
+
+
+def _has_read_index(db,name,columns):
+    # Names are internal constants, not request parameters. Old immutable
+    # indices remain usable without any migration or write.
+    if name not in {"result_search_cover","result_group"}:
+        raise ValueError("unsupported finding index")
+    found=next((r for r in db.execute("PRAGMA index_list(result)") if r["name"]==name),None)
+    return (found is not None and not found["partial"]
+            and tuple(r["name"] for r in db.execute("PRAGMA index_info("+name+")"))==columns)
+
+
+def _legacy_result_rows(db,clauses,params,limit):
+    return db.execute(f"""SELECT r.*,w.state AS workflow_state,w.note AS workflow_note,
+                   w.updated AS workflow_updated FROM result r {_WORKFLOW_JOIN}
+                   WHERE {' AND '.join(clauses)} ORDER BY r.id LIMIT ?""",(*params,limit+1)).fetchall()
+
+
+def _covered_result_rows(db,clauses,params,limit,workflow_state):
+    # The optional workflow condition is inside ID selection, never applied
+    # after LIMIT. Retrieve JSON/evidence and workflow details only for the
+    # selected bounded IDs. One SQL statement shares one read snapshot.
+    join=_WORKFLOW_JOIN if workflow_state is not None else ""
+    selected_params=params if workflow_state is not None else params[1:]
+    return db.execute(f"""WITH selected AS MATERIALIZED (
+                   SELECT r.id FROM result r INDEXED BY result_search_cover {join}
+                   WHERE {' AND '.join(clauses)} ORDER BY r.id LIMIT ?)
+                   SELECT r.*,w.state AS workflow_state,w.note AS workflow_note,
+                   w.updated AS workflow_updated FROM selected s CROSS JOIN result r
+                   ON r.id=s.id {_WORKFLOW_JOIN} ORDER BY r.id""",
+                   (*selected_params,limit+1,params[0])).fetchall()
+
+
 def results(workspace,analysis_id,*,status="FAIL",rule_id=None,severity=None,query="",after_id="",limit=100,group_id=None,workflow_state=None,category=None):
     if (status not in {*STATES,"all"} or severity not in {None,*SEVERITIES}
             or rule_id not in {None,*RULES} or workflow_state not in {None,*WORKFLOW_STATES}
@@ -259,9 +296,10 @@ def results(workspace,analysis_id,*,status="FAIL",rule_id=None,severity=None,que
     if workflow_state is not None:
         clauses.append(_WORKFLOW_STATE+"=?");params.append(workflow_state)
     with open_workflow_index(workspace,path) as db:
-        rows=db.execute(f"""SELECT r.*,w.state AS workflow_state,w.note AS workflow_note,
-                      w.updated AS workflow_updated FROM result r {_WORKFLOW_JOIN}
-                      WHERE {' AND '.join(clauses)} ORDER BY r.id LIMIT ?""",(*params,limit+1)).fetchall()
+        if query and _has_read_index(db,"result_search_cover",_SEARCH_INDEX_COLUMNS):
+            rows=_covered_result_rows(db,clauses,params,limit,workflow_state)
+        else:
+            rows=_legacy_result_rows(db,clauses,params,limit)
         items=[]
         for raw in rows[:limit]:
             row=_decode(raw)
@@ -285,12 +323,27 @@ def groups(workspace,analysis_id,*,rule_id=None,after_id="",limit=100,category=N
         clauses.append("rule_id IN ("+",".join("?" for _ in identifiers)+")")
         params.extend(identifiers)
     with open_index(path) as db,bounded_query(db):
-        rows=db.execute(f"""SELECT group_id,rule_id,MAX(target) AS target,COUNT(*) AS findings,
-                     COUNT(DISTINCT url) AS urls,
-                     MAX(CASE severity WHEN 'high' THEN 3 WHEN 'medium' THEN 2 WHEN 'low' THEN 1 ELSE 0 END) AS rank
-                     FROM result WHERE {' AND '.join(clauses)}
-                     GROUP BY group_id,rule_id ORDER BY group_id LIMIT ?""",
-                     (*params,limit+1)).fetchall()
+        if rule_id is None and category is None and _has_read_index(db,"result_group",_GROUP_INDEX_COLUMNS):
+            # For the unfiltered view the first limit+1 distinct group IDs
+            # suffice for the first limit+1 group/rule rows. Aggregate every
+            # matching FAIL within those groups, not a prefix of their rows.
+            rows=db.execute("""WITH selected AS MATERIALIZED (
+                         SELECT DISTINCT group_id FROM result INDEXED BY result_group
+                         WHERE group_id>? AND status='FAIL' ORDER BY group_id LIMIT ?)
+                         SELECT r.group_id,r.rule_id,MAX(r.target) AS target,COUNT(*) AS findings,
+                         COUNT(DISTINCT r.url) AS urls,
+                         MAX(CASE r.severity WHEN 'high' THEN 3 WHEN 'medium' THEN 2 WHEN 'low' THEN 1 ELSE 0 END) AS rank
+                         FROM selected g CROSS JOIN result r INDEXED BY result_group
+                         ON r.group_id=g.group_id AND r.status='FAIL'
+                         GROUP BY r.group_id,r.rule_id ORDER BY r.group_id LIMIT ?""",
+                         (after_id,limit+1,limit+1)).fetchall()
+        else:
+            rows=db.execute(f"""SELECT group_id,rule_id,MAX(target) AS target,COUNT(*) AS findings,
+                         COUNT(DISTINCT url) AS urls,
+                         MAX(CASE severity WHEN 'high' THEN 3 WHEN 'medium' THEN 2 WHEN 'low' THEN 1 ELSE 0 END) AS rank
+                         FROM result WHERE {' AND '.join(clauses)}
+                         GROUP BY group_id,rule_id ORDER BY group_id LIMIT ?""",
+                         (*params,limit+1)).fetchall()
         items=[{**dict(r),"severity":("info","low","medium","high")[r["rank"]]} for r in rows[:limit]]
     return {"items":items,"has_more":len(rows)>limit,"next_after_id":items[-1]["group_id"] if items else after_id}
 

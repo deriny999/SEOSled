@@ -162,3 +162,17 @@ integration. Remaining large finding/search/groups and
 historical export retrieval are not yet accepted. P2 real
 permitted filtered merchant gate remains open. No operator
 installation or stable-release change.
+
+## Final native Dev.34 acceptance
+
+PR #116 integrated 16329c0faed12fa0b9e9de831bd12bc6904f0a4a.
+Exact-head CI 47823716161 and integrated main CI 47848159710
+passed Windows/Linux. Clean installed archive 05ccd06ce2c317804f060a66f0f06a188e937aa2c02447166969e2ad1467f218.
+Same-engine upgrade preserved original snapshots, analyses,
+comparison and workflow; paused job resumed and three queued
+jobs finished. Fresh static and JavaScript fixture, six exports,
+launcher and local API safety checks passed. Installed large
+overview results matched the independent prototype; median
+3.037 ms with the original workflow, 3.106 ms with scratch
+decisions. Installed receipt d5838c9cfa45fce033dc1a5f00713315a81a0d245956f40497d724bd6b56b0f3.
+See [completed large read investigation and Dev.35 candidate](p3-large-search-groups-dev35-06.md).
