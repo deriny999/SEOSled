@@ -60,13 +60,30 @@ jobs:
           done
           # Tighten only the trusted package path; do not recursively chmod /opt.
           sudo chmod go-w /opt /opt/google /opt/google/chrome
-          sudo apt-get update
+          # The previous hosted image had no downloadable Chrome package.
+          # Scope the official signing key to Google's repository only.
+          # https://www.google.com/linuxrepositories/ (active primary key)
+          keyhome="$(mktemp -d)"
+          trap 'rm -rf "$keyhome"' EXIT
+          chmod 700 "$keyhome"
+          curl --proto '=https' --tlsv1.2 --fail --silent --show-error \
+            --max-time 45 -o "$keyhome/google.asc" https://dl.google.com/linux/linux_signing_key.pub
+          gpg --batch --homedir "$keyhome" --import "$keyhome/google.asc"
+          fingerprint=EB4C1BFD4F042F6DDDCCEC917721F63BD38B4796
+          actual="$(gpg --batch --homedir "$keyhome" --with-colons --fingerprint "$fingerprint" | awk -F: '$1=="fpr"{print $10;exit}')"
+          test "$actual" = "$fingerprint"
+          gpg --batch --homedir "$keyhome" --export "$fingerprint" > "$keyhome/google.gpg"
+          test -s "$keyhome/google.gpg"
+          sudo install -m 0644 "$keyhome/google.gpg" /usr/share/keyrings/seosled-google-chrome.gpg
+          printf '%s\n' 'deb [arch=amd64 signed-by=/usr/share/keyrings/seosled-google-chrome.gpg] https://dl.google.com/linux/chrome/deb/ stable main' | sudo tee /etc/apt/sources.list.d/seosled-chrome.list >/dev/null
+          sudo apt-get update -o Acquire::Retries=0
           apt-cache policy google-chrome-stable
-          # Existing configured APT repositories only. No new keys, no
-          # unverified .deb, no --allow-unauthenticated or policy relaxation.
+          apt-cache policy google-chrome-stable | grep -F 'https://dl.google.com/linux/chrome/deb'
           sudo apt-get install --reinstall -y --no-install-recommends google-chrome-stable
           dpkg-query -S /opt/google/chrome/chrome
-          test -z "$(sudo dpkg --verify google-chrome-stable)"
+          verification="$(sudo dpkg --verify google-chrome-stable)"
+          printf '%s\n' "$verification"
+          test -z "$verification"
           for p in /opt /opt/google /opt/google/chrome /opt/google/chrome/chrome; do
             stat -c 'after %a %u:%g %n' "$p"
           done
