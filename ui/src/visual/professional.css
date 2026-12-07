@@ -132,6 +132,7 @@ footer{color:#586780}
 .pro-graph-node:focus-visible>circle{stroke:#f3c857;stroke-width:5px}
 .pro-graph-detail{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:15px;margin-top:15px}
 .pro-graph-detail>div{min-width:0}
+.pro-graph-detail-heading:focus-visible{outline:2px solid #7566d8;outline-offset:3px;border-radius:2px}
 .pro-graph-example{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;padding:9px;border:1px solid var(--pro-line);border-radius:8px;color:var(--pro-ink);background:var(--pro-panel);text-align:left;margin:5px 0}
 .pro-graph-example:hover{background:var(--pro-selected)}
 .pro-graph-example span{overflow-wrap:anywhere;min-width:0}.pro-graph-example small{display:block;color:var(--pro-muted);margin-top:3px}.pro-graph-example svg{flex-shrink:0}
