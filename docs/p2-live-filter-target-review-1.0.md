@@ -1,0 +1,57 @@
+# P2 - candidate review for the remaining filtered-commerce gate
+
+Read-only source/documentation review, 2026-12-07. No new automated
+origin collection, no production engine/policy changes. The accepted
+historical merchant facet corpus remains valuable source evidence;
+it does not establish live filter behavior.
+
+## Agenty: supplemental client-side interaction witness
+
+The existing approved Scraping Sandbox is explicitly designed for
+scraping/browser testing (https://scrapingsandbox.com/).
+Pinned public source commit db031e8d9f3560b8391e48e5df8321cd9194c692:
+https://github.com/Agenty/scrapingsandbox/blob/db031e8d9f3560b8391e48e5df8321cd9194c692/src/components/ProductList.tsx
+and
+https://github.com/Agenty/scrapingsandbox/blob/db031e8d9f3560b8391e48e5df8321cd9194c692/src/components/Pagination.tsx .
+The listing uses a local product array, useState/useMemo, category
+and search predicates, sort order and 24-item pagination. State
+changes are not retrieval URL changes. This is a useful independent
+interaction/visible-link control, not a set of separate crawlable
+facet URLs. Do not inflate URL counts by counting UI states as pages.
+The published source README sets a shared-service request-rate limit:
+https://github.com/Agenty/scrapingsandbox/blob/db031e8d9f3560b8391e48e5df8321cd9194c692/README.md .
+Respect the existing slower pacing and fresh robots before any
+new approved capture. Do not test rate-limit/form/checkout flows.
+
+## Spree: candidate for URL-state and modern storefront architecture
+
+The earlier operator-approved isolated local Spree environment
+remains a potential complementary fixture. Official storefront
+source commit 510a4935666cbfb8c775d51c6c705e65ca363a02:
+https://github.com/spree/storefront/blob/510a4935666cbfb8c775d51c6c705e65ca363a02/src/lib/utils/listing-search-params.ts
+describes URL-based query/filter/sort state (including repeated
+options) and ephemeral infinite-scroll pagination.
+https://github.com/spree/storefront/blob/510a4935666cbfb8c775d51c6c705e65ca363a02/src/app/robots.ts
+defines public source robots rules restricting certain query
+patterns and account/cart/checkout routes. This source review is
+not a verified deployed robots response, and it is not permission
+to fetch alternative query spellings around those restrictions.
+Live demo robots could not be verified through the research browser.
+No live facet request was admitted. Prefer the already authorized
+isolated local setup or a separately verified permitted read-only
+target; do not relax the crawler's SSRF or origin policy.
+
+## Admission criteria
+
+Review fresh effective robots and published access terms, identify
+actual ordinary category/product URL identities and explicit
+supported filter states, and verify nonempty and empty-listing
+witnesses in bounded same-response source and independent DOM
+comparisons. Include canonical/directive behavior, ordered repeated
+parameters, product-link occurrence sets, navigation depth and
+unobserved targets. Separate URL-based facets from ephemeral UI
+states. No unbounded expansion, account/cart/search acquisition,
+payments, external assets or automated live capture without its
+own approved scope. Retain the original archive/JS evidence.
+This checkpoint does not satisfy the remaining real production
+filtered-commerce gate.

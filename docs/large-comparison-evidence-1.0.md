@@ -45,3 +45,13 @@ Reproduction: `python -B experiments/complex_js_acceptance.py --pages 200 --outp
 ## Remaining expanded gate
 
 Large genuinely varied real sites (CMS/editorial, commerce filters and JS-heavy applications) require confirmed approved targets or appropriate real archived HTTP corpora. The public sandbox and deterministic fixture are necessary but not sufficient. Compare per-template field and rule outcomes, graph scope and unknown evidence; do not advertise arbitrary all-site accuracy. The independent Scrapy result is not a Screaming Frog comparison.
+
+## Follow-up status
+
+The public catalog collection described above subsequently completed
+with all 1195 observed HTML pages; see [real corpus acceptance](real-corpus-acceptance-1.0.md).
+The two over-limit archive documents were accepted with the explicit
+[8 MiB static profile](large-documents-06.md), not by changing the
+default 2 MiB cap. See the [consolidated P2 evidence register](p2-acceptance-register-1.0.md)
+for current provenance, accepted scope and remaining gates. The
+historical fixture results and timings above are unchanged.

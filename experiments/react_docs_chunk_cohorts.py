@@ -87,7 +87,7 @@ def partition(rows,excluded):
             "previously_diagnosed":len(excluded),"excluded_pages":sorted(excluded),
             "remaining":len(remaining),"cohorts":groups}
 
-def prepare(root,through):
+def prepare_inputs(root,through):
     root=Path(root).resolve()
     plan,records,kinds=expanded.browser_inputs(root,through)
     more,old_pages,full_kinds,_,old_plan=diag.load(root,diag.destination(root),new.EXTENSION_SHA)
@@ -110,11 +110,17 @@ def prepare(root,through):
             rows.append((u,row,group["reference_sha256"]))
     summary=partition(rows,excluded)
     require(summary["observed"]==plan["pages"],"original reference coverage")
-    return {"schema":"react-docs-sealed-chunk-cohorts-v1","engine":VERSION,"through":through,
+    result={"schema":"react-docs-sealed-chunk-cohorts-v1","engine":VERSION,"through":through,
             "source_union_sha256":plan["union_sha256"],"original_plan_sha256":digest(encoded(plan)),
             "extension_manifest_sha256":new.EXTENSION_SHA,"prior_summary_sha256":ANCHORS,
             "assets":21,"max_cohort":MAX_COHORT,**summary,
             "network_requests":0,"browser_runs":0,"accepted_diagnostic":False}
+    prior={u:row for u,row,_ in rows if u not in excluded and row["errors"]}
+    require(set(prior)=={u for g in result["cohorts"] for u in g["pages"]},"remaining reference population")
+    return result,{**records,**{u:more[u] for u in diag.EXTRAS}},full_kinds,prior
+
+def prepare(root,through):
+    return prepare_inputs(root,through)[0]
 
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)

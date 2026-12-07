@@ -48,9 +48,19 @@ def prepare(root,through):
     return result,records,full_kinds,prior
 
 def run(root,through,out,version):
+    return run_prepared(*prepare(root,through),out,version)
+
+def run_prepared(plan,records,kinds,prior,out,version):
+    """Execute an already reviewed offline cohort, preserving old receipt format."""
     from experiments.vendure_dev29_text_review import field_state
-    require(sys.version_info[:2]==((3,14) if version=="py314" else (3,11)),"actual interpreter")
-    plan,records,kinds,prior=prepare(root,through)
+    require(version in expanded.VERSIONS and sys.version_info[:2]==((3,14) if version=="py314" else (3,11)),"actual interpreter")
+    through=plan["through"]
+    pages=plan["pages"]
+    require(0<len(pages)<=20 and len(pages)==len(set(pages)) and set(prior)==set(pages)
+            and len(kinds)==21 and set(diag.EXTRAS)<=set(kinds)
+            and set(pages)|set(kinds)<=set(records),"prepared diagnostic population")
+    require(plan["engine"]==VERSION and plan["assets"]==21 and plan["network_requests"]==0
+            and plan["extension_manifest_sha256"]==EXTENSION_SHA,"prepared diagnostic identity")
     out.mkdir(parents=True,exist_ok=False);expanded.write(out/"plan.json",plan)
     counts=Counter();states=Counter();new_errors=Counter();blocked=Counter();durable=Counter();diff=[];receipts=[]
     pages=plan["pages"]
@@ -87,6 +97,7 @@ def run(root,through,out,version):
         "accepted_partial_scope":accepted,"full_dom_claim":False,"network_requests":0}
     expanded.write(out/"summary.json",result);print(json.dumps(result),flush=True)
     require(accepted,"chunk diagnostic discrepancy requires arbitration")
+    return result
 
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__);p.add_argument("--root",type=Path,required=True)
