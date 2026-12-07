@@ -145,3 +145,7 @@ the unchanged exact owner-batch assertion rejects it on both versions.
 No runtime, timeout, security, schema, engine or package behavior change.
 Retain the historical failure; exact-head CI of the test-only correction
 is required before merging the register. No operator data touched.
+
+## Final causal test acceptance
+
+Exact-head CI 47908321943 PASS on both platforms, 859 discovered tests each (Windows 97 intentional skips, Linux 135). PR #123 merged 975a6e4b; integrated-main CI 47911817576 PASS. P3 measured scope accepted. See [supplemental public dynamic practice evidence](p2-shopforge-dynamic-dev29-1.0.md); remaining P2 production scope not waived.

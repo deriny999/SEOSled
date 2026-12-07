@@ -180,3 +180,7 @@ for actual ScrapeBench extraction, rejected Vormod facet scope and
 accepted Kurodyne live category/pagination source evidence.
 No permitted representative multi-parameter population or complete
 live JavaScript behavior established; no more repeated static cohorts.
+
+## Itch.io and public practice supplement
+
+Real marketplace itch.io returned HTTP 403 on actual fresh robots admission; all six planned browse paths unattempted. No retry or bypass. The explicitly invited Scrapify/ShopForge practice lab passed bounded offline source/DOM and independent interactive filter checks; [evidence](p2-shopforge-dynamic-dev29-1.0.md). Keep the production multi-facet/real-site JS scope open.
