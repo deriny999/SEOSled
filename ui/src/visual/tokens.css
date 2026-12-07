@@ -11,7 +11,7 @@
  --canvas:var(--pro-bg);--surface:var(--pro-panel);--ink:var(--pro-ink);
  --border:var(--pro-line);--muted:var(--pro-muted);--subtle:var(--pro-soft);--focus:var(--pro-focus);
  --nexus-canvas:var(--canvas);--nexus-surface:var(--surface);--nexus-ink:var(--ink);
- --nexus-muted:var(--muted);--nexus-line:var(--border);--nexus-dark:#202947;
+ --nexus-muted:var(--muted);--nexus-line:var(--border);--nexus-dark:#202947;--pro-hero-muted:#b6c7d8;
  --nexus-accent:#52e2bc;--nexus-amber:#efb860;--nexus-fail:#ce5263;--nexus-radius:var(--radius);
  font-family:"Segoe UI",system-ui,-apple-system,sans-serif;font-size:14px;font-synthesis:none;
  letter-spacing:.005em;color:var(--ink);background:var(--canvas);

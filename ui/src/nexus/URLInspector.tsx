@@ -106,7 +106,7 @@ export function URLInspector({detail}:{detail:unknown}) {
       {e.decision&&<p className="nexus-note">Стратегия: {e.decision.strategy==="adaptive"?"выборочный DOM":"полный DOM"} · {e.decision.action==="source_only"?"сохранён исходный HTML без запуска браузера":"назначен запуск браузера"} ({e.decision.reason}).</p>}
       {(e.source||e.dom)&&<>
         <h4>Исходный HTML и наблюдаемый DOM</h4>
-        <div className="table-wrap" tabIndex={0} aria-label="SEO evidence table"><table className="nexus-evidence-table">
+        <div className="table-wrap" role="region" tabIndex={0} aria-label="Таблица SEO-доказательств"><table className="nexus-evidence-table">
           <thead><tr><th>Поле</th><th>Исходный HTML</th><th>Изолированный DOM</th><th>Изменение</th><th>Основание наблюдения</th></tr></thead>
           <tbody>{fields.map(([key,label])=><tr key={key}>
             <th scope="row">{label}</th>
@@ -118,7 +118,7 @@ export function URLInspector({detail}:{detail:unknown}) {
           {agents.map(agent=><tr key={"agent-"+agent}><th scope="row">noindex · {agent}</th><td><Values value={e.source?.fields.noindex?.[agent]}/></td><td><Values value={e.dom?.fields.noindex?.[agent]}/></td><td>—</td><td>{e.dom&&e.render_status==="partial"?"Частичный DOM; отсутствие директивы не подтверждено":"Сохранённое наблюдение"}</td></tr>)}</tbody>
         </table></div>
       </>}
-      {!!e.blocked_navigation?.length&&<><h4>Заблокированные переходы</h4><p className="nexus-note">Зафиксированные браузером попытки. Не подтверждают HTTP-редирект или доступность цели.</p><div className="table-wrap" tabIndex={0} aria-label="SEO evidence table"><table><thead><tr><th>Фрейм</th><th>Запрошенный URL</th></tr></thead><tbody>{e.blocked_navigation.map((x,i)=><tr key={i}><td>{local(x.frame)}</td><td className="url">{x.url}</td></tr>)}</tbody></table></div></>}
+      {!!e.blocked_navigation?.length&&<><h4>Заблокированные переходы</h4><p className="nexus-note">Зафиксированные браузером попытки. Не подтверждают HTTP-редирект или доступность цели.</p><div className="table-wrap" role="region" tabIndex={0} aria-label="Таблица заблокированных переходов"><table><thead><tr><th>Фрейм</th><th>Запрошенный URL</th></tr></thead><tbody>{e.blocked_navigation.map((x,i)=><tr key={i}><td>{local(x.frame)}</td><td className="url">{x.url}</td></tr>)}</tbody></table></div></>}
       {e.render_status!=="not_run"&&<><h4>Диагностика зависимостей</h4><div className="nexus-diagnostic-grid">
         <Counts title={e.replay_recovery?"Блокировки сохранённого промежуточного прохода":"Блокировки в финальном replay"} values={e.diagnostics.blocked_types}/>
         <Counts title="Причины отказа в загрузке" values={e.diagnostics.denied_reasons}/>

@@ -201,3 +201,5 @@ footer{color:#586780}
 }
 
 #result-sessions > .table-wrap:focus-visible{outline:2px solid var(--pro-focus);outline-offset:2px}
+
+.pro-graph-canvas[role=region]:focus-visible,.pro-graph-detail [role=region].table-wrap:focus-visible,.nexus-inspector [role=region].table-wrap:focus-visible{outline:2px solid var(--pro-focus);outline-offset:2px}

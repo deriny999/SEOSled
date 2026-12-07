@@ -20,7 +20,13 @@ class UIQualityMatrixTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             base=Path(folder)
             prepare(SOURCE,base/"data")
-            result=run(SOURCE,base/"data",_AXE,base/"receipt.json")
+            result=run(SOURCE,base/"data",_AXE,base/"receipt.json",capture_incomplete=True,require_regions=True)
             require_clean(result)
+            from experiments.ui_incomplete_contrast import analyze
+            extra=analyze(result)
+            self.assertEqual(extra["aria_occurrences"],0)
+            self.assertGreater(extra["gradient_total"],0)
+            self.assertEqual(extra["gradient"],{"bound_pass":extra["gradient_total"]})
+            self.assertEqual(sum(len(r.get("named_regions",[])) for r in result["rows"]),16)
 
 if __name__=="__main__":unittest.main()
