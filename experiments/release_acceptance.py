@@ -236,7 +236,8 @@ def verify_launcher(base,install):
             assert client.get(local+"/api/projects",headers=auth).json()==[]
         errors=[]
         with sync_playwright() as pw:
-            browser=pw.chromium.launch(executable_path=_browser_executable(None),headless=True)
+            browser=pw.chromium.launch(executable_path=_browser_executable(None),headless=True,
+                                       chromium_sandbox=(sys.platform=="linux" and os.environ.get("SEOSLED_LINUX_CHROME")=="1"))
             ctx=browser.new_context(viewport={"width":1440,"height":900})
             ctx.route("**/*",lambda r:r.continue_() if r.request.url.startswith(local+"/") else r.abort())
             page=ctx.new_page();page.on("pageerror",lambda e:errors.append(str(e)))

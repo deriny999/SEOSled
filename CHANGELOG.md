@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.0-dev.37 (application candidate; engine 0.6.0-dev.29)
+
+- Optional Linux system Chrome selection at a fixed trusted package path. Preserve the existing browser choice by default, explicit CLI override, sandbox, offline proxy and durable crawl contracts. Reject untrusted system paths; no global policy changes or automatic insecure retry.
+
 ## 0.6.0-dev.36 (application candidate; engine 0.6.0-dev.29)
 
 - For explicit non-open finding workflow states, start bounded result selection from current site-local decisions and join immutable finding identities and matching rule versions. Preserve all search/filter/cursor semantics and existing index compatibility. Open findings keep the existing path; no schema, engine, network or timeout change.
