@@ -76,9 +76,17 @@ jobs:
                       print(json.dumps(row),flush=True)
                       continue
                   path=path.resolve()
+                  members=[]
                   for member in (path,*path.parents):
                       info=member.stat()
-                      assert info.st_uid==0 and not info.st_mode & (stat.S_IWGRP|stat.S_IWOTH),str(member)
+                      members.append({"path":str(member),"uid":info.st_uid,"gid":info.st_gid,"mode":oct(stat.S_IMODE(info.st_mode)),
+                                      "trusted":info.st_uid==0 and not bool(info.st_mode & (stat.S_IWGRP|stat.S_IWOTH))})
+                  row["ownership"]=members
+                  if not all(m["trusted"] for m in members):
+                      row["state"]="untrusted_host_path"
+                      result.append(row)
+                      print(json.dumps(row),flush=True)
+                      continue
                   exe=str(path)
               t=time.monotonic()
               try:
