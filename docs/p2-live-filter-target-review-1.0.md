@@ -172,3 +172,36 @@ Body SHA-256 2124104bef7660d969e4d76d08c634fe531f5bdac0fc6d25275196e5129ec395;
 manifest de3bb5970c8b2ad46f1f61fa41f40f5a3b335387d653de75a52b31682759cc0f.
 No retry, alternate access, form submission, or query enumeration.
 No catalogue admission or new P2 coverage. PR #117 comment 7487616462.
+
+## Completed local interaction witness and narrowed next gate
+
+[Actual pinned Agenty interaction](p2-agenty-local-interaction-dev29-1.0.md):
+142 browser states, 3065 product occurrences and 3775 DOM internal
+anchors, all exact. Five complete 500-product sort populations,
+all 15 categories, search, combination and empty controls.
+Same retrieval URL throughout; native no-click root exposes only
+24 products. No public-origin requests or live merchant claim.
+
+Additional candidate screen: Blackwell's and National Academies
+published terms expressly prohibit the relevant automated access
+without permission. Exclude from automated collection.
+https://blackwells.zendesk.com/hc/en-gb/articles/30579170096796-Blackwell-s-Website-Terms
+https://www.nationalacademies.org/terms-of-use
+Pressbooks Directory documents rich real multi-facet and shared
+query behavior but is a free-book metadata directory, not a
+merchant. Robots could not be verified by the research browser.
+No automated project request admitted.
+https://pressbooks.pub/guide/chapter/find-books-on-the-pressbooks-directory/
+https://pressbooks.directory/
+Heliaco is an actual print merchant; first-party visible collections
+and multilingual catalogue are promising, but crawlable live
+filter variants and current robots not verified. Do not turn
+distinct curated collections into observed filter interactions.
+https://heliaco.es/en/policies/terms-of-service
+https://heliaco.es/en/collections/all
+The Windows host has Node 24 but no Docker executable; avoid
+bootstrapping an additional full Spree stack solely to repeat
+already accepted lab scope. No new production target admitted in
+this checkpoint. The remaining merchant gate needs an actually
+authorized representative live facet scope, or an explicit
+operator-approved revision to the acceptance criterion.

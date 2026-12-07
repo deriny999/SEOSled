@@ -104,3 +104,10 @@ gate stays open; independent P3 checks may continue.
 [GPO Bookstore candidate](p2-live-filter-target-review-1.0.md#gpo-bookstore-observed-access-halt):
 actual first robots HTTP 403; four reviewed ordinary listings
 unattempted. No live catalogue acceptance, retry or bypass.
+
+[Actual local Agenty listing interaction](p2-agenty-local-interaction-dev29-1.0.md):
+142 states of one original Next.js retrieval URL, 2500 full-sort
+product witnesses, 3065 card/3775 DOM anchor occurrences, seven
+families per DOM/source, four equal offline receipts. Native
+no-interaction root retains 24 product links. No public origin
+traffic or new merchant corpus. P2 live filtered-commerce open.
