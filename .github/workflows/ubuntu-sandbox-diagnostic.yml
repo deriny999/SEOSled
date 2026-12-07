@@ -9,7 +9,7 @@ permissions:
 jobs:
   protected-browser:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -46,6 +46,30 @@ jobs:
           python -m zipfile -e "$root/release.zip" "$root/extract"
           python -B "$root/extract/install_release.py" --destination "$root/install"
           "$root/install/venv/bin/python" -m playwright install --with-deps chromium
+      - name: Prepare verified system Chrome on disposable hosted runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          # This job runs exclusively on a new GitHub-hosted VM.
+          # Do not touch AppArmor, sysctl or browser sandbox settings.
+          test "${RUNNER_ENVIRONMENT:-}" = github-hosted
+          for p in /opt /opt/google /opt/google/chrome; do
+            test -d "$p" && test ! -L "$p"
+            test "$(stat -c %u "$p")" = 0
+            stat -c 'before %a %u:%g %n' "$p"
+          done
+          # Tighten only the trusted package path; do not recursively chmod /opt.
+          sudo chmod go-w /opt /opt/google /opt/google/chrome
+          sudo apt-get update
+          apt-cache policy google-chrome-stable
+          # Existing configured APT repositories only. No new keys, no
+          # unverified .deb, no --allow-unauthenticated or policy relaxation.
+          sudo apt-get install --reinstall -y --no-install-recommends google-chrome-stable
+          dpkg-query -S /opt/google/chrome/chrome
+          test -z "$(sudo dpkg --verify google-chrome-stable)"
+          for p in /opt /opt/google /opt/google/chrome /opt/google/chrome/chrome; do
+            stat -c 'after %a %u:%g %n' "$p"
+          done
       - name: Compare unchanged protected default and system Chrome
         shell: bash
         run: |
