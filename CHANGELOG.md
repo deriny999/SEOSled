@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.0-dev.36 (application candidate; engine 0.6.0-dev.29)
+
+- For explicit non-open finding workflow states, start bounded result selection from current site-local decisions and join immutable finding identities and matching rule versions. Preserve all search/filter/cursor semantics and existing index compatibility. Open findings keep the existing path; no schema, engine, network or timeout change.
+
 ## 0.6.0-dev.35
 
 - Application-only large-index reading: use a covering search index for newly constructed finding indexes and fetch evidence only for the selected result IDs; aggregate the selected groups before paging in the unfiltered group view. Existing immutable indexes are not migrated. Their original bounded substring query remains available when the new index is absent.

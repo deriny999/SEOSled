@@ -10,7 +10,8 @@ class ReadPathTests(unittest.TestCase):
     setUp=IssueOverviewTests.setUp
 
     def exact(self,fn,**kwargs):
-        with patch.object(f,"_has_read_index",return_value=False):
+        with patch.object(f,"_has_read_index",return_value=False), \
+             patch.object(f,"_decided_result_rows",side_effect=f._legacy_result_rows):
             return fn(self.ws,self.a["id"],**kwargs)
 
     def test_covering_search_parity_all_filters_and_cursors(self):
@@ -42,6 +43,59 @@ class ReadPathTests(unittest.TestCase):
                     self.assertEqual(actual,expected)
                     if not actual["has_more"]:break
                     after=actual["next_after_id"]
+
+    def test_decided_workflow_matches_left_join_with_old_and_new_indexes(self):
+        from test_workspace import OPTIONS
+        from workspace_app.catalog import sha256
+        initial=f.results(self.ws,self.a["id"],status="FAIL",limit=100)["items"]
+        self.assertGreaterEqual(len(initial),6)
+        chosen=initial[:6]
+        for row,state in zip(chosen,("accepted","accepted","in_progress","excluded","accepted","open")):
+            f.decision(self.ws,self.a["id"],row["id"],state,"Fixture reason "+state)
+        # Same finding in another site must not supply a workflow decision.
+        p=self.ws.create_project("Other project")
+        other=self.ws.create_site(p["id"],"Other site","https://other.fixture.test/",OPTIONS)
+        with self.ws.write() as db:
+            db.execute("UPDATE finding_workflow SET rule_version=rule_version+1 WHERE site_id=? AND finding_id=?",
+                       (self.site["id"],chosen[4]["id"]))
+            db.execute("""INSERT INTO finding_workflow(site_id,finding_id,rule_version,state,note,updated)
+                          VALUES(?,?,?,?,?,?)""",
+                       (other["id"],chosen[4]["id"],chosen[4]["rule_version"],"accepted","Foreign decision",1.0))
+        for phase in ("new","legacy"):
+            if phase=="legacy":
+                with closing(sqlite3.connect(self.path)) as db:
+                    db.execute("DROP INDEX result_search_cover");db.commit()
+            before=sha256(self.path)
+            opts=[{"workflow_state":state} for state in ("accepted","in_progress","excluded")]
+            opts += [{"workflow_state":state,"query":q} for state in ("accepted","in_progress","excluded")
+                     for q in ("FIXTURE.TEST","no-match-Z947")]
+            opts += [{"workflow_state":"accepted","query":"fixture","rule_id":chosen[0]["rule_id"]},
+                     {"workflow_state":"accepted","query":chosen[0]["url"].upper(),"severity":chosen[0]["severity"]},
+                     {"workflow_state":"accepted","group_id":chosen[0]["group_id"]},
+                     {"workflow_state":"accepted","category":f.RULES[chosen[0]["rule_id"]].category}]
+            for opt in opts:
+                after=""
+                seen=[]
+                for _ in range(10):
+                    args=opt|{"limit":1,"after_id":after}
+                    reference=self.exact(f.results,**args)
+                    with self.subTest(phase=phase,opt=opt,after=after), \
+                         patch.object(f,"_legacy_result_rows",side_effect=AssertionError("scan result table")), \
+                         patch.object(f,"_covered_result_rows",side_effect=AssertionError("scan search index")):
+                        actual=f.results(self.ws,self.a["id"],**args)
+                        self.assertEqual(actual,reference)
+                    seen.extend(row["id"] for row in actual["items"])
+                    if not actual["has_more"]:break
+                    after=actual["next_after_id"]
+                else:self.fail("pagination did not terminate")
+                self.assertEqual(len(seen),len(set(seen)))
+                self.assertNotIn(chosen[4]["id"],seen)
+            self.assertEqual(sha256(self.path),before)
+        # Unspecified/default-open states must retain LEFT JOIN semantics.
+        with patch.object(f,"_decided_result_rows",side_effect=AssertionError("open state lost")):
+            actual=f.results(self.ws,self.a["id"],workflow_state="open",limit=100)
+        self.assertIn(chosen[4]["id"],{r["id"] for r in actual["items"]})
+        self.assertIn(chosen[5]["id"],{r["id"] for r in actual["items"]})
 
     def test_groups_all_pages_and_filtered_fallback(self):
         after="";seen=[]
