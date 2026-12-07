@@ -86,3 +86,10 @@ No additional automated origin collection in this checkpoint.
 occurrences, all 32 facets including eight repeated-parameter
 combinations. Both receipts identical. This is offline observed
 local lab evidence, not a new live public-site comparison.
+
+[Open Book Publishers rate-halt](p2-obp-catalog-rate-halt-dev29-1.0.md):
+one actual robots HTTP 429, zero catalogue responses; original
+capture preserved. Native one-attempt offline regression passes
+on both interpreters: seven unobserved pending pages, no ready
+or complete report, equal durable projections. The candidate
+is not admitted for further collection; live merchant gate open.

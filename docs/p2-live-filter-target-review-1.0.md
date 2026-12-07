@@ -124,3 +124,17 @@ robots permission alone are insufficient. No SEOSled requests
 or user accounts, shopping actions or contact messages initiated.
 https://www.pixibeauty.com/robots.txt
 https://www.pixibeauty.com/pages/terms-conditions
+
+## Open Book Publishers rate-halt disposition
+
+A real open-metadata book publisher was identified with a
+multi-dimensional catalogue and sale of printed editions.
+Published website license and robots observation supported
+a small fixed seven-page preflight. The first actual honest-agent
+robots request returned HTTP 429; stopped before all seven pages,
+no retry or bypass. The actual preserved response also passes
+the native one-attempt fail-closed durable regression on both
+interpreters. [Evidence and limitations](p2-obp-catalog-rate-halt-dev29-1.0.md).
+Punctum Books is a separate candidate but its current robots and
+crawlable facet URL scope were not verified. Do not substitute
+either research-screening result for real filtered-page acceptance.
