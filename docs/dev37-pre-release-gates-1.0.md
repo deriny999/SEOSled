@@ -109,8 +109,8 @@ six exports, restore two runs/two analyses/one comparison, unchanged
 original, launcher/API guards and ten browser/selection tests PASS.
 Integrated ad0323d6 preflight jobs 146913880381 and 146913880517:
 standard installation fixes missing headless shell; protected capture,
-runtime, restore, exports and launcher PASS. Main core CI 47901020265
-pending at consolidation checkpoint.
+runtime, restore, exports and launcher PASS. Main core CI 47901020265: Linux PASS; Windows one failed timing-dependent
+Retry-After test (858 discovered, 97 skipped). See the causal review below.
 
 | Archive | SHA-256 |
 | --- | --- |
@@ -124,3 +124,24 @@ Intel unqualified. Stable release still gated by remaining P2 and
 any new release-blocking defect, final identity, exact clean release
 build, affected platform/upgrade/restore acceptance and verified
 publication. No operator installation changed.
+
+## Integrated Windows Retry-After causal review
+
+CI 47901020265, job 146919811966, failed only
+test_dependency_retry_after_blocks_main_queue_and_other_lanes (2 vs 1).
+Native controlled reproduction on unchanged runtime distinguishes two
+dependencies already reserved before the first known 429 from a second
+reservation attempted after the committed host backoff. Both observed
+orders satisfy existing owner/durability contracts. The old test assumed
+wall-clock pacing guaranteed a particular order. Replace that assumption
+with explicit page rendezvous, completion event and in-flight barrier.
+Four causal cases: 429/503, known completion/preexisting overlap. Check
+exact transport and durable reservations, no further dependency, pending
+third main task, persisted Retry-After, zero leased/unfinished requests.
+15 focused tests pass on each Python 3.14.7 and 3.11.9. Twenty repetitions
+of two tests each (80 status/order scenarios per interpreter) pass. An
+in-memory mutation deliberately removes the persisted host backoff;
+the unchanged exact owner-batch assertion rejects it on both versions.
+No runtime, timeout, security, schema, engine or package behavior change.
+Retain the historical failure; exact-head CI of the test-only correction
+is required before merging the register. No operator data touched.
