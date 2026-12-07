@@ -255,6 +255,19 @@ def _legacy_result_rows(db,clauses,params,limit):
                    WHERE {' AND '.join(clauses)} ORDER BY r.id LIMIT ?""",(*params,limit+1)).fetchall()
 
 
+def _decided_result_rows(db,clauses,params,limit):
+    # A non-open state requires an explicit current decision. Start from the
+    # site-local sparse workflow, not millions of immutable rule results.
+    # Same site, finding ID and rule version as the legacy LEFT JOIN. Keep
+    # every filter before LIMIT and the existing read deadline/transaction.
+    return db.execute(f"""SELECT r.*,w.state AS workflow_state,w.note AS workflow_note,
+                   w.updated AS workflow_updated
+                   FROM workflow_catalog.finding_workflow w CROSS JOIN result r
+                   ON r.id=w.finding_id AND r.rule_version=w.rule_version
+                   WHERE w.site_id=? AND {' AND '.join(clauses)}
+                   ORDER BY r.id LIMIT ?""",(*params,limit+1)).fetchall()
+
+
 def _covered_result_rows(db,clauses,params,limit,workflow_state):
     # The optional workflow condition is inside ID selection, never applied
     # after LIMIT. Retrieve JSON/evidence and workflow details only for the
@@ -296,7 +309,9 @@ def results(workspace,analysis_id,*,status="FAIL",rule_id=None,severity=None,que
     if workflow_state is not None:
         clauses.append(_WORKFLOW_STATE+"=?");params.append(workflow_state)
     with open_workflow_index(workspace,path) as db:
-        if query and _has_read_index(db,"result_search_cover",_SEARCH_INDEX_COLUMNS):
+        if workflow_state is not None and workflow_state!="open":
+            rows=_decided_result_rows(db,clauses,params,limit)
+        elif query and _has_read_index(db,"result_search_cover",_SEARCH_INDEX_COLUMNS):
             rows=_covered_result_rows(db,clauses,params,limit,workflow_state)
         else:
             rows=_legacy_result_rows(db,clauses,params,limit)
