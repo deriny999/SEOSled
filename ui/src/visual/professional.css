@@ -199,3 +199,5 @@ footer{color:#586780}
  .pro-data-grid .pro-fixed-grid td.url{position:static}
  .pro-data-grid .pro-fixed-grid thead th:nth-child(2){position:sticky;top:0;left:auto;z-index:3}
 }
+
+#result-sessions > .table-wrap:focus-visible{outline:2px solid var(--pro-focus);outline-offset:2px}

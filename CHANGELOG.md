@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0-dev.32
+
+- Application-only readability and keyboard corrections: Compare Studio panels, tiles and controls use semantic light/dark surface tokens; target URL and overview labels use theme-aware foregrounds. Session history table is a named keyboard-scrollable region.
+- Engine remains 0.6.0-dev.29. No analysis, saved evidence, database or network policy change.
+
 ## 0.6.0-dev.31
 
 - Application-only Site Graph selection correction: following a neighbor outside the cluster search reveals that cluster, preserves a consistent selected node/table row and focuses the new detail heading. A named detail region and live cluster-count status clarify the active view.
