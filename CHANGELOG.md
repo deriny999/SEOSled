@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0-dev.35
+
+- Application-only large-index reading: use a covering search index for newly constructed finding indexes and fetch evidence only for the selected result IDs; aggregate the selected groups before paging in the unfiltered group view. Existing immutable indexes are not migrated. Their original bounded substring query remains available when the new index is absent.
+- Engine remains 0.6.0-dev.29; existing read budgets, rules, workflow and response semantics preserved.
+
 ## 0.6.0-dev.34
 
 - Application-only findings overview optimization: validate saved immutable severity aggregates against published index/source identity, then overlay matching current workflow decisions instead of rescanning every failed result. Retain the bounded exact fallback for unavailable or inconsistent aggregate metadata.

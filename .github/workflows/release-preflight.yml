@@ -1,0 +1,56 @@
+name: SEOSled release platform preflight
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/release-preflight.yml'
+      - 'experiments/platform_release_preflight.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/seosled-preflight-browsers
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Build and install verified data-free archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/seosled-platform-preflight"
+          mkdir "$root"
+          python -B release_build.py --output "$root/release.zip"
+          python -m zipfile -e "$root/release.zip" "$root/extract"
+          python -B "$root/extract/install_release.py" --destination "$root/install"
+      - name: Install version-matched Chromium into isolated browser cache
+        shell: bash
+        run: |
+          set -euo pipefail
+          py="$RUNNER_TEMP/seosled-platform-preflight/install/venv/bin/python"
+          if [ "$RUNNER_OS" = Linux ]; then
+            "$py" -m playwright install --with-deps chromium --no-shell
+          else
+            "$py" -m playwright install chromium --no-shell
+          fi
+      - name: Actual installed runtime, backup restore and launcher
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/seosled-platform-preflight"
+          "$root/install/venv/bin/python" -B experiments/platform_release_preflight.py \
+            --install "$root/install" --base "$root/acceptance" --expected-commit "$(git rev-parse HEAD)"
+
