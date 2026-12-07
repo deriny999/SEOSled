@@ -93,3 +93,10 @@ capture preserved. Native one-attempt offline regression passes
 on both interpreters: seven unobserved pending pages, no ready
 or complete report, equal durable projections. The candidate
 is not admitted for further collection; live merchant gate open.
+
+[Pololu robots denial](p2-pololu-catalog-denial-dev29-1.0.md):
+one actual robots HTTP 200, four allowed and two denied fixed
+candidate URLs, no catalogue requests. Both actual native
+replays retain skipped/robots and all 18 selected findings
+UNKNOWN. Queue terminal, not ready for analysis. Live merchant
+gate stays open; independent P3 checks may continue.

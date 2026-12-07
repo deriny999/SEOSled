@@ -138,3 +138,17 @@ interpreters. [Evidence and limitations](p2-obp-catalog-rate-halt-dev29-1.0.md).
 Punctum Books is a separate candidate but its current robots and
 crawlable facet URL scope were not verified. Do not substitute
 either research-screening result for real filtered-page acceptance.
+
+## Pololu observed denial disposition
+
+The operator authorized bounded merchant candidate selection.
+Pololu's public product/category and comparison pages provide
+a relevant technical catalogue. Fresh actual robots HTTP 200
+explicitly denies /search; both policy implementations agree
+that two fixed comparison URLs are denied and four ordinary
+addresses allowed. Stop before any HTML acquisition, no bypass.
+[Actual policy and native denial review](p2-pololu-catalog-denial-dev29-1.0.md)
+passes on both interpreters with all 18 selected findings UNKNOWN
+for the two unobserved URLs. This does not establish live
+filtered-commerce acceptance. Continue independent P3 quality
+work in parallel, without declaring the P2 gate closed.
