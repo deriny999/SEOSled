@@ -123,3 +123,16 @@ New diagnostic execution is not yet accepted. No additional live
 requests are needed for it. No full hydration, whole-site,
 production filtered-commerce or stable-release claim.
 P2 remains open; app Dev.30 / engine Dev.29 unchanged.
+
+## Known-chunk diagnostic complete
+
+All 101 previously affected reference pages accounted for: 19 prior
+and 82 new in five actual paired cohorts; 593 original error events
+reconciled to zero known chunk errors in their expanded diagnostic
+references. The 82 new pages match 492 basic and 492 rendered-content
+checks per interpreter, 15692 equal DOM edges. Final read-only
+receipt reproduced byte-for-byte on both interpreters: 6bfa9991165872ec4ae54a0a72fe4ba8c7ca380d508a0617dab19f615ad58dcb.
+See [diagnostic execution and final receipt](react-docs-chunk-cohort-execution-1.0.md).
+All original and diagnostic native DOM captures remain partial;
+no full hydration or production release claim. PR #106 integrated
+2aff0ea, exact-head and integrated main CI PASS.

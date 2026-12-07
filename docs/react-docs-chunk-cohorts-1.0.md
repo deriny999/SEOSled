@@ -55,3 +55,14 @@ f8e4778b6887e92bde3311a28f4dbffb6b6d58dc77ddbfd4368c557194e62fbf.
 Execution is a separate offline diagnostic, not a completed result
 at this checkpoint. No new live requests or additional resource
 eligibility; no full hydration claim.
+
+## Final execution outcome
+
+The complete 101-page affected population is now accounted for:
+19 previously diagnosed and 82 new pages, all five cohorts paired.
+593 original known error events reconcile exactly to the prior 127
+and new 466; no known chunk error remains in those diagnostic
+reference runs. Final receipt 6bfa9991165872ec4ae54a0a72fe4ba8c7ca380d508a0617dab19f615ad58dcb, independently reproduced
+on both interpreters without new browser runs. See
+[execution acceptance](react-docs-chunk-cohort-execution-1.0.md).
+The original planning receipt remains immutable.
