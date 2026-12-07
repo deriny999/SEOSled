@@ -34,6 +34,7 @@ jobs:
           set -euo pipefail
           root="$RUNNER_TEMP/seosled-platform-preflight"
           mkdir "$root"
+          python -m pip install -c constraints-release.txt -r requirements-ui.txt -r requirements-render.txt
           python -B release_build.py --output "$root/release.zip"
           python -m zipfile -e "$root/release.zip" "$root/extract"
           python -B "$root/extract/install_release.py" --destination "$root/install"
