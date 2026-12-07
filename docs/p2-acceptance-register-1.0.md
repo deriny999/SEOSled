@@ -3,7 +3,7 @@
 Consolidation of existing verified evidence, not a new benchmark or
 a declaration of P2 closure. At this checkpoint PR #105 is integrated
 at fd1853dccbf91c57cb446451c913e69d1207b8f6; post-merge Windows/Linux
-CI 47700095910 PASS. Current accepted app Dev.34, engine Dev.29 (PR #116 integrated 16329c0; P2 scope unchanged). The approved
+CI 47700095910 PASS. Current accepted app Dev.35, engine Dev.29 (PR #117 integrated 1c22f8f; P2 scope unchanged). The approved
 [roadmap](roadmap-1.0.md) and [expanded plan](large-comparison-plan-1.0.md)
 remain controlling. Counts below identify distinct comparison
 populations, not an additive count of unique production URLs across
@@ -100,3 +100,7 @@ candidate URLs, no catalogue requests. Both actual native
 replays retain skipped/robots and all 18 selected findings
 UNKNOWN. Queue terminal, not ready for analysis. Live merchant
 gate stays open; independent P3 checks may continue.
+
+[GPO Bookstore candidate](p2-live-filter-target-review-1.0.md#gpo-bookstore-observed-access-halt):
+actual first robots HTTP 403; four reviewed ordinary listings
+unattempted. No live catalogue acceptance, retry or bypass.
