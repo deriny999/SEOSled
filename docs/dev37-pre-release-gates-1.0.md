@@ -161,3 +161,11 @@ archive members including Russian guide, merged build matches the
 accepted candidate member-for-member. No stable release or operator
 change. Remaining P2 server-dependent scope requires validation or
 explicit operator disposition.
+
+## 2026-12-08 final scope disposition
+
+PR #125 integrated 4f6804ac; exact-head CI 47919867388 PASS.
+Operator explicitly accepted preserving GET-only protected replay in
+1.0, deferring confirmed read-only POST feasibility to 1.1. P2
+closed for [agreed scope](release-scope-1.0.md). No further mandatory
+production POST/hydration test or unsafe policy relaxation.

@@ -1,7 +1,9 @@
 # P2 - evidence register and remaining release gates
 
-Consolidation of existing verified evidence, not a new benchmark or
-a declaration of P2 closure. At this checkpoint PR #105 is integrated
+Consolidation of existing verified evidence. The operator's 2026-12-08
+[1.0 scope decision](release-scope-1.0.md) closes P2 for the documented
+protected GET-only scope; the historical notes below retain their
+original checkpoint dispositions. At this checkpoint PR #105 is integrated
 at fd1853dccbf91c57cb446451c913e69d1207b8f6; post-merge Windows/Linux
 CI 47700095910 PASS. Current accepted app Dev.37, engine Dev.29 (PR #122 integrated ad0323d6). The approved
 [roadmap](roadmap-1.0.md) and [expanded plan](large-comparison-plan-1.0.md)
@@ -51,15 +53,14 @@ See [external comparator](external-comparison.md).
    reconciles all 593 original known chunk errors. Remaining
    partial resource coverage is not complete hydration.
    No new network requests or re-capture of accepted pages.
-3. **Separate remaining P2 gate:** representative authorized live
-   filtered-commerce behavior and broader real-site JS completeness.
-   Archived facet/source checks are accepted evidence for their
-   scope, not proof of live filter interaction. Prior denied robots
-   paths remain denied. First identify a genuinely permitted bounded
-   target covering the missing strata; record the scope and policy.
-   Do not repeat accepted large static archives solely to increase
-   counts. No need to recover the full historical Vendure archive
-   unless a concrete new regression requires it.
+3. **P2 closed for operator-approved 1.0 scope:** Kurodyne live
+   category/pagination, Punctum actual multi-value subject URL and
+   matched partial DOM evidence, and ShopForge supplemental interaction
+   controls complete the bounded scope. Server-dependent POST/GET
+   data outside the approved replay and full unrestricted hydration
+   remain documented limitations, not successful observations.
+   Read-only POST feasibility is deferred to [roadmap 1.1](roadmap-1.1.md).
+   No extra repeated corpus or relaxation of denied routes.
 4. **P3 accepted for documented measured scope:** [Dev.37 consolidated evidence](dev37-pre-release-gates-1.0.md). Reopen for newly demonstrated release-blocking defects; retain bounded reads and browser limitations.
 5. **P4 remains gated:** no stable release until acceptance report,
    release-blocking correctness/safety/data preservation, clean
@@ -126,3 +127,12 @@ Positive multi-value subject filtering accepted. Server-dependent
 status/sort and complete production hydration still withheld; no
 POST or security-policy expansion. Resolve remaining scope or obtain
 explicit operator disposition before stable publication.
+
+## Final disposition (2026-12-08)
+
+Operator explicitly agreed to retain blocked POST requests in 1.0,
+accept documented partial JavaScript results and investigate confirmed
+read-only POST for 1.1. [Final scope decision](release-scope-1.0.md)
+supersedes prior open gate statements. This does not assert additional
+positive evidence, complete hydration, actual empty server result or
+Screaming Frog parity.

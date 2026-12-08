@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.0
+
+- First stable-version target for the accepted local SEO audit workspace. Retain crawl/analysis compatibility identity 0.6.0-dev.29; no engine semantics, schema or network-policy change from the accepted Dev.37 checkpoint.
+- Include the verified Russian installation, upgrade and recovery guide in the data-free ZIP. Keep the existing license grant, terms, change date and change license; synchronize the licensed work's version label.
+- Document the operator-approved rendering scope: isolated, bounded same-origin GET replay; no automatic POST or other non-GET requests. Preserve partial/fallback and UNKNOWN evidence. Further read-only POST research is deferred to 1.1, not enabled in this release.
+- Publication requires exact-version CI, native clean/upgrade and advertised platform acceptance, and verification of the downloadable release archive.
+
 ## 0.6.0-dev.37 (application candidate; engine 0.6.0-dev.29)
 
 - Optional Linux system Chrome selection at a fixed trusted package path. Preserve the existing browser choice by default, explicit CLI override, sandbox, offline proxy and durable crawl contracts. Reject untrusted system paths; no global policy changes or automatic insecure retry.

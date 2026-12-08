@@ -1,14 +1,15 @@
 # SEOSled 1.0 release-readiness register
 
-Checkpoint 2026-12-07: accepted app 0.6.0-dev.37, engine 0.6.0-dev.29.
-PR #122 integrated ad0323d6. This is a pre-release register, not a stable
-release announcement. Public distribution remains 0.5.0-rc.1.
+Checkpoint 2026-12-08: release target app 1.0.0, retained engine compatibility
+identity 0.6.0-dev.29. Accepted baseline Dev.37; PR #125 integrated 4f6804ac.
+P2 scope explicitly accepted by the operator. This register does not announce
+publication; exact release acceptance and verified publication remain required.
 
 | Gate | Disposition | Evidence / remaining requirement |
 | --- | --- | --- |
 | P0 initial release candidate | Accepted | Published, verified RC05 archive. |
 | P1 durability and scale | Accepted for scope | [100k acceptance](scale-acceptance-1.0.md): actual durable crawl, 3,383,294 rules, six exports, crash/backup/recovery. |
-| P2 independent accuracy | Large accepted scope, final gate open | [Register](p2-acceptance-register-1.0.md): editorial, archived commerce, JS and isolated merchants. Permitted live filtered commerce and broader representative JS coverage remain open. |
+| P2 independent accuracy | Accepted for operator-approved 1.0 scope | [Register](p2-acceptance-register-1.0.md), [final scope](release-scope-1.0.md): real URL filtering and matched isolated DOM; server-dependent POST research deferred to 1.1. |
 | P3 optimization and quality | Accepted for documented scope | [Consolidated Dev.37 evidence](dev37-pre-release-gates-1.0.md). Reopen for new demonstrated release-blocking defects. |
 | P4 package/upgrade/restore | Dev.37 tested platform scope accepted | Windows AMD64 native, Ubuntu 22.04 x86_64, Ubuntu 26.04 x86_64 with trusted system Chrome, macOS 26 ARM64. [Evidence](dev37-pre-release-gates-1.0.md). |
 | P4 stable publication | OPEN | Final identity, exact release acceptance, publication after required gates. |
@@ -85,14 +86,14 @@ https://ubuntu.com/server/docs/reference/security-architecture/defense-in-depth-
 
 ## Remaining release sequence
 
-1. Resolve or explicitly agree the remaining permitted live
-   representative commerce/JS scope. Do not replace it with repeated
-   accepted synthetic or archived samples.
+1. DONE: operator-approved [protected 1.0 scope](release-scope-1.0.md)
+   accepted; further read-only POST research deferred to 1.1. No repeated
+   static samples required.
 2. Review P3 only for concrete material defects/risks, retain
    documented nonblocking limitations.
-3. Choose final app and engine identities, synchronize version fields,
-   changelog, README and instructions. Build from exact clean release
-   commit and verify all archive hashes.
+3. Application identity 1.0.0, unchanged compatibility engine 0.6.0-dev.29.
+   Synchronize version fields, changelog, README and instructions; build
+   from exact clean release commit and verify all archive hashes.
 4. Exact-head CI, final advertised platform installation/restore/browser
    and upgrade acceptance. Verify the eventual downloadable package.
 5. Publish stable only after all required gates; never overwrite the
@@ -110,3 +111,13 @@ Server-dependent status/sort and unrestricted hydration are not claimed.
 PR #124 accepted and integrated: verified 64-member archive includes
 Russian guide. Integrated CI 47917471702 PASS. Stable gate still open
 until remaining P2 scope is resolved or explicitly accepted as a limit.
+
+## Final operator decision
+
+See [release-scope-1.0.md](release-scope-1.0.md) and
+[roadmap-1.1.md](roadmap-1.1.md). P0-P3 accepted within their
+documented scope. Do not reopen scope for unsupported POST or
+unrestricted rendering; reopen only for a new demonstrated release
+blocker. P4 requires exact 1.0.0 native clean/same-engine/cross-engine
+upgrade, advertised hosted platform and core CI, verified distribution
+and publication. No user workspace replacement.

@@ -24,9 +24,9 @@ Full 100k pipeline completed with both exit codes zero; durable 4698.688 s, anal
 - Reproduce with `python -B experiments/scale_acceptance.py --pages 100000 --lanes 4 --output /new/local/fixture-directory`. The harness first proves durable pause/crash/restore parity and writes the actual frozen snapshot, then performs offline deep analysis and validates all exports. It writes atomic `status.json`, stage logs and combined `result.json` only on success. Keep raw evidence out of Git.
 - 500-page harness smoke passed: durable stage 21.657 s, analysis stage 4.844 s, 501 completed attempts including robots, 2 abandoned crash reservations, exact evidence parity, six validated exports. These results validate the harness, not the 100k gate. For larger runs the per-stage child deadline is 7,200 s; no durability settings are relaxed. An early 100k preflight was deliberately stopped in the isolated fixture after finding the prior 1,200 s test limit inadequate; it is not a completed acceptance run.
 
-## P2 — SEO accuracy and external comparison [IN PROGRESS]
+## P2 — SEO accuracy and external comparison [DONE — operator-approved 1.0 scope]
 
-**Current acceptance register:** [p2-acceptance-register-1.0.md](p2-acceptance-register-1.0.md) reconciles recorded corpus scopes, superseded historical progress notes, and remaining gates. This is not P2 closure.
+**Final operator decision (2026-12-08):** P2 accepted for SEOSled 1.0's protected, bounded GET-only rendering scope. Real publisher subject URL filtering, large source and representative isolated DOM evidence, and fail-closed negative evidence are accepted. Server-dependent POST reading and complete unrestricted browser hydration are not supported promises of 1.0. The operator explicitly agreed to retain the security boundary and defer research to [roadmap 1.1](roadmap-1.1.md). See [final scope decision](release-scope-1.0.md) and [acceptance register](p2-acceptance-register-1.0.md). Historical open-gate notes below describe their original checkpoints, not additional current release requirements.
 
 **Expanded operator requirement (2026-11-30):** [large-comparison-plan-1.0.md](large-comparison-plan-1.0.md). Small samples and the P1 100k durability fixture do not close P2. Require large independent complex content/structure tests and representative real-site collections, including stratified JavaScript checks. Explicitly retain missing/partial observations and investigated discrepancies.
 
@@ -282,7 +282,7 @@ new concrete release-blocking defects.
 
 ## P4 — stable 1.0 [OPEN]
 
-**Release readiness:** [consolidated gate register](release-readiness-1.0.md), [Russian installation/upgrade instructions](installation-upgrade-ru-1.0.md). Dev.37 accepted at ad0323d6; [consolidated evidence](dev37-pre-release-gates-1.0.md). Windows native, Ubuntu 22.04, Ubuntu 26.04 with trusted system Chrome and macOS ARM64 tested scope PASS. P3 accepted for documented measured scope. P2 broader multi-facet/real JS and final stable publication remain open.
+**Release readiness:** [consolidated gate register](release-readiness-1.0.md), [Russian installation/upgrade instructions](installation-upgrade-ru-1.0.md). Dev.37 accepted at ad0323d6; [consolidated evidence](dev37-pre-release-gates-1.0.md). Windows native, Ubuntu 22.04, Ubuntu 26.04 with trusted system Chrome and macOS ARM64 tested scope PASS. P3 accepted for documented measured scope. P2 closed for the operator-approved protected rendering scope. Final 1.0.0 exact-version acceptance and stable publication remain open.
 
 - Acceptance report with remaining limitations and explicit release criteria. Clean builds, Windows/Linux CI, browser smoke, backup/restore and cross-engine upgrade tests. Validate any additionally advertised platform; otherwise disclose unverified platforms.
 - Version consistency, release notes, user installation/upgrade guide, verified package, published release. Do not release as stable while unresolved release-blocking correctness/data-loss/safety problems remain.

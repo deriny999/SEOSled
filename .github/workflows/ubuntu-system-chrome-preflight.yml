@@ -2,6 +2,13 @@ name: SEOSled Ubuntu system Chrome platform acceptance
 on:
   pull_request:
     paths:
+      - 'release_version.py'
+      - 'crawler_cli.py'
+      - 'release_build.py'
+      - 'install_release.py'
+      - 'ui/package.json'
+      - 'ui/package-lock.json'
+      - 'docs/installation-upgrade-ru-1.0.md'
       - '.github/workflows/ubuntu-system-chrome-preflight.yml'
       - 'render_check.py'
       - 'experiments/release_acceptance.py'
