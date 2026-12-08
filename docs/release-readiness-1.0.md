@@ -100,3 +100,13 @@ https://ubuntu.com/server/docs/reference/security-architecture/defense-in-depth-
 
 [Russian installation/upgrade instructions](installation-upgrade-ru-1.0.md)
 are a pre-release guide, not publication of a new archive.
+
+## Latest bounded real-filter and distribution check
+
+[Punctum evidence](p2-punctum-filter-dom-dev29-1.0.md) establishes
+actual permitted multi-value filter URLs with exact source/DOM and
+product-set parity, plus a real partial-load negative-evidence control.
+Server-dependent status/sort and unrestricted hydration are not claimed.
+PR #124 accepted and integrated: verified 64-member archive includes
+Russian guide. Integrated CI 47917471702 PASS. Stable gate still open
+until remaining P2 scope is resolved or explicitly accepted as a limit.

@@ -205,6 +205,15 @@ and 72 first-field matches per mode, 387 anchor, 66 product and 110
 catalog navigation occurrences, 54 content and 27 markup checks.
 Both interpreters agree. No multi-facet or complete JS claim.
 
+**Punctum real permitted URL filtering:** [evidence](p2-punctum-filter-dom-dev29-1.0.md).
+Four direct actual HTML responses, six sealed same-origin assets;
+exact native/reference product sets 50/4/9/0 observed, 24 rendered
+field-family checks. Positive one/two-subject filter URL parity;
+the 0-product status observation is failed-fetch partial, not empty.
+Native negative-evidence rules correctly preserve UNKNOWN.
+Server-dependent status/sort and complete hydration withheld.
+No scope waiver, POST, speculative repeated corpus or policy change.
+
 ## P3 — final optimization and quality [ACCEPTED — documented scope]
 
 **Site Graph selection accepted:** [graph selection and keyboard evidence](graph-selection-access-06.md). Actual installed Dev.30 reproduced hidden selected cluster after neighbor navigation and reused-button focus on 1440x900/390x844. App Dev.31 / engine Dev.29 corrects selection/filter consistency, detail focus, named region and live status. Both real viewports PASS, unchanged sealed fixture hashes, 13 related tests PASS including full workspace browser integration. Exact-head Windows/Linux CI 47797071108, clean 63-file ZIP, isolated same-engine upgrade, original snapshots/identities/workflow preserved, paused and three queued jobs completed, fresh static/JS/six exports and launcher PASS. Installed graph receipt matches compiled candidate. PR #111 integrated e41a5e2. No operator installation or stable release change.

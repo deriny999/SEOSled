@@ -149,3 +149,15 @@ is required before merging the register. No operator data touched.
 ## Final causal test acceptance
 
 Exact-head CI 47908321943 PASS on both platforms, 859 discovered tests each (Windows 97 intentional skips, Linux 135). PR #123 merged 975a6e4b; integrated-main CI 47911817576 PASS. P3 measured scope accepted. See [supplemental public dynamic practice evidence](p2-shopforge-dynamic-dev29-1.0.md); remaining P2 production scope not waived.
+
+## Real filter URL and package follow-up
+
+[Actual Punctum review](p2-punctum-filter-dom-dev29-1.0.md)
+accepts real multi-value URL subject filtering, exact partial DOM
+product membership and conservative negative evidence. Status/sort
+server dependency remains unverified. PR #124 integrated f21b181e;
+exact CI 47913697651 and main CI 47917471702 PASS; 64 verified
+archive members including Russian guide, merged build matches the
+accepted candidate member-for-member. No stable release or operator
+change. Remaining P2 server-dependent scope requires validation or
+explicit operator disposition.

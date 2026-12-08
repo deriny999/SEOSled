@@ -184,3 +184,14 @@ live JavaScript behavior established; no more repeated static cohorts.
 ## Itch.io and public practice supplement
 
 Real marketplace itch.io returned HTTP 403 on actual fresh robots admission; all six planned browse paths unattempted. No retry or bypass. The explicitly invited Scrapify/ShopForge practice lab passed bounded offline source/DOM and independent interactive filter checks; [evidence](p2-shopforge-dynamic-dev29-1.0.md). Keep the production multi-facet/real-site JS scope open.
+
+## Punctum successful permitted filter URL evidence
+
+[Real publisher filter/DOM review](p2-punctum-filter-dom-dev29-1.0.md):
+CC BY website text / CC0 metadata, actual robots admission, bounded
+ordinary GETs only. Client subject selections produce exact distinct
+URL identities and verified 4/9-book sets on the native direct URL
+replay. Additional status/sort query keys emitted, but the server-driven
+dependency is outside approved GET-only isolated scope. Zero products
+after failed fetch is UNKNOWN, not verified empty result. No additional
+speculative candidate or repeated static corpus solely to inflate counts.

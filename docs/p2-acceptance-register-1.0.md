@@ -111,3 +111,18 @@ Small bounded source-only marketplace scope; broader multi-facet
 and representative JS gate remains open.
 
 [Supplemental ShopForge dynamic practice acceptance](p2-shopforge-dynamic-dev29-1.0.md): five actual public practice pages, nine sealed typed dependencies, 30/30 SEO-family checks, 16 JSON-rendered product IDs and five delayed metric IDs match. Nine independent UI filter states match, all the same URL. Partial native captures retained; no real merchant multi-facet URL or broader real-site hydration gate closure.
+
+## Punctum real filter URL and matched DOM scope
+
+[Evidence](p2-punctum-filter-dom-dev29-1.0.md): four actual HTML
+200, six declared same-origin assets, positive React attachment;
+native and independent exact product sets 50/4/9/0 observed and
+24/24 rendered SEO-family checks. Dual static interpreter receipts
+match; 212 internal anchors, 200 product occurrences, 24 content
+and 12 markup checks. The 0-product server-status state is explicitly
+a failed-fetch partial observation, not proof of an empty listing.
+Actual audit: 23 UNKNOWN, four PASS, one render.incomplete FAIL.
+Positive multi-value subject filtering accepted. Server-dependent
+status/sort and complete production hydration still withheld; no
+POST or security-policy expansion. Resolve remaining scope or obtain
+explicit operator disposition before stable publication.
