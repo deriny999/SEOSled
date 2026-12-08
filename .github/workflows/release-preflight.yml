@@ -2,6 +2,13 @@ name: SEOSled release platform preflight
 on:
   pull_request:
     paths:
+      - 'release_version.py'
+      - 'crawler_cli.py'
+      - 'release_build.py'
+      - 'install_release.py'
+      - 'ui/package.json'
+      - 'ui/package-lock.json'
+      - 'docs/installation-upgrade-ru-1.0.md'
       - '.github/workflows/release-preflight.yml'
       - 'experiments/platform_release_preflight.py'
       - 'experiments/platform_browser_probe.py'
@@ -69,4 +76,3 @@ jobs:
           root="$RUNNER_TEMP/seosled-platform-preflight"
           "$root/install/venv/bin/python" -B experiments/platform_release_preflight.py \
             --install "$root/install" --base "$root/acceptance" --expected-commit "$(git rev-parse HEAD)"
-

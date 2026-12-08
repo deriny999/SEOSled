@@ -195,3 +195,10 @@ replay. Additional status/sort query keys emitted, but the server-driven
 dependency is outside approved GET-only isolated scope. Zero products
 after failed fetch is UNKNOWN, not verified empty result. No additional
 speculative candidate or repeated static corpus solely to inflate counts.
+
+## Final scope disposition (2026-12-08)
+
+Operator accepted the 1.0 protected rendering limitations; P2 closes
+within [that scope](release-scope-1.0.md). The remaining research on
+server-dependent read-only POST belongs to [1.1](roadmap-1.1.md).
+No new live requests or policy weakening.
